@@ -54,6 +54,10 @@ options.add_argument('--instances', type=int, default=2, help='how many instance
 options.add_argument('--keep-inbox-up', action='store_true', help='only the agent service is stopped and killed')
 options = options.parse_args()
 random.seed(options.seed)
+# The decisions on approvals, and which instance a request tries first, are drawn on their own: how many requests
+# there are depends on timing. The messages and the outages that a seed gives stay the same.
+decisions = random.Random(options.seed)
+routing = random.Random(options.seed + 1)
 
 LOGS = tempfile.mkdtemp(prefix='soak-')
 APP = f'soak-{int(time.time())}'
@@ -141,7 +145,7 @@ class NotSent(Exception):
 def call(method, path, body=None, credential=None, timeout=10):
     """Asks an instance of the agent service that is up; the others are tried when one does not answer."""
     unsure = False
-    for name in random.sample(AGENTS, len(AGENTS)):
+    for name in routing.sample(AGENTS, len(AGENTS)):
         request = urllib.request.Request(URLS[name] + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                          headers={'Authorization': 'Bearer ' + (credential or key), 'Content-Type': 'application/json'})
         try:
@@ -201,7 +205,7 @@ def decide():
     except (NotSent, urllib.error.HTTPError, OSError):
         return
     for action in waiting:
-        body = {'decision': 'approve'} if random.random() < 0.7 else {'decision': 'deny', 'message': 'not now'}
+        body = {'decision': 'approve'} if decisions.random() < 0.7 else {'decision': 'deny', 'message': 'not now'}
         try:
             call('POST', f"/v1/users/u1/actions/{action['action_id']}/resolve", body, timeout=5)
         except NotSent:
