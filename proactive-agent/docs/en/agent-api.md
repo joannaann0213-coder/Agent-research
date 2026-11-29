@@ -365,13 +365,15 @@ your systems post events, as before. What changes is where those go.
   `preferences.updated` update. [Main agent and workers](main-agent.md#how-forward-the-main-agent-is)
   has what each level changes.
 
-In demo mode the script hands on whatever the user writes after `task:`, and the worker answers that
+In demo mode the script hands on whatever the user writes after `task:`, each such message of a
+turn as a task of its own, and the worker answers that
 it is done; an event whose data has a text `task` makes the script propose that work by itself, and
 an event or a schedule that names the worker is handled by the worker, whose report the main agent
 passes on. A worker whose agent has a tool server calls it when the task's words say
 "needs approval", so that the wait for a person can be tried. And a message that begins with `slow:`
 makes the script take four seconds over its answer, so that writing again before the answer is
-there can be tried.
+there can be tried. The reply then repeats everything the turn was given, and a task that the ended
+turn had handed on is not handed on a second time.
 `examples/agent-api/main-agent.sh` walks through all of these.
 
 ## Statistics
@@ -442,7 +444,7 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 | Requests of an application's API keys | 100 at once, then 50 a second | `agent.limits.app-burst`, `app-per-second` |
 | Requests of one user's tokens | 20 at once, then 5 a second | `agent.limits.user-burst`, `user-per-second` |
 | Notifications of one turn in the background | 3 | `agent.notify.per-run` |
-| Notifications of one user | 20 in 24 hours | `agent.notify.per-user-per-day` |
+| Notifications of one user | 20 in 24 hours, not counting what came of work they asked for | `agent.notify.per-user-per-day` |
 | Notifications of one user who wants their main agent quiet | 5 in 24 hours, not counting what came of work they asked for | `agent.notify.quiet-per-user-per-day` |
 | Follow-ups in a row, and waiting on one line | 5 and 5 | `agent.followups.max-chain`, `max-pending` |
 | How long an action waits | 24 hours | `agent.actions.ttl` |

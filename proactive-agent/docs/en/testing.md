@@ -154,6 +154,84 @@ The README's quick start is the manual smoke test: start the service, write a si
 `scripts/inbox-curl.sh`, let `scripts/run-worker.sh` claim and ack it, and read the event's history
 back.
 
+## A soak with real processes
+
+The tests run both services in one process, on a clock that the test moves. `scripts/soak.py` does
+without either: it starts the Event Inbox and two instances of the agent service from their jars, in
+demo mode, and for a number of rounds two users write and an application sends events while the
+script stops and kills the services at random moments.
+
+```bash
+# Once, to build the jars.
+mvn install -DskipTests
+# The local databases inbox_dev and agent_dev.
+scripts/pg-local.sh
+scripts/soak.py --rounds 12 --seed 1
+```
+
+The users write as people do: a message, three in a row with something to hand on in the middle, a
+first half and the rest of it while the answer is under way. A round stops or kills one instance of
+the agent service and starts it again, now and then all of them, and now and then the Inbox. After
+the last round the script waits until nothing is under way, and checks what the databases hold of
+its application against what it sent:
+
+- no run is dead, failed or left under way, and no turn is left open or has failed;
+- every message was taken by one turn that answered, and is named in exactly one reply;
+- every task that a user asked for was handed on once, has one report of its worker, and the user
+  was told once what came of it; or the user was told that it could not be handed on, which is what
+  the limit on tasks under way does;
+- the user was told of every event exactly once;
+- nothing was reported to the application as failed.
+
+It also prints how the turns ended, how many runs an instance handed back while it stopped, how many
+leases ran out, and how long users waited for a reply. The same seed gives the same messages and the
+same outages. `--instances 1` runs one instance of the agent service, and `--keep-inbox-up` leaves
+the Inbox alone.
+
+What is real in it and what is not: the agents are the script of demo mode, and each instance has
+its own agent platform in memory, so a line that moves to another instance continues in a new
+session there. The leases, the handing back, the fencing between instances and everything that is
+stored are the real thing.
+
+Running it found what the tests on the test clock had not: four defects of the service, one of the
+tests themselves, and one thing that was missing. Each has tests now:
+
+- A turn in the background that had given way to the user, and whose run was handed back or lost
+  its lease when it returned, was left open: its run was acknowledged as having nothing new, the turn
+  was later counted as failed, and the application was told of a failure that was none
+  (`YieldToTheUserIT`).
+- A turn of the main agent that had put its work on record, and died before it took its session,
+  held up no other turn of its line, as it should not. But when it came back, it went on with the
+  news it had recorded, which another turn had told the user meanwhile, so the user was told twice.
+  A turn that has not taken its session now reads its news anew (`YieldToTheUserIT`, and a new point
+  in the tests that let a worker die everywhere in a turn).
+- Once a user had been sent twenty notifications in a day, what came of work that they had asked
+  for was held back as well, so they never heard of it. It is no longer held back, and does not count
+  towards the limit (`ProactivityIT`).
+- The script of demo mode read only the last message of its input: of several messages that one
+  turn answered, a `task:` among them was ignored (`DemoAgentIT`).
+- The agent service's tests ran their Inbox on the Inbox's own defaults, the development database
+  `inbox_dev` and port 8080, and cleaned that database each time they started: whatever a developer
+  had in it was lost, and so were the runs of a soak that used it. They now use `inbox_test`, as they
+  were meant to, and do not start on any other database.
+- An instance that stopped left the turns it had under way to their leases, so that a user whose
+  answer was being written waited a minute for it, longer when the Inbox had just started as well.
+  Such a run now goes back to the Inbox at once, and the next instance goes on with the turn
+  (`WorkerStopIT`).
+
+The last runs: seven soaks, seeds 11 to 17, with 8 to 20 rounds, one or two instances of the agent
+service, and the Inbox going down in six of them. Together they sent 605 messages and 126 events,
+and stopped the services 54 times and killed them 53 times. Every check passed. The last two, of 20
+rounds each, ran on the build with all of the fixes above; the earlier ones ran before the last of
+them.
+
+The median wait for a reply was 2 to 6 seconds, the four seconds that the script takes over `slow:`
+included. A stop cost the users nothing they could see: the turns of that instance went on in
+another one at once. A kill made the turns of that instance wait for their leases, a minute, and
+with them the messages that came after in the same conversations. Where the Inbox started again in
+the meantime, the wait came to two or three minutes: for one lease after it starts, the Inbox takes
+no runs back from their workers, so that it does not take them from workers that are fine.
+
 ## Against the real service
 
 The agent service's tests run on a stand-in for Claude Managed Agents. Three scripts run against the
@@ -189,9 +267,11 @@ the official SDK has the event's type; the numbers themselves have only been che
 ## What is not tested
 
 - Roadmap stage M2 (F11) is not built.
-- Nothing was run in Docker or on more than one service instance. The background loops are written to
-  be safe on every instance. The tests run several timer schedulers at once and race the suspend
-  sweeper against a claiming worker; the lease sweeper is only interleaved with worker calls step by
-  step. All of this happens inside one process.
+- The tests run nothing in Docker or on more than one service instance. The background loops are
+  written to be safe on every instance. The tests run several timer schedulers at once and race the
+  suspend sweeper against a claiming worker; the lease sweeper is only interleaved with worker calls
+  step by step. All of this happens inside one process. The soak above runs two instances of the
+  agent service as processes of their own, against one Event Inbox; the Inbox itself has not been
+  run as more than one instance.
 - There is no production-scale load test. The 50-thread single-flight test and the latency measurement
   are the largest loads applied.

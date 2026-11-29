@@ -277,7 +277,7 @@ place where it is set: the user's `proactivity`.
 | The main agent is woken at once | Whenever anything happens to a task | When a worker reports or fails, a task is closed, or a worker waits for the user | When a worker reports or fails, or a task is closed |
 | It is asked to tell the user | What has started, what waits for them, what came of it | What needs them, and what came of it | Only what needs their decision, and the outcome of what they asked for |
 | Work of its own initiative | Offered, or started where it may | Offered, or started where it may | Not offered; started only where the user or the application allowed it |
-| Notifications in 24 hours | 20 | 20 | 5, not counting what came of work the user asked for |
+| Notifications in 24 hours, not counting what came of work the user asked for | 20 | 20 | 5 |
 
 Whatever the level, the main agent knows of everything: what does not wake it is given to its next
 turn. The level changes how often it works and how much it says, never what it knows.
@@ -380,6 +380,8 @@ update, `task.created` or `task.updated`.
 | The service stops between handing a schedule to the worker and telling the Inbox | The run is delivered again and hands nothing over twice: a firing is one note of the task |
 | The service stops while a turn gives way to the user | The run's lease runs out, the user's message is handed out first, and the turn starts over after it |
 | The service stops while a reply is ended because the user wrote again | The run is delivered again, finds its session stopped and the new message still waiting, and ends the same way; the next turn answers all of it |
+| A turn of the main agent has put on record what it works on, and the service dies before the turn takes its session | Such a turn holds up no other turn of the line, so another may go ahead and tell the user the same news of a task. When the run is delivered again, the turn reads its news anew: what was told meanwhile is not told again, and a turn left with nothing ends there |
+| The service is stopped while turns are under way | They are given `agent.worker.stop-wait` to end. The runs of the others go back to the Inbox at once, and the instance that is handed them goes on with those turns |
 
 `CoordinatorIT`, `TaskConfirmationIT`, `AssignedTasksIT`, `YieldToTheUserIT` and `TheUserWritesAgainIT`
 have a test for each row.

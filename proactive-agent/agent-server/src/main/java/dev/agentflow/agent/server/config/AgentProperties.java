@@ -382,6 +382,24 @@ public class AgentProperties {
          */
         private Duration claimWait = Duration.ofSeconds(5);
 
+        /**
+         * How long an instance that stops lets the turns it has under way go on, so that they can end
+         * where they are. The run of a turn that has not ended by then goes back to the Inbox at once,
+         * and another instance, or this one when it has started again, goes on with the turn where its
+         * session stands: nobody waits for a lease to run out. Together with {@code claimWait} it has
+         * to fit into the time that whatever stops the service gives it before it kills it, which is
+         * ten seconds for a container that is stopped with defaults.
+         */
+        private Duration stopWait = Duration.ofSeconds(5);
+
+        public Duration getStopWait() {
+            return stopWait;
+        }
+
+        public void setStopWait(Duration stopWait) {
+            this.stopWait = stopWait;
+        }
+
         public String getId() {
             return id;
         }

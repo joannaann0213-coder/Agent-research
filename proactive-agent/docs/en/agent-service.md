@@ -155,8 +155,9 @@ application set up are the application's, and come in the notice.
 The agent tells the user with `notify_user`, or ends the turn without it; what it writes at the end
 of the turn is kept as a note on the turn and shown to nobody. A notification is keyed by the run and
 the call's place in it, so a run that is delivered again, or a turn that starts over in a new
-session, does not tell the user twice. A turn may notify three times and a user gets at most twenty
-notifications a day.
+session, does not tell the user twice. A turn may notify three times, and a user gets at most twenty
+notifications a day besides what came of work they asked for: that is what they are waiting for,
+and it is never held back.
 
 Before a conversation's session answers the user's next message, it is pointed to what work in the
 background exchanged with the user in that conversation, and reads it with `read_events`.
@@ -243,10 +244,12 @@ Every setting is under `agent.*` and can be set by environment variable.
 | `agent.turn.deadline` | `10m` | Longest turn; keep it below the Inbox's `inbox.lease.max-duration` |
 | `agent.cma.creations-per-minute`, `requests-per-minute` | `300`, `600` | CMA's rate limits; with several instances, give each its share |
 | `agent.worker.claim-wait` | `5s` | How long a claim waits in the Inbox for work |
+| `agent.worker.stop-wait` | `5s` | How long an instance that stops lets its turns under way go on, before it gives their runs back to the Inbox for another instance to go on with |
 | `agent.tasks.lane` | `batch` | The Inbox lane on which the workers of a main agent run: `batch` or `background` |
 | `agent.tasks.max-open`, `idle-ttl` | `20`, `7d` | Open tasks per main agent's conversation, and how long an idle task is kept before it is closed to make room |
 | `agent.tasks.max-proposed`, `proposal-ttl` | `5`, `3d` | Tasks per main agent's conversation that may wait for the user's confirmation, and for how long one waits |
 | `agent.tasks.proactivity` | `proactive` | How forward a main agent is with a user who has not said, where the agent's own configuration does not say either: `proactive`, `balanced` or `quiet` |
+| `agent.notify.per-user-per-day` | `20` | Notifications in 24 hours for a user, not counting what came of work they asked for |
 | `agent.notify.quiet-per-user-per-day` | `5` | Notifications in 24 hours for a user who wants their main agent quiet, not counting what came of work they asked for |
 | `agent.turn.max-yields`, `yield-delay` | `2`, `5s` | How often a turn in the background gives way to a message of the user on its line, and for how long it stays out of the way; `0` turns it off |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`, `5` | Whose reply is ended when the user writes again before it is there, so that one reply answers everything: `main` for the conversations of a main agent, `all`, or `none`; and how many replies in a row are ended before one is finished whatever comes |
@@ -283,7 +286,8 @@ users write again before the answer. And the 95th percentile of the reply wait: 
 
 ### Demo mode and live mode
 
-In demo mode a script plays every agent: it repeats what the user says, reads events and notifies
+In demo mode a script plays every agent: it repeats what the user says, all of it when they wrote
+more than once before the answer, reads events and notifies
 about each one, hands on as a main agent what the user writes after `task:`, and reports as a worker
 that it is done, so that the whole service can be tried without a key. Live mode needs an Anthropic
 API key with access to Managed Agents. Before going live, run `scripts/cma-live-check.sh`: it checks
@@ -306,6 +310,16 @@ else: live mode starts with new applications.
 - An instance that stops lets the claims it has under way finish and gives back at once what they
   bring, so that no run waits for a lease to run out. The run goes back deferred, which costs it no
   attempt, however many of the instance's waiting claims are handed it in turn.
+- A turn that is under way when its instance stops is given `agent.worker.stop-wait` to end. If it
+  has not ended by then, its run goes back to the Inbox as well, deferred, and the instance that is
+  handed it goes on with the turn where its session stands: the session went on working in the
+  meantime, the agent is not asked a second time, and the user's answer is not late for it. So a
+  release that replaces the instances one after the other costs the users nothing. (In demo mode a
+  session is gone with its instance, so the turn starts over in a new one.) Whatever stops the
+  service has to give it the time: `stop-wait` and `claim-wait` together fit into the ten seconds
+  that a container gets by default. An instance that is killed has no say: its runs come back when
+  their leases run out, after `inbox.lease.duration`, a minute as shipped. A shorter lease, with
+  `agent.turn.heartbeat` at a third of it, shortens that wait at the price of more heartbeats.
 - The background loops (relay, workers, sweep, webhook deliveries) run in every instance.
 - Rate limits and CMA limits count per instance.
 - Back up the database: it holds the conversations; CMA holds the sessions' history until they are

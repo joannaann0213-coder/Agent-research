@@ -16,6 +16,8 @@ public interface TurnHooks {
         YIELDED,
         /** A reply that the user overtook by writing again has been stopped in its session; the turn is not ended yet. */
         SUPERSEDED,
+        /** The turn has put on record what it works on; it has not taken its session yet. */
+        WORK_RECORDED,
         /** A session exists on the platform; the line does not know it yet. */
         SESSION_CREATED,
         /** The turn knows where the session stood before its input. */

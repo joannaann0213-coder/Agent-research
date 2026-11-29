@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -50,9 +52,21 @@ public final class EmbeddedInbox {
         properties.put("inbox.auth.clients[1].id", "ops");
         properties.put("inbox.auth.clients[1].secret", "ops-secret");
         properties.put("inbox.auth.clients[1].roles", "OPERATOR");
+        // As arguments of the command line, which come before what the Inbox's own application.yml says. As default
+        // properties they would come after it: the Inbox of the tests would then use the database and the port of a
+        // developer's own Inbox, and clean that database each time the tests start.
+        String[] arguments = properties.entrySet().stream().map(setting -> "--" + setting.getKey() + "=" + setting.getValue())
+                .toArray(String[]::new);
+        Object meant = properties.get("spring.datasource.url");
         context = new SpringApplicationBuilder(InboxServerApplication.class, TestBeans.class)
-                .properties(properties)
-                .run();
+                .listeners((ApplicationListener<ApplicationEnvironmentPreparedEvent>) prepared -> {
+                    // Before anything touches a database: the test beans clean the one they are given.
+                    String database = prepared.getEnvironment().getProperty("spring.datasource.url");
+                    if (!meant.equals(database)) {
+                        throw new IllegalStateException("the Inbox of the tests would use " + database + ", not " + meant);
+                    }
+                })
+                .run(arguments);
     }
 
     public static int port() {

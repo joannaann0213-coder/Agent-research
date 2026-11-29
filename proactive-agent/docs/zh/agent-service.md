@@ -102,7 +102,7 @@ worker 的事件。规则见[主 agent 与 worker](main-agent.md#谁让任务开
 `read_events` 工具的结果交给它的，从不作为消息，因为 agent 把消息当作它所服务的人说的话，而事件的内容不是。应用设置的定时计划，其指令属于应用，放在通知里给出。
 
 agent 用 `notify_user` 告诉用户，或者不用它直接结束这一轮；它在一轮末尾写的文字作为这一轮的备注保留，不给任何人看。通知以 run
-和调用在其中的位置为键，所以重新投递的 run，或者在新 session 里重来的一轮，都不会把同一件事告诉用户两次。一轮最多通知三次，一个用户一天最多收到二十条通知。
+和调用在其中的位置为键，所以重新投递的 run，或者在新 session 里重来的一轮，都不会把同一件事告诉用户两次。一轮最多通知三次；一个用户一天最多收到二十条通知，用户自己要的事的结果不计在内：那是用户在等的，从不扣下。
 
 会话的 session 在回答用户下一条消息之前，会被提示后台工作和用户在这个会话里交流过什么，并用 `read_events` 读取。
 
@@ -161,10 +161,12 @@ MCP 服务器的凭据保存在 CMA 的 vault 里：应用一个，每个有自�
 | `agent.turn.deadline` | `10m` | 一轮的最长时间；要小于收件箱的 `inbox.lease.max-duration` |
 | `agent.cma.creations-per-minute`, `requests-per-minute` | `300`、`600` | CMA 的限流；多个实例时按份分给每个实例 |
 | `agent.worker.claim-wait` | `5s` | 一次领取在收件箱里等待工作的最长时间 |
+| `agent.worker.stop-wait` | `5s` | 实例停止时让进行中的回合继续多久，之后把它们的 run 交还收件箱，由别的实例接着做 |
 | `agent.tasks.lane` | `batch` | 主 agent 的 worker 运行所在的收件箱 lane：`batch` 或 `background` |
 | `agent.tasks.max-open`, `idle-ttl` | `20`、`7d` | 每个主 agent 会话里开着的任务数，以及闲置的任务保留多久之后会被关闭以腾出位置 |
 | `agent.tasks.max-proposed`, `proposal-ttl` | `5`、`3d` | 每个主 agent 会话里可以等用户确认的任务数，以及一个任务等多久 |
 | `agent.tasks.proactivity` | `proactive` | 用户没说过、agent 自己的配置里也没写时，主 agent 的主动程度：`proactive`、`balanced` 或 `quiet` |
+| `agent.notify.per-user-per-day` | `20` | 一个用户 24 小时内收到的通知数，用户自己要的事的结果不计在内 |
 | `agent.notify.quiet-per-user-per-day` | `5` | 想让主 agent 安静的用户 24 小时内收到的通知数，用户自己要的事的结果不计在内 |
 | `agent.turn.max-yields`, `yield-delay` | `2`、`5s` | 后台回合给同一条线上用户的消息让路的次数，以及让开多久；设为 `0` 即关闭 |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`、`5` | 回答还没到用户又发消息时，谁的回复会被结束，好让一条回复回答全部内容：`main` 指主 agent 的会话，另有 `all` 和 `none`；以及连续结束多少条回复之后，下一条无论如何都写完 |
@@ -195,7 +197,7 @@ MCP 服务器的凭据保存在 CMA 的 vault 里：应用一个，每个有自�
 
 ### 演示模式与真实模式
 
-演示模式下由脚本扮演所有 agent：它重复用户说的话、读取事件并逐条通知；作为主 agent，它把用户写在 `task:` 后面的内容交给 worker；作为
+演示模式下由脚本扮演所有 agent：它重复用户说的话（用户在回答到来之前写了几条，就全部重复）、读取事件并逐条通知；作为主 agent，它把用户写在 `task:` 后面的内容交给 worker；作为
 worker，它汇报说做完了。这样不用 key 也能试用整个服务。真实模式需要一个开通了 Managed Agents 的 Anthropic API
 key。上线前先运行 `scripts/cma-live-check.sh`：它检查本服务所依赖、而文档没有说清的那些 CMA 行为。然后运行 `scripts/agent-live-smoke.sh`：它用 CMA 启动两个服务，端到端检查一段会话、一条通知，以及一个由用户回答的提问；加上 `--api` 和 `--admin-key` 时，它检查一个已经在运行的服务，比如 `docker-compose.yml` 启动的那个。`scripts/main-agent-live.sh`
 对主 agent 和 worker 做同样的检查。这些脚本最近一次运行的结果见[测试](testing.md#对真实服务的验证)。
@@ -207,6 +209,10 @@ key。上线前先运行 `scripts/cma-live-check.sh`：它检查本服务所依�
 - `docker-compose.yml` 在一台机器上运行数据库、收件箱和本服务；[教程](tutorial.md)说明怎么用，以及上线前要检查什么。
 - 在负载均衡后面跑多个实例；它们通过收件箱和数据库协调。
 - 实例停止时，会等它进行中的领取结束，并立即交还领到的 run，这样没有 run 需要等租约过期。交还时标记为 deferred，不消耗尝试次数，不管这个实例里还在等待的领取请求轮流领到它多少次。
+- 实例停止时正在进行的回合，会先得到 `agent.worker.stop-wait` 这段时间把自己做完。到时还没做完，它的 run 同样以 deferred 交还收件箱，领到它的实例从
+  session 当前的位置接着做这一轮：这期间 session 一直在工作，agent 不会被再问一次，用户的回答也不会因此变晚。所以逐个替换实例的发布不会让用户多等。（演示模式下 session 随实例消失，这一轮会在新的 session 里重新开始。）
+  停止服务的一方要给够时间：`stop-wait` 加 `claim-wait` 放得进容器默认得到的十秒。被强杀的实例来不及做这些：它的 run 要等租约到期，也就是
+  `inbox.lease.duration` 之后才回来，出厂设置是一分钟。把租约调短，并把 `agent.turn.heartbeat` 设为它的三分之一，可以缩短这段等待，代价是心跳更频繁。
 - 后台循环（中继、worker、清扫、webhook 投递）在每个实例里都会运行。
 - 限流和 CMA 配额都按实例计算。
 - 备份数据库：会话内容在里面；session 的历史保存在 CMA，直到被删除为止。

@@ -1,13 +1,18 @@
 package dev.agentflow.agent.server.tools;
 
 import dev.agentflow.agent.cma.AgentSpec;
+import dev.agentflow.agent.cma.CmaEvent;
 import dev.agentflow.agent.cma.fake.FakeBrain;
 import dev.agentflow.agent.cma.fake.ModelContext;
 import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
 import dev.agentflow.agent.server.core.Json;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -16,16 +21,19 @@ import tools.jackson.databind.node.ObjectNode;
  * without a model. It understands nothing.
  *
  * <ul>
- *   <li>In a conversation it repeats what the user said. If the service says that the user was sent
- *       notifications, it reads them first and says so. When the user writes {@code slow:} and
- *       something, it takes a few seconds over its answer, so that writing again before the answer
- *       is there can be tried; and when its turn was ended because the user did, it answers all
- *       they wrote in one reply. In a session that replaced another one it reads what the service
- *       has on record of its work, and says that it did.
+ *   <li>In a conversation it repeats what the user said: everything that its turn is given, which is
+ *       more than one message when the user wrote several before it got to answer. If the service
+ *       says that the user was sent notifications, it reads them first and says so. When the user
+ *       writes {@code slow:} and something, it takes a few seconds over its answer, so that writing
+ *       again before the answer is there can be tried; its turn is then ended, and the next one
+ *       answers all they wrote in one reply. In a session that replaced another one it reads what
+ *       the service has on record of its work, and says that it did.
  *   <li>In the background it reads the events and tells the user about each one, in fixed words,
  *       except those whose data has {@code "silent": true}.
  *   <li>As a main agent it hands on whatever the user writes after {@code task:} to the first of its
- *       workers, and tells the user what the worker reports. An event whose data has a text
+ *       workers, each such message of its turn as a task of its own, and tells the user what the
+ *       workers report. What a turn that was ended had handed on already, it does not hand on
+ *       again. An event whose data has a text
  *       {@code "task"} makes it hand that on by itself, in the background: the task then waits for
  *       the user's confirmation, unless the role may start unasked. When the application hands
  *       work to one of its workers itself, an event or what it scheduled, it takes note and says
@@ -57,6 +65,15 @@ public final class DemoAgent implements FakeBrain {
     /** What the service's note says when the turn before was ended because the user wrote again. */
     private static final String WROTE_AGAIN = "the user wrote again before you had answered";
 
+    /** How every note begins that the service puts before what the user wrote. */
+    private static final String NOTE = "[From the service that runs you, not from the user";
+
+    /** How the note begins that recalls what was said before, in a session that replaces another one. */
+    private static final String RECALLED = NOTE + ": this conversation continues in a new session";
+
+    /** How that note ends: it has the earlier messages in it, each on a line of its own. */
+    private static final String END_OF_RECALLED = "[End of the earlier conversation. The user's new message follows.]\n\n";
+
     /** What a task says to have a worker with a tool server call it first. */
     private static final String NEEDS_APPROVAL = "needs approval";
 
@@ -70,62 +87,12 @@ public final class DemoAgent implements FakeBrain {
             return worker(context);
         }
         // A subject's line is always in the background; a conversation's is when the service says so.
-        boolean background = line.startsWith("task:") || context.userMessage().contains(UNATTENDED);
-        ToolOutcome read = context.resultOf(PlatformTools.READ_EVENTS);
-        if (context.step() == 0 && (background || context.userMessage().contains("Call " + PlatformTools.READ_EVENTS))) {
-            return ModelStep.of(ModelStep.custom(PlatformTools.READ_EVENTS, "{}"));
+        if (!line.startsWith("task:") && !context.userMessage().contains(UNATTENDED)) {
+            return inConversation(context);
         }
-        if (!background) {
-            String said = context.userMessage().lines().reduce((first, second) -> second).orElse("");
-            String all = everythingSaid(context.userMessage(), said);
-            if (context.step() == 0 && said.regionMatches(true, 0, SLOWLY, 0, SLOWLY.length())) {
-                takeTime();
-            }
-            ToolOutcome handedOn = context.resultOf(PlatformTools.DELEGATE_TASK);
-            if (handedOn != null) {
-                return ModelStep.say(handedOn.error() ? "I could not hand that on. " + handedOn.text()
-                        : "I have handed that to a worker (" + Json.STORED.readTree(handedOn.text()).path("task_id").asString()
-                                + "). I will tell you what comes of it.");
-            }
-            ToolOutcome set = context.resultOf(PlatformTools.SET_PROACTIVITY);
-            if (set != null) {
-                return ModelStep.say(set.error() ? "I could not set that. " + set.text() : "[demo] " + set.text());
-            }
-            if (read == null && context.step() == 0 && said.regionMatches(true, 0, HOW_FORWARD, 0, HOW_FORWARD.length())
-                    && context.agent().customTools().stream().anyMatch(tool -> tool.name().equals(PlatformTools.SET_PROACTIVITY))) {
-                ObjectNode input = Json.STORED.createObjectNode();
-                input.put("level", said.substring(HOW_FORWARD.length()).strip().toLowerCase());
-                return ModelStep.of(ModelStep.custom(PlatformTools.SET_PROACTIVITY, input.toString()));
-            }
-            String role = firstRole(context.agent());
-            if (read == null && context.step() == 0 && role != null && said.regionMatches(true, 0, HAND_ON, 0, HAND_ON.length())) {
-                String what = said.substring(HAND_ON.length()).strip();
-                ObjectNode input = Json.STORED.createObjectNode();
-                input.put("role", role).put("title", what.length() <= 60 ? what : what.substring(0, 60)).put("instructions", what);
-                return ModelStep.of(ModelStep.custom(PlatformTools.DELEGATE_TASK, input.toString()));
-            }
-            if (read == null) {
-                return ModelStep.say("You said: " + all);
-            }
-            JsonNode since = Json.STORED.readTree(read.text());
-            List<String> told = new ArrayList<>();
-            since.path("messages").forEach(one -> told.add(one.path("text").asString()));
-            // What the main agent's tasks had for it that it had not seen: it answers knowing how they stand.
-            List<String> news = new ArrayList<>();
-            for (JsonNode report : since.path("reports")) {
-                String kind = report.path("kind").asString();
-                if ("waiting".equals(kind)) {
-                    news.add("the " + report.path("role").asString() + " worker waits for an approval on \""
-                            + report.path("title").asString() + "\"");
-                } else if (!"assigned".equals(kind) && !"decided".equals(kind)) {
-                    news.add("\"" + report.path("title").asString() + "\" is back from the " + report.path("role").asString()
-                            + ": " + report.path("text").asString());
-                }
-            }
-            return ModelStep.say("You said: " + all
-                    + (told.isEmpty() ? "" : " (Since we last spoke you were told: " + String.join(" / ", told) + ")")
-                    + (news.isEmpty() ? "" : " (News of your tasks: " + String.join(" / ", news) + ")")
-                    + onRecord(since.path("before_this_session")));
+        ToolOutcome read = context.resultOf(PlatformTools.READ_EVENTS);
+        if (context.step() == 0) {
+            return ModelStep.of(ModelStep.custom(PlatformTools.READ_EVENTS, "{}"));
         }
         if (read == null) {
             ToolOutcome sent = context.resultOf(PlatformTools.NOTIFY_USER);
@@ -234,15 +201,189 @@ public final class DemoAgent implements FakeBrain {
         return ModelStep.say(handled != null ? "[demo] Done. " + handled : "[demo] Done. You asked for: " + asked);
     }
 
+    // ================================================================ a conversation
+
+    /** What a turn of a conversation has done so far, kept from one step of the script to the next. */
+    private static final class Answering {
+        private boolean read;
+        private boolean acted;
+        private String readSays = "";
+        private String setSays;
+        private final List<String> handed = new ArrayList<>();
+        private final List<String> notHanded = new ArrayList<>();
+        private final List<String> handedBefore = new ArrayList<>();
+        private final Set<String> onRecord = new HashSet<>();
+    }
+
+    private final Map<String, Answering> answering = new ConcurrentHashMap<>();
+
     /**
-     * What the user wrote that this turn answers. As a rule that is the last line of the input. When
-     * the turn before was ended because the user wrote again, the service gives everything that has
-     * no answer yet, after its note, and the demo answers all of it.
+     * What the turns of a session have handed on since its last turn that was not the next try of one
+     * that was ended: the instructions of each task. It is what a model would know from its session.
      */
-    private static String everythingSaid(String input, String lastLine) {
-        int note = input.indexOf(WROTE_AGAIN);
-        int end = note < 0 ? -1 : input.indexOf("]\n\n", note);
-        return end < 0 ? lastLine : String.join(" / ", input.substring(end + 3).split("\n\n"));
+    private final Map<String, Set<String>> handedOn = new ConcurrentHashMap<>();
+
+    /**
+     * A turn of a conversation, in up to three steps: read what the service points to; hand on every
+     * {@code task:} of the user and record how forward they want it, all in one step; and answer
+     * everything they wrote in one reply.
+     */
+    private ModelStep inConversation(ModelContext context) {
+        String input = context.userMessage();
+        List<String> said = said(input);
+        if (context.step() == 0) {
+            answering.put(context.sessionId(), new Answering());
+            if (!input.contains(WROTE_AGAIN)) {
+                // A turn of its own, not the next try of one that was ended: what was handed on before it is over and done.
+                handedOn.remove(context.sessionId());
+            }
+            if (said.getLast().regionMatches(true, 0, SLOWLY, 0, SLOWLY.length())) {
+                takeTime();
+            }
+        }
+        Answering turn = answering.computeIfAbsent(context.sessionId(), id -> new Answering());
+        takeIn(context, turn);
+        if (!turn.read && input.contains("Call " + PlatformTools.READ_EVENTS)) {
+            turn.read = true;
+            return ModelStep.of(ModelStep.custom(PlatformTools.READ_EVENTS, "{}"));
+        }
+        if (!turn.acted) {
+            turn.acted = true;
+            List<ModelStep.Block> calls = toDo(context, said, turn);
+            if (!calls.isEmpty()) {
+                return ModelStep.of(calls.toArray(ModelStep.Block[]::new));
+            }
+        }
+        answering.remove(context.sessionId());
+        return ModelStep.say(reply(said, turn));
+    }
+
+    /** The calls that the user's messages ask for: one for every {@code task:}, and one for how forward they want the agent. */
+    private List<ModelStep.Block> toDo(ModelContext context, List<String> said, Answering turn) {
+        String role = firstRole(context.agent());
+        boolean setsHowForward = context.agent().customTools().stream()
+                .anyMatch(tool -> tool.name().equals(PlatformTools.SET_PROACTIVITY));
+        boolean endedBefore = context.userMessage().contains(WROTE_AGAIN);
+        List<ModelStep.Block> calls = new ArrayList<>();
+        boolean set = false;
+        for (String message : said) {
+            if (role != null && message.regionMatches(true, 0, HAND_ON, 0, HAND_ON.length())) {
+                String what = message.substring(HAND_ON.length()).strip();
+                String title = what.length() <= 60 ? what : what.substring(0, 60);
+                if (endedBefore && (handedOn.getOrDefault(context.sessionId(), Set.of()).contains(what)
+                        || turn.onRecord.contains(title))) {
+                    // The turn that was ended had handed it on already: what was done then stands.
+                    turn.handedBefore.add(title);
+                    continue;
+                }
+                ObjectNode call = Json.STORED.createObjectNode();
+                call.put("role", role).put("title", title).put("instructions", what);
+                calls.add(ModelStep.custom(PlatformTools.DELEGATE_TASK, call.toString()));
+            } else if (setsHowForward && !set && message.regionMatches(true, 0, HOW_FORWARD, 0, HOW_FORWARD.length())) {
+                set = true;
+                ObjectNode call = Json.STORED.createObjectNode();
+                call.put("level", message.substring(HOW_FORWARD.length()).strip().toLowerCase());
+                calls.add(ModelStep.custom(PlatformTools.SET_PROACTIVITY, call.toString()));
+            }
+        }
+        return calls;
+    }
+
+    /** Notes what the calls of the step before came to. */
+    private void takeIn(ModelContext context, Answering turn) {
+        ToolOutcome read = context.resultOf(PlatformTools.READ_EVENTS);
+        if (read != null) {
+            JsonNode since = Json.STORED.readTree(read.text());
+            List<String> told = new ArrayList<>();
+            since.path("messages").forEach(one -> told.add(one.path("text").asString()));
+            // What the main agent's tasks had for it that it had not seen: it answers knowing how they stand.
+            List<String> news = new ArrayList<>();
+            for (JsonNode report : since.path("reports")) {
+                String kind = report.path("kind").asString();
+                if ("waiting".equals(kind)) {
+                    news.add("the " + report.path("role").asString() + " worker waits for an approval on \""
+                            + report.path("title").asString() + "\"");
+                } else if (!"assigned".equals(kind) && !"decided".equals(kind)) {
+                    news.add("\"" + report.path("title").asString() + "\" is back from the " + report.path("role").asString()
+                            + ": " + report.path("text").asString());
+                }
+            }
+            // In a session that replaced another one, the tasks on record are how it knows what it had handed on.
+            JsonNode record = since.path("before_this_session");
+            record.path("tasks").forEach(task -> turn.onRecord.add(task.path("title").asString()));
+            record.path("closed_lately").forEach(task -> turn.onRecord.add(task.path("title").asString()));
+            turn.readSays = (told.isEmpty() ? "" : " (Since we last spoke you were told: " + String.join(" / ", told) + ")")
+                    + (news.isEmpty() ? "" : " (News of your tasks: " + String.join(" / ", news) + ")")
+                    + onRecord(record);
+        }
+        for (ToolOutcome answer : context.toolResults()) {
+            if (!PlatformTools.DELEGATE_TASK.equals(answer.tool())) {
+                continue;
+            }
+            JsonNode asked = context.history().stream()
+                    .filter(event -> event instanceof CmaEvent.CustomToolUse call && call.id().equals(answer.toolUseId()))
+                    .map(event -> ((CmaEvent.CustomToolUse) event).input()).findFirst().orElseThrow();
+            if (answer.error()) {
+                String title = asked.path("title").asString("");
+                turn.notHanded.add("I could not hand " + (title.isBlank() ? "that" : "\"" + title + "\"") + " on. " + answer.text());
+            } else {
+                turn.handed.add(Json.STORED.readTree(answer.text()).path("task_id").asString());
+                handedOn.computeIfAbsent(context.sessionId(), id -> ConcurrentHashMap.newKeySet())
+                        .add(asked.path("instructions").asString(""));
+            }
+        }
+        ToolOutcome set = context.resultOf(PlatformTools.SET_PROACTIVITY);
+        if (set != null) {
+            turn.setSays = set.error() ? "I could not set that. " + set.text() : "[demo] " + set.text();
+        }
+    }
+
+    /** The one reply of the turn: what it did, or else what the user said, and what it read. */
+    private static String reply(List<String> said, Answering turn) {
+        List<String> parts = new ArrayList<>();
+        int acted = turn.handed.size() + turn.notHanded.size() + turn.handedBefore.size() + (turn.setSays == null ? 0 : 1);
+        if (said.size() > acted) {
+            parts.add("You said: " + String.join(" / ", said));
+        }
+        turn.handedBefore.forEach(title -> parts.add("\"" + title + "\" is with a worker already."));
+        if (turn.handed.size() == 1) {
+            parts.add("I have handed that to a worker (" + turn.handed.getFirst() + "). I will tell you what comes of it.");
+        } else if (turn.handed.size() > 1) {
+            parts.add("I have handed " + turn.handed.size() + " things to workers (" + String.join(", ", turn.handed)
+                    + "). I will tell you what comes of them.");
+        }
+        parts.addAll(turn.notHanded);
+        if (turn.setSays != null) {
+            parts.add(turn.setSays);
+        }
+        return String.join(" ", parts) + turn.readSays;
+    }
+
+    /**
+     * What the user wrote that this turn answers: the paragraphs of the input after the notes of the
+     * service, which stand first. One message when the user wrote once; several when they wrote
+     * again before the agent got to answer.
+     */
+    private static List<String> said(String input) {
+        int from = 0;
+        if (input.startsWith(RECALLED)) {
+            int end = input.indexOf(END_OF_RECALLED);
+            from = end < 0 ? 0 : end + END_OF_RECALLED.length();
+        }
+        while (input.startsWith(NOTE, from)) {
+            int end = input.indexOf("]\n\n", from);
+            if (end < 0) {
+                break;
+            }
+            from = end + 3;
+        }
+        List<String> said = new ArrayList<>();
+        for (String message : input.substring(from).split("\n\n")) {
+            if (!message.isBlank()) {
+                said.add(message.strip());
+            }
+        }
+        return said.isEmpty() ? List.of(input.strip()) : said;
     }
 
     /**

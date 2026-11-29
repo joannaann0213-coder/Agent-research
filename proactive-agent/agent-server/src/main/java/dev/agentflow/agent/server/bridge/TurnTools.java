@@ -785,20 +785,25 @@ class TurnTools {
             if (messages.find(line.appId(), line.userId(), conversationId, messageId).isPresent()) {
                 return Answer.ok("Sent.");
             }
-            // What a main agent asked the user unasked counts as well: it reaches them the same way.
-            Instant since = clock.now().minus(QUOTA_WINDOW);
-            long recent = messages.notificationsSince(line.appId(), line.userId(), since)
-                    + actions.unaskedSince(line.appId(), line.userId(), since);
-            // A user who wants it quiet is sent less in a day. What came of work they asked for themselves is not
-            // held back by that: it is what they are waiting for.
-            int limit = asked(task) ? limits.getPerUserPerDay()
-                    : preferences.notificationsPerDay(line.appId(), line.userId(), line.agentKey());
-            if (recent >= limit) {
-                return Answer.failed("Not sent: this user has been sent " + recent + " notifications in the last 24 hours, "
-                        + "which is the limit. Do not try again in this turn.");
+            // What a user is sent in a day has a limit, and a lower one for a user who wants it quiet. It is for what
+            // the agent sends unasked. What came of work they asked for themselves is what they are waiting for: it
+            // is not held back, and does not count towards the limit.
+            boolean asked = asked(task);
+            if (!asked) {
+                // What a main agent asked the user unasked counts as well: it reaches them the same way.
+                Instant since = clock.now().minus(QUOTA_WINDOW);
+                long recent = messages.notificationsSince(line.appId(), line.userId(), since)
+                        + actions.unaskedSince(line.appId(), line.userId(), since);
+                if (recent >= preferences.notificationsPerDay(line.appId(), line.userId(), line.agentKey())) {
+                    return Answer.failed("Not sent: this user has been sent " + recent + " notifications in the last 24 hours, "
+                            + "which is the limit. Do not try again in this turn.");
+                }
             }
             messages.storeFromAgent(line.appId(), line.userId(), conversationId, line.mergeKey(), messageId, "notification", text,
                     run.runId(), null);
+            if (asked) {
+                messages.asked(line.appId(), line.userId(), conversationId, messageId);
+            }
             return Answer.ok("Sent.");
         });
     }

@@ -19,16 +19,23 @@ import dev.agentflow.agent.cma.fake.ModelContext;
 import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
 import dev.agentflow.agent.server.bridge.TurnHooks.Point;
+import dev.agentflow.agent.server.bridge.TurnRunner;
 import dev.agentflow.agent.server.support.AgentTestBase;
 import dev.agentflow.agent.server.support.EmbeddedInbox;
 import dev.agentflow.agent.server.support.SimulatedCrash;
 import dev.agentflow.agent.server.support.TestApi;
+import dev.agentflow.inbox.api.ClaimRequest;
+import dev.agentflow.inbox.api.ClaimedRun;
+import dev.agentflow.inbox.api.Lane;
+import dev.agentflow.inbox.api.NackRequest;
+import dev.agentflow.inbox.client.InboxClient;
 import dev.agentflow.inbox.server.sweep.SuspendSweeper;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -45,6 +52,12 @@ class YieldToTheUserIT extends AgentTestBase {
     private static final String EVENTS = "/v1/users/u42/events";
     /** How long a turn that gave way stays out of the way, as configured by default. */
     private static final Duration YIELD_DELAY = Duration.ofSeconds(5);
+
+    @Autowired
+    private InboxClient inbox;
+
+    @Autowired
+    private TurnRunner runner;
 
     private TestApi acme;
     /** What read_events gave the main agent in a conversation, call by call. */
@@ -215,6 +228,114 @@ class YieldToTheUserIT extends AgentTestBase {
         assertThat(jdbc.sql("SELECT outcome FROM turn WHERE merge_key = 'conv:default' ORDER BY finished_at, run_id")
                 .query(String.class).list())
                 .as("the turn that gave way had nothing left to do").containsExactly("silent", "replied", "absorbed");
+    }
+
+    @Test
+    void aTurnThatGaveWayAndIsHandedBackUnworkedWhenItReturns_isEndedAllTheSame() {
+        theReportOfAWorker_whichTheUsersTurnIsGivenWhileTheTurnOfTheReportIsPutAside();
+
+        // The turn that gave way comes back to an instance that is stopping, which hands its run back unworked.
+        clock.advance(YIELD_DELAY);
+        assertThat(EmbeddedInbox.bean(SuspendSweeper.class).runOnce()).isEqualTo(1);
+        ClaimedRun back = inbox.claim(ClaimRequest.any("an-instance-that-stops")).body();
+        assertThat(back.kind()).as("it is handed out as a run that resumes").isEqualTo(ClaimedRun.KIND_RESUME);
+        assertThat(inbox.nack(back.runId(), NackRequest.deferred(back.epoch(), "the agent service is stopping", 0L)).ok()).isTrue();
+
+        // The next instance is handed it as any run that is delivered again: with nothing new in it by now.
+        assertThat(untilQuiet()).isEqualTo(1);
+
+        theTurnThatGaveWayHasEnded_andNothingFailed();
+    }
+
+    @Test
+    void aTurnThatGaveWayAndWhoseInstanceDiesWhenItReturns_isEndedAllTheSame() {
+        theReportOfAWorker_whichTheUsersTurnIsGivenWhileTheTurnOfTheReportIsPutAside();
+
+        // The turn that gave way comes back to an instance that dies with it: the Inbox takes the run back with its lease.
+        clock.advance(YIELD_DELAY);
+        assertThat(EmbeddedInbox.bean(SuspendSweeper.class).runOnce()).isEqualTo(1);
+        assertThat(inbox.claim(ClaimRequest.any("an-instance-that-dies")).body().kind()).isEqualTo(ClaimedRun.KIND_RESUME);
+        leaseRunsOut();
+
+        assertThat(untilQuiet()).isEqualTo(1);
+
+        theTurnThatGaveWayHasEnded_andNothingFailed();
+    }
+
+    // ================================================================ a turn that died before it took its session
+
+    @Test
+    void aTurnInTheBackgroundThatDiedBeforeItTookItsSession_doesNotTellTheUserAgainWhatTheirOwnTurnToldThem() {
+        event("order.delayed", "order-1", "research", "{}");
+        deliver();
+        assertThat(worker.runOnce()).as("the main agent is told that work was handed to its worker").isTrue();
+        assertThat(worker.runOnce()).as("the worker does it and reports").isTrue();
+        deliver();
+        // The main agent's turn about the report puts its work on record, and its instance dies before the turn has
+        // taken its session. A turn that has not taken the session holds up no other turn of the line.
+        hooks.crashAt(Point.WORK_RECORDED);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        userSays(acme, USER, "hello");
+        leaseRunsOut();
+
+        untilQuiet();
+
+        assertThat(repliesTo(acme, USER)).as("the user is told of the report once, in the answer to what they wrote")
+                .containsExactly("You said: hello. News: report");
+        assertThat(jdbc.sql("SELECT outcome FROM turn WHERE merge_key = 'conv:default' AND kind = 'background' ORDER BY created_at")
+                .query(String.class).list()).as("the turn about the report found it told").containsExactly("silent", "absorbed");
+    }
+
+    @Test
+    void aTurnOfTheUserThatDiedBeforeItTookItsSession_doesNotTellThemAgainWhatATurnInTheBackgroundToldThem() {
+        event("order.delayed", "order-1", "research", "{}");
+        deliver();
+        assertThat(worker.runOnce()).as("the main agent is told that work was handed to its worker").isTrue();
+        assertThat(worker.runOnce()).as("the worker does it and reports").isTrue();
+        // The user writes before the main agent has heard of the report. Their turn takes the news with their message,
+        // puts it on record, and its instance dies before the turn has taken its session.
+        userSays(acme, USER, "hello");
+        deliver();
+        hooks.crashAt(Point.WORK_RECORDED);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        leaseRunsOut();
+        // The turn about the report is handed out first this time, and tells the user.
+        ClaimedRun report = inbox.claim(new ClaimRequest("background-only", null, null, List.of(Lane.BACKGROUND), false, null)).body();
+        assertThat(report).isNotNull();
+        runner.run(report);
+        assertThat(repliesTo(acme, USER)).containsExactly("About order.delayed: order-1: Did it.");
+
+        untilQuiet();
+
+        assertThat(repliesTo(acme, USER)).as("the user's answer does not tell them a second time")
+                .containsExactly("About order.delayed: order-1: Did it.", "You said: hello");
+    }
+
+    /** A worker has reported; the user writes while the main agent's turn about the report begins, and is answered with it. */
+    private void theReportOfAWorker_whichTheUsersTurnIsGivenWhileTheTurnOfTheReportIsPutAside() {
+        event("order.delayed", "order-1", "research", "{}");
+        deliver();
+        assertThat(worker.runOnce()).as("the main agent is told that work was handed to its worker").isTrue();
+        assertThat(worker.runOnce()).as("the worker does it and reports").isTrue();
+        deliver();
+        hooks.once(Point.INPUT_RECORDED, run -> userSays(acme, USER, "hello"));
+        assertThat(worker.runOnce()).isTrue();
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).as("the user is answered with the news").containsExactly("You said: hello. News: report");
+        assertThat(runs()).as("the turn of the report is still put aside").contains("suspended attempt 1");
+    }
+
+    private void theTurnThatGaveWayHasEnded_andNothingFailed() {
+        assertThat(repliesTo(acme, USER)).as("the user is not told of the report a second time").hasSize(1);
+        assertThat(jdbc.sql("SELECT state || ' ' || outcome FROM turn WHERE merge_key = 'conv:default' ORDER BY finished_at, run_id")
+                .query(String.class).list())
+                .as("the turn that gave way is ended, with nothing left to do").containsExactly("done silent", "done replied", "done absorbed");
+        assertThat(runs()).as("and every run with it").allMatch(run -> run.startsWith("done"));
+        // Much later, when turns that nobody finished are looked for:
+        clock.advance(Duration.ofMinutes(10));
+        assertThat(sweeper.runOnce()).as("no turn was left behind by a run that ended").isZero();
+        assertThat(count("SELECT count(*) FROM outbound_event WHERE type = 'run.failed'")).as("and the application is told of no failure")
+                .isZero();
     }
 
     @Test

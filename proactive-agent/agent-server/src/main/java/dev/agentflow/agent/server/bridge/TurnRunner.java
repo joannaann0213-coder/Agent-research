@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -226,41 +227,76 @@ public class TurnRunner {
         }
     }
 
+    /**
+     * The runs that this instance gave back to the Inbox while it worked on them, because it stops. Their
+     * turns are cut short, and what they fail in then is not a failure of the run: the run is another
+     * instance's now, which goes on with the turn.
+     */
+    private final Set<String> handedBack = ConcurrentHashMap.newKeySet();
+
+    /** Notes that the run went back to the Inbox with its turn under way here. */
+    void handedBack(String runId) {
+        handedBack.add(runId);
+    }
+
     /** Works on a claimed run to its end and settles it with the Inbox. Never throws. */
     public void run(ClaimedRun run) {
-        Settlement settlement;
+        try {
+            Settlement settlement = outcome(run);
+            if (settlement != null) {
+                settle(run, settlement);
+            }
+        } finally {
+            handedBack.remove(run.runId());
+        }
+    }
+
+    /** @return what to tell the Inbox about the run; {@code null} when it is not this worker's to tell any more */
+    private Settlement outcome(ClaimedRun run) {
         try (RunLease lease = new RunLease(inbox, run, config.getHeartbeat())) {
-            settlement = work(run, lease);
+            return work(run, lease);
         } catch (StaleTurnException stale) {
             // Another worker holds the run now. Whatever is left to do is its to do.
             log.info("{}", stale.getMessage());
-            return;
-        } catch (CmaException e) {
+            return null;
+        } catch (RuntimeException e) {
+            if (handedBack.contains(run.runId())) {
+                // This instance stops, and gave the run back with its turn under way. A turn that is cut short fails
+                // in whatever it was doing, and that is not a failure of the run.
+                log.info("run {}: its turn is cut short here, because this instance stops", run.runId());
+                return null;
+            }
+            return afterFailure(run, e);
+        }
+    }
+
+    private Settlement afterFailure(ClaimedRun run, RuntimeException failure) {
+        if (failure instanceof CmaException e) {
             // The platform kept failing through the attempts made here. The Inbox delivers the run again later.
             log.warn("run {}: the agent platform failed ({} {}): {}", run.runId(), e.kind(), e.status(), e.getMessage());
             Duration delay = e.retryAfter() != null && e.retryAfter().compareTo(config.getNackDelay()) > 0
                     ? e.retryAfter() : config.getNackDelay();
-            settlement = new Settlement.Retry("agent platform: " + e.kind() + " " + e.getMessage(), delay);
-        } catch (AgentException e) {
-            settlement = e.status() == HttpStatus.SERVICE_UNAVAILABLE
-                    ? new Settlement.Retry(e.getMessage(), config.getNackDelay())
-                    : fail(run, e.getMessage());
-        } catch (RuntimeException e) {
-            log.error("run {} failed unexpectedly", run.runId(), e);
-            settlement = new Settlement.Retry(e.toString(), null);
+            return new Settlement.Retry("agent platform: " + e.kind() + " " + e.getMessage(), delay);
         }
-        settle(run, settlement);
+        if (failure instanceof AgentException e) {
+            return e.status() == HttpStatus.SERVICE_UNAVAILABLE ? new Settlement.Retry(e.getMessage(), config.getNackDelay())
+                    : fail(run, e.getMessage());
+        }
+        log.error("run {} failed unexpectedly", run.runId(), failure);
+        return new Settlement.Retry(failure.toString(), null);
     }
 
     private Settlement work(ClaimedRun run, RunLease lease) {
         boolean resumed = ClaimedRun.KIND_RESUME.equals(run.kind());
         Work fresh = resumed ? null : workOf(run);
-        if (!resumed && fresh == null && !run.events().isEmpty() && run.events().stream()
+        // Rings that came after the turn they were to wake had ended, a schedule that was cancelled after it fell
+        // due, or one that this line has just handed to a worker; or word of a task that an earlier turn of the
+        // main agent was given already, such as the user's message.
+        boolean nothingNew = !resumed && fresh == null && !run.events().isEmpty() && run.events().stream()
                 .allMatch(event -> Actions.DOORBELL.equals(event.type()) || Schedules.TIMER_EVENT.equals(event.type())
-                        || Schedules.FORWARDED_EVENT.equals(event.type()) || Tasks.REPORT_EVENT.equals(event.type()))) {
-            // Rings that came after the turn they were to wake had ended, a schedule that was cancelled after
-            // it fell due, or one that this line has just handed to a worker; or word of a task that an earlier
-            // turn of the main agent was given already, such as the user's message. There is nothing more to do.
+                        || Schedules.FORWARDED_EVENT.equals(event.type()) || Tasks.REPORT_EVENT.equals(event.type()));
+        if (nothingNew && turns.find(run.runId()).isEmpty()) {
+            // There is nothing more to do, and no turn was begun for it.
             return new Settlement.Done();
         }
         Turn turn = turns.open(run, deadlineOf(run)).orElseThrow(() -> new StaleTurnException(run.runId(), run.epoch()));
@@ -273,13 +309,19 @@ public class TurnRunner {
 
         // A resumed run is handed only what woke it. What the turn works on is on record since its first delivery.
         Work work = turn.work() != null ? load(run, turn.work()) : fresh;
-        if (turn.yields() > 0 && work instanceof Work.Task task) {
-            // It gave way to a message of the user. What the user's turn was given of its news meanwhile is not due again.
+        // A turn that was delivered before and has not taken its session, because it gave way to the user or never
+        // got that far, holds up no other turn of its line: they may have gone ahead, and what they were given of its
+        // news is not due again.
+        boolean overtaken = turn.work() != null && (turn.yields() > 0 || !turn.boundarySet());
+        if (overtaken && work instanceof Work.Task task) {
             work = leftOf(task);
-            if (work == null) {
-                turns.finish(turn, Turns.DONE, "absorbed", null);
-                return new Settlement.Done();
-            }
+        }
+        if (work == null && (nothingNew || overtaken)) {
+            // A turn was begun for the run, by this delivery or by an earlier one, and what it was for has been
+            // given to another turn since. The turn is ended here: a run that is acknowledged with its turn left
+            // open would count as failed later, and be reported as that.
+            turns.finish(turn, Turns.DONE, "absorbed", null);
+            return new Settlement.Done();
         }
         Optional<Threads.Thread> line = run.mergeKey() == null ? Optional.empty()
                 : threads.find(run.tenantId(), run.inboxId(), run.mergeKey());
@@ -304,6 +346,7 @@ public class TurnRunner {
         } else if (turn.work() == null) {
             turn = turns.work(turn, stored(work), work instanceof Work.Job ? Turns.WORKER : Turns.BACKGROUND, line.get().agentKey());
         }
+        hooks.at(Point.WORK_RECORDED, run);
         Optional<Settlement> earlierFirst = waitForTheLine(run, turn);
         if (earlierFirst.isPresent()) {
             return earlierFirst.get();
@@ -556,8 +599,14 @@ public class TurnRunner {
                 return Optional.<Taken>empty();
             }
             if (turn.work() != null && seqs(has).equals(seqs(chat.messages()))) {
-                // Nothing came since the turn took its messages.
-                return Optional.of(new Taken(turn, chat));
+                // Nothing came since the turn took its messages. Until it has taken its session it holds up no other
+                // turn of its line, so what one of them told the user of its news meanwhile is not due again.
+                List<Tasks.Report> unread = chat.news().stream().filter(report -> report.note().readAt() == null).toList();
+                if (unread.size() == chat.news().size()) {
+                    return Optional.of(new Taken(turn, chat));
+                }
+                Work.Chat left = new Work.Chat(chat.messages(), unread, chat.through());
+                return Optional.of(new Taken(turns.work(turn, stored(left), Turns.CHAT, agentKey), left));
             }
             Work.Chat work = new Work.Chat(has, fitting(tasks.news(appId, userId, run.mergeKey())), through);
             return Optional.of(new Taken(turns.work(turn, stored(work), Turns.CHAT, agentKey), work));

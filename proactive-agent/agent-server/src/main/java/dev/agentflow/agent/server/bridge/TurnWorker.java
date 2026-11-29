@@ -10,7 +10,9 @@ import dev.agentflow.inbox.client.InboxClient;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -39,6 +41,15 @@ public class TurnWorker {
     private final List<Thread> loops = new ArrayList<>();
     private volatile boolean running;
     private volatile boolean stopping;
+
+    /** A run that this instance works on right now, with the thread that does. */
+    private record UnderWay(ClaimedRun run, Thread thread) {
+    }
+
+    private final Map<String, UnderWay> underWay = new ConcurrentHashMap<>();
+
+    /** Why a run goes back to the Inbox from an instance that stops, as the Inbox records it. */
+    private static final String STOPPING = "the agent service is stopping";
 
     public TurnWorker(InboxClient inbox, TurnRunner runner, dev.agentflow.agent.cma.ManagedAgents cma, AgentProperties properties) {
         this.inbox = inbox;
@@ -75,15 +86,20 @@ public class TurnWorker {
         if (claimed.body() == null) {
             return false;
         }
+        ClaimedRun run = claimed.body();
         if (stopping) {
             // This instance is stopping: the run goes back at once, to another instance or the next start. It
             // goes back deferred, which costs it no attempt: the claims of this instance that still wait at the
             // Inbox may each be handed the same run in turn, and that must not use up what is there for failures.
-            ClaimedRun run = claimed.body();
-            inbox.nack(run.runId(), NackRequest.deferred(run.epoch(), "the agent service is stopping", 0L));
+            inbox.nack(run.runId(), NackRequest.deferred(run.epoch(), STOPPING, 0L));
             return true;
         }
-        runner.run(claimed.body());
+        underWay.put(run.runId(), new UnderWay(run, Thread.currentThread()));
+        try {
+            runner.run(run);
+        } finally {
+            underWay.remove(run.runId());
+        }
         return true;
     }
 
@@ -133,19 +149,35 @@ public class TurnWorker {
     }
 
     /**
-     * Stops claiming. A claim that is under way is let finish rather than cut off: the Inbox would
-     * still hand a run to the waiting claim of an instance that is gone, and the run would wait for its
-     * lease to run out. What such a claim brings goes back at once. A turn that is under way stops when
-     * that is done, and its run comes back when its lease runs out.
+     * Stops claiming, and leaves nothing behind that would have to wait for a lease to run out.
+     *
+     * <p>A claim that is under way is let finish rather than cut off: the Inbox would still hand a run
+     * to the waiting claim of an instance that is gone. What such a claim brings goes back at once.
+     *
+     * <p>A turn that is under way is given a moment to end. If it has not by then, its run goes back to
+     * the Inbox as well, and the turn is cut short here: another instance, or this one when it has
+     * started again, is handed the run at once and goes on with the turn where its session stands. The
+     * session went on working in the meantime, so the user's answer is not even late for it. Nothing
+     * is done twice by that: it is what a run that is delivered again does anyway.
      */
     @PreDestroy
     void stop() {
         running = false;
         stopping = true;
-        long deadline = System.nanoTime() + properties.getWorker().getClaimWait().plusSeconds(2).toNanos();
+        long began = System.nanoTime();
+        long turnsUntil = began + properties.getWorker().getStopWait().toNanos();
+        try {
+            while (!underWay.isEmpty() && System.nanoTime() < turnsUntil) {
+                Thread.sleep(20);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        handBack();
+        long claimsUntil = began + properties.getWorker().getClaimWait().plusSeconds(2).toNanos();
         for (Thread loop : loops) {
             try {
-                long left = deadline - System.nanoTime();
+                long left = claimsUntil - System.nanoTime();
                 if (left > 0) {
                     loop.join(java.time.Duration.ofNanos(left));
                 }
@@ -155,6 +187,29 @@ public class TurnWorker {
             }
         }
         loops.forEach(Thread::interrupt);
+    }
+
+    /** Gives the runs whose turns are under way here back to the Inbox, and cuts those turns short. */
+    private void handBack() {
+        for (UnderWay turn : List.copyOf(underWay.values())) {
+            String runId = turn.run().runId();
+            try {
+                // Deferred, like everything an instance gives back because it stops: it is not the run that failed.
+                ApiResult<?> back = inbox.nack(runId, NackRequest.deferred(turn.run().epoch(), STOPPING, 0L));
+                if (back.ok()) {
+                    runner.handedBack(runId);
+                    log.info("run {}: handed back to the Inbox with its turn under way, because this instance stops; the "
+                            + "instance that is handed it goes on with the turn", runId);
+                } else {
+                    // Its turn ended in this very moment, or its lease is another's by now.
+                    log.info("run {}: not handed back, the Inbox answered {} {}", runId, back.status(), back.code());
+                }
+            } catch (RuntimeException e) {
+                log.warn("run {}: could not be handed back to the Inbox, it comes back when its lease runs out: {}", runId,
+                        e.toString());
+            }
+            turn.thread().interrupt();
+        }
     }
 
     /** For tests: what {@link #stop()} does to the claims that follow, without stopping anything. */

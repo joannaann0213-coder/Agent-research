@@ -301,9 +301,9 @@ curl -s -X PUT $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
   是起始档，随时向用户通报进展；`balanced` 只说需要用户做的事和结果；`quiet` 只说关键的，而且不提任何建议。用户的客户端可以设，用户也可以直接告诉主
   agent；每次变化是一条 `preferences.updated` 更新。每一档具体改变什么，见[主 agent 与 worker](main-agent.md#主动程度)。
 
-演示模式下，脚本会把用户写在 `task:` 后面的内容交出去，worker 回答说做完了；事件的数据里如果有一段文字 `task`，脚本会自己提出做这件事；指明 worker
+演示模式下，脚本会把用户写在 `task:` 后面的内容交出去，一轮里每条这样的消息各成一个任务，worker 回答说做完了；事件的数据里如果有一段文字 `task`，脚本会自己提出做这件事；指明 worker
 的事件或定时计划由 worker 处理，它的汇报由主 agent 转告用户。任务的文字里有 "needs approval" 时，带工具服务器的 worker
-会去调用它，这样就能试一试等人审批的过程。以 `slow:` 开头的消息会让脚本花四秒钟才回答，这样就能试一试在回答到来之前再发一条。`examples/agent-api/main-agent.sh`
+会去调用它，这样就能试一试等人审批的过程。以 `slow:` 开头的消息会让脚本花四秒钟才回答，这样就能试一试在回答到来之前再发一条。这时回复会复述这一轮收到的全部内容，被结束的那一轮已经交出去的任务不会再交一次。`examples/agent-api/main-agent.sh`
 把这些情况都走一遍。
 
 ## 统计
@@ -367,7 +367,7 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 | 应用 API key 的请求 | 先 100 个，之后每秒 50 个 | `agent.limits.app-burst`、`app-per-second` |
 | 单个用户 token 的请求 | 先 20 个，之后每秒 5 个 | `agent.limits.user-burst`、`user-per-second` |
 | 后台一轮的通知 | 3 条 | `agent.notify.per-run` |
-| 单个用户的通知 | 24 小时内 20 条 | `agent.notify.per-user-per-day` |
+| 单个用户的通知 | 24 小时内 20 条，用户自己要的事的结果不计在内 | `agent.notify.per-user-per-day` |
 | 想让主 agent 安静的用户收到的通知 | 24 小时内 5 条，用户自己要的事的结果不计在内 | `agent.notify.quiet-per-user-per-day` |
 | 连续跟进的次数，和一条工作线上等待的跟进 | 5 和 5 | `agent.followups.max-chain`、`max-pending` |
 | 动作的等待时长 | 24 小时 | `agent.actions.ttl` |

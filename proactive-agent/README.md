@@ -140,7 +140,7 @@ explains how the service works and how to run it in production.
 | [Event Inbox design](docs/en/event-inbox-design.md) | How the inbox is built: invariants, data model, claim rules, decisions |
 | [API](docs/en/api.md) | Every endpoint, request signing, error codes, the runtime contract, and where to get the OpenAPI document |
 | [Integration guide](docs/en/integration.md) | How to connect a connector (MCP-based systems included) and an agent, step by step, with Java and Python examples |
-| [Testing](docs/en/testing.md) | How to run the tests and which test proves which acceptance check |
+| [Testing](docs/en/testing.md) | How to run the tests and which test proves which acceptance check, and a soak of both services as real processes that are stopped and killed at random (`scripts/soak.py`) |
 | [Agent service](docs/en/agent-service.md) | How the agent service works, what it does when something breaks, and how to run it |
 | [Agent API](docs/en/agent-api.md) | The guide for applications: concepts, authentication, conversations, events, actions, schedules, updates, credentials |
 | [Main agent and workers](docs/en/main-agent.md) | The agent that hears of everything about a user and hands work to worker agents: the review, the decision and its reasons, how it works, and who lets a task start: the user's confirmation or standing authorisation |

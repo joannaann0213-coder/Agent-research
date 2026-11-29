@@ -25,14 +25,17 @@ import dev.agentflow.agent.api.WorkerConfig;
 import dev.agentflow.agent.cma.fake.ModelContext;
 import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
+import dev.agentflow.agent.server.config.AgentProperties;
 import dev.agentflow.agent.server.support.AgentTestBase;
 import dev.agentflow.agent.server.support.TestApi;
 import dev.agentflow.agent.server.tools.DemoAgent;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -48,6 +51,9 @@ class ProactivityIT extends AgentTestBase {
     private static final String USER = "u42";
     private static final String EVENTS = "/v1/users/u42/events";
     private static final String PREFERENCES = "/v1/users/u42/preferences";
+
+    @Autowired
+    private AgentProperties properties;
 
     private TestApi acme;
     private TestApi alice;
@@ -246,6 +252,42 @@ class ProactivityIT extends AgentTestBase {
         untilQuiet();
 
         assertThat(repliesTo(acme, USER)).endsWith("Done.", "About research the best route: Did it.");
+    }
+
+    @Test
+    void whatCameOfWorkTheUserAskedFor_isToldWhateverElseTheyWereSent_andDoesNotCountAgainstIt() {
+        properties.getNotify().setPerUserPerDay(2);
+        clock.advance(Duration.ofMinutes(1));
+        event("order.shipped", "order-1", null, "{}");
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).containsExactly("Event: order.shipped");
+
+        // The answer to what the user asked for is not one of the two that the agent may send them unasked.
+        userSays(acme, USER, "research the best route");
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).endsWith("Done.", "About research the best route: Did it.");
+        clock.advance(Duration.ofMinutes(1));
+        event("order.shipped", "order-2", null, "{}");
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).as("the second of the day").endsWith("Event: order.shipped").hasSize(4);
+
+        clock.advance(Duration.ofMinutes(1));
+        event("order.shipped", "order-3", null, "{}");
+        untilQuiet();
+        assertThat(answers.getLast()).as("the third is held back").isEqualTo("notify_user error: Not sent: this user has been sent 2 "
+                + "notifications in the last 24 hours, which is the limit. Do not try again in this turn.");
+        assertThat(repliesTo(acme, USER)).hasSize(4);
+
+        // And with the limit reached, what they ask for is still answered.
+        userSays(acme, USER, "research the way back");
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).endsWith("Done.", "About research the way back: Did it.").hasSize(6);
+        assertThat(count("SELECT count(*) FROM message WHERE kind = 'notification' AND asked")).isEqualTo(2);
+    }
+
+    @AfterEach
+    void theLimitsAsTheyWere() {
+        properties.getNotify().setPerUserPerDay(new AgentProperties.Notify().getPerUserPerDay());
     }
 
     // ================================================================ whose word it is

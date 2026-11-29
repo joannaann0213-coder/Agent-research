@@ -130,7 +130,7 @@ examples/agent-api/quickstart.sh
 | [事件收件箱设计](docs/zh/event-inbox-design.md) | 收件箱是怎么实现的：不变量、数据模型、领取规则、决策 |
 | [API](docs/zh/api.md) | 全部接口、请求签名、错误码、运行时契约，以及从哪里获取 OpenAPI 文档 |
 | [接入指南](docs/zh/integration.md) | 一步步说明如何接入 connector（包括基于 MCP 的第三方系统）和 agent，附 Java 和 Python 示例 |
-| [测试](docs/zh/testing.md) | 怎么运行测试，以及每一项验收由哪个测试证明 |
+| [测试](docs/zh/testing.md) | 怎么运行测试，每一项验收由哪个测试证明，以及把两个服务作为真实进程、随机停止和强杀的浸泡（`scripts/soak.py`） |
 | [Agent 服务](docs/zh/agent-service.md) | Agent 服务如何工作、出了问题怎么办、怎样运行 |
 | [Agent API](docs/zh/agent-api.md) | 写给应用的指南：概念、鉴权、会话、事件、动作、定时计划、更新、凭据 |
 | [主 agent 与 worker](docs/zh/main-agent.md) | 得知用户一切并把工作交给 worker agent 的那个 agent：回顾、决策及其理由、它如何工作，以及谁让任务开始：用户的确认或长期授权 |

@@ -426,14 +426,27 @@ public class Messages {
                 .list();
     }
 
-    /** How many notifications the user was sent since {@code since}, in all conversations. */
+    /**
+     * How many notifications the user was sent unasked since {@code since}, in all conversations. What
+     * came of work that they asked for is not among them.
+     */
     public long notificationsSince(String appId, String userId, Instant since) {
         return jdbc.sql("""
                 SELECT count(*) FROM message
-                 WHERE app_id = :appId AND user_id = :userId AND kind = 'notification' AND created_at > :since
+                 WHERE app_id = :appId AND user_id = :userId AND kind = 'notification' AND NOT asked AND created_at > :since
                 """)
                 .param("appId", appId).param("userId", userId).param("since", Db.ts(since))
                 .query(Long.class).single();
+    }
+
+    /** Notes that a notification brings what came of work that the user asked for. */
+    public void asked(String appId, String userId, String conversationId, String messageId) {
+        jdbc.sql("""
+                UPDATE message SET asked = true
+                 WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId AND message_id = :messageId
+                """)
+                .param("appId", appId).param("userId", userId).param("conversationId", conversationId).param("messageId", messageId)
+                .update();
     }
 
     /** How many notifications a run has sent. */
