@@ -181,6 +181,8 @@ its application against what it sent:
   was told once what came of it; or the user was told that it could not be handed on, which is what
   the limit on tasks under way does;
 - the user was told of every event exactly once;
+- every conversation rests and has seen everything its user wrote, and what it had seen never went
+  back in its updates;
 - nothing was reported to the application as failed.
 
 It also prints how the turns ended, how many runs an instance handed back while it stopped, how many

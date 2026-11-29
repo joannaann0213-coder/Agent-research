@@ -72,8 +72,11 @@ examples/agent-api/quickstart.sh
    notification: [demo] Something happened that you should know about: order.delayed (order-1234).
 9. Everything that happened for the user, in order:
    1 message.created message
-   2 message.created reply
-   3 message.created notification
+   2 conversation.updated waiting
+   3 conversation.updated answering
+   4 message.created reply
+   5 conversation.updated idle
+   6 message.created notification
 ```
 
 `examples/agent-api/agent_api.py` 是一个只用标准库的 Python 小客户端；直接运行时，它做同样的事，并以实时流的方式跟踪用户的更新：
@@ -176,8 +179,8 @@ curl -s -X POST $API/v1/users/u-1001/messages -H "Authorization: Bearer $KEY" \
 
 `message_id` 是你给这条消息的 id：重复发送没有副作用，所以超时后可以放心重试。每个 `conversation_id` 是一个独立的会话，不指定时是 `default`。
 
-回复，以及用户身上发生的其他一切，都是一条更新：`message.created`、`action.created`、`action.resolved` 或 `run.failed`；用了主 agent，还有 `task.created` 和
-`task.updated`。后端有两种方式拿到它们。
+回复，以及用户身上发生的其他一切，都是一条更新：`message.created`、`conversation.updated`、`action.created`、`action.resolved` 或 `run.failed`；
+用了主 agent，还有 `task.created` 和 `task.updated`；以及 `preferences.updated`。后端有两种方式拿到它们。
 
 | 方式 | 怎么做 | 适合 |
 | --- | --- | --- |
@@ -269,7 +272,8 @@ export function followUser(userId, getToken, after, onUpdate) {
     try {
       const { ticket } = await call(await getToken(), "POST", `/v1/users/${userId}/stream-tickets`);
       stream = new EventSource(`${API}/v1/users/${userId}/stream?ticket=${encodeURIComponent(ticket)}&after=${after}`);
-      for (const type of ["message.created", "action.created", "action.resolved", "task.created", "task.updated", "run.failed"]) {
+      for (const type of ["message.created", "conversation.updated", "action.created", "action.resolved",
+                          "task.created", "task.updated", "preferences.updated", "run.failed"]) {
         stream.addEventListener(type, (event) => {
           const update = JSON.parse(event.data);
           after = update.seq;
@@ -296,6 +300,10 @@ const chat = followUser("u-1001", () => fetch("/my-api/agent-token").then((r) =>
   (update) => console.log(update.type, update.data));
 await chat.send("Where is my order 1234?");
 ```
+
+网页可以在会话旁边显示即时通讯软件显示的东西。`conversation.updated` 更新会说明 agent 是 `answering`（正在输入）、`asking`（有动作在等用户）、
+`waiting`（用户的消息在等它）还是 `idle`；其中的 `seen_through` 是 agent 已经接手的最后一条用户消息的 `seq`，网页可以把它显示为已读。
+网页打开时先读 `GET /v1/users/{user_id}/conversations`。细节见 [Agent API](agent-api.md#会话现在怎样)。
 
 `getToken` 向你自己的后端要 token，后端可以在 token 快过期之前一直给同一个。网页和 API 不在同一个源（origin）时，需要允许这个源：把它写进 `.env` 的
 `AGENT_CORS_ALLOWEDORIGINS`，例如 `https://app.shop.example,http://localhost:3000`。移动端 App 调用的是同样的接口；它可以用任何 SSE

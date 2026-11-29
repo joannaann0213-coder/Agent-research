@@ -5,6 +5,7 @@ import static dev.agentflow.agent.cma.fake.ModelStep.say;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import dev.agentflow.agent.api.ConversationView;
 import dev.agentflow.agent.api.AgentProfileRequest;
 import dev.agentflow.agent.api.AgentProfileView;
 import dev.agentflow.agent.api.McpServerConfig;
@@ -225,12 +226,16 @@ class TurnRecoveryIT extends AgentTestBase {
         assertThat(EmbeddedInbox.bean(LeaseSweeper.class).runOnce()).isEqualTo(1);
         assertThat(runs()).containsExactly("dead attempt 5");
         assertThat(sweeper.runOnce()).as("touched a minute ago: not yet").isZero();
+        assertThat(acme.get("/v1/users/" + USER + "/conversations/default").as(ConversationView.class).status())
+                .as("as far as anybody can tell, the agent is still at it").isEqualTo(ConversationView.ANSWERING);
 
         clock.advance(Duration.ofMinutes(2));
         assertThat(sweeper.runOnce()).isEqualTo(1);
 
         assertThat(jdbc.sql("SELECT state || ': ' || error FROM turn").query(String.class).single())
                 .startsWith("failed: the run ended in the Inbox as dead (attempts_exhausted)");
+        assertThat(acme.get("/v1/users/" + USER + "/conversations/default").as(ConversationView.class).status())
+                .as("the conversation rests: nobody answers that message any more").isEqualTo(ConversationView.IDLE);
         assertThat(sweeper.runOnce()).isZero();
     }
 

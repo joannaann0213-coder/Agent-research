@@ -17,6 +17,7 @@ import dev.agentflow.agent.server.app.Users;
 import dev.agentflow.agent.server.bridge.TurnHooks.Point;
 import dev.agentflow.agent.server.bridge.Turns.StaleTurnException;
 import dev.agentflow.agent.server.bridge.Turns.Turn;
+import dev.agentflow.agent.server.chat.Conversations;
 import dev.agentflow.agent.server.chat.Lines;
 import dev.agentflow.agent.server.chat.Messages;
 import dev.agentflow.agent.server.chat.Threads;
@@ -183,6 +184,7 @@ public class TurnRunner {
     private final AgentProfiles profiles;
     private final Preferences preferences;
     private final Lines lines;
+    private final Conversations conversations;
     private final TransactionTemplate tx;
     private final AgentClock clock;
     private final Patience patience;
@@ -195,7 +197,8 @@ public class TurnRunner {
     TurnRunner(ManagedAgents cma, InboxClient inbox, Turns turns, Threads threads, Messages messages, AppEvents appEvents,
             Schedules schedules, Actions actions, Users users, Outbound outbound, Credentials credentials, Memories memories,
             Tasks tasks, TurnTools tools, AgentProfiles profiles, Preferences preferences, Lines lines,
-            TransactionTemplate tx, AgentClock clock, Patience patience, TurnHooks hooks, AgentProperties properties) {
+            Conversations conversations, TransactionTemplate tx, AgentClock clock, Patience patience, TurnHooks hooks,
+            AgentProperties properties) {
         this.cma = cma;
         this.inbox = inbox;
         this.turns = turns;
@@ -213,6 +216,7 @@ public class TurnRunner {
         this.profiles = profiles;
         this.preferences = preferences;
         this.lines = lines;
+        this.conversations = conversations;
         this.tx = tx;
         this.clock = clock;
         this.patience = patience;
@@ -305,6 +309,13 @@ public class TurnRunner {
         }
         if (Turns.FAILED.equals(turn.state())) {
             return new Settlement.Failed(turn.error());
+        }
+        if (turn.work() != null && run.mergeKey() != null && run.mergeKey().startsWith(Threads.CHAT_PREFIX)) {
+            // Delivered again, or woken after waiting for people: a reply that waited for the user goes on now.
+            tx.executeWithoutResult(status -> {
+                users.lock(run.tenantId(), run.inboxId());
+                conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
+            });
         }
 
         // A resumed run is handed only what woke it. What the turn works on is on record since its first delivery.
@@ -401,6 +412,7 @@ public class TurnRunner {
                                 Outbound.failure(earlier.runId(), run.mergeKey(), "the run ended without finishing its turn: " + why));
                         tasks.turnFailed(run.tenantId(), run.inboxId(), run.mergeKey(), earlier.runId(),
                                 "the run ended without finishing its turn: " + why);
+                        conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
                     }
                 });
                 continue;
@@ -451,7 +463,13 @@ public class TurnRunner {
                 boolean givesWay = !begun && givesWay(turn, thread, work);
                 if (!begun && !givesWay) {
                     if (stopped(thread, work)) {
-                        turns.finish(turn, Turns.DONE, work instanceof Work.Job ? "closed" : "stopped", null);
+                        Turn ending = turn;
+                        String outcome = work instanceof Work.Job ? "closed" : "stopped";
+                        tx.executeWithoutResult(status -> {
+                            users.lock(thread.appId(), thread.userId());
+                            turns.finish(ending, Turns.DONE, outcome, null);
+                            conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
+                        });
                         return new Settlement.Done();
                     }
                     if (work instanceof Work.Chat chat) {
@@ -609,7 +627,10 @@ public class TurnRunner {
                 return Optional.of(new Taken(turns.work(turn, stored(left), Turns.CHAT, agentKey), left));
             }
             Work.Chat work = new Work.Chat(has, fitting(tasks.news(appId, userId, run.mergeKey())), through);
-            return Optional.of(new Taken(turns.work(turn, stored(work), Turns.CHAT, agentKey), work));
+            Taken taken = new Taken(turns.work(turn, stored(work), Turns.CHAT, agentKey), work);
+            // The agent has taken the user's messages up: a client shows that it answers.
+            conversations.changed(appId, userId, conversationId);
+            return Optional.of(taken);
         });
     }
 
@@ -658,6 +679,8 @@ public class TurnRunner {
             users.lock(thread.appId(), thread.userId());
             giveBack(thread, chat);
             turns.finish(turn, Turns.DONE, "superseded", null, null, used, null);
+            // The messages wait again, with the new one: the next turn answers all of them.
+            conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
         log.info("run {}: the user wrote again on line {} before the reply was there; the next turn answers all of it",
                 run.runId(), thread.mergeKey());
@@ -1709,7 +1732,12 @@ public class TurnRunner {
         Instant now = clock.now();
         Instant wake = actions.earliestExpiry(run.runId()).orElse(now.plus(actionTtl));
         long seconds = Math.max(1, Duration.between(now, wake).toSeconds() + 1);
-        turns.park(turn);
+        tx.executeWithoutResult(status -> {
+            users.lock(run.tenantId(), run.inboxId());
+            turns.park(turn);
+            // A reply that waits for the user's decision: a client shows that, not that the agent is writing.
+            conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
+        });
         ApiResult<RunOutcome> suspended = inbox.suspend(run.runId(), new SuspendRequest(run.epoch(),
                 Actions.resumeKey(run.runId()), seconds, SuspendRequest.RESUME, run.lastRunSeq()));
         if (suspended.status() == 404 || suspended.status() == 409) {
@@ -1807,6 +1835,7 @@ public class TurnRunner {
             }
             // Last, and conditional on the lease: if this worker is no longer the run's, what it wrote above is rolled back.
             turns.finish(turn, Turns.DONE, outcome, null, note, reading.used, waitedMs);
+            conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
         hooks.at(Point.RESULT_STORED, run);
         return new Settlement.Done();
@@ -1828,6 +1857,7 @@ public class TurnRunner {
             turns.finish(turn, Turns.FAILED, null, error, null, used, null);
             outbound.record(thread.appId(), thread.userId(), Update.RUN_FAILED, Outbound.failure(run.runId(), run.mergeKey(), error));
             tasks.turnFailed(thread.appId(), thread.userId(), run.mergeKey(), run.runId(), error);
+            conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
         actions.withdrawOfRun(run.runId(), "the turn that waited for this ran out of time");
         log.warn("run {} failed: {}", run.runId(), error);
@@ -1843,6 +1873,7 @@ public class TurnRunner {
                         .ifPresent(turn -> turns.finish(turn, Turns.FAILED, null, error));
                 outbound.record(run.tenantId(), run.inboxId(), Update.RUN_FAILED, Outbound.failure(run.runId(), run.mergeKey(), error));
                 tasks.turnFailed(run.tenantId(), run.inboxId(), run.mergeKey(), run.runId(), error);
+                conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
             });
         } catch (RuntimeException e) {
             log.warn("run {}: its failure could not be recorded: {}", run.runId(), e.toString());

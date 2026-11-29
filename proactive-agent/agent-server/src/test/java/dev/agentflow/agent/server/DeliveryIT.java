@@ -68,6 +68,15 @@ class DeliveryIT extends AgentTestBase {
 
     // ================================================================ the log
 
+    /** What an update says in a word: a message's text, an action's status, how a conversation stands. */
+    private static String said(Update update) {
+        return update.data().has("text") ? update.data().path("text").asString() : update.data().path("status").asString();
+    }
+
+    private static boolean isMessage(Update update) {
+        return update.type().equals(Update.MESSAGE_CREATED);
+    }
+
     @Test
     void everythingThatHappensForAUserIsInItsLog_inOrder() {
         acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help.", null,
@@ -82,23 +91,25 @@ class DeliveryIT extends AgentTestBase {
 
         UpdatePage page = alice.get("/v1/users/u42/updates").as(UpdatePage.class);
 
-        assertThat(page.updates()).extracting(Update::seq, Update::type).containsExactly(
-                org.assertj.core.groups.Tuple.tuple(1L, "message.created"),
-                org.assertj.core.groups.Tuple.tuple(2L, "action.created"),
-                org.assertj.core.groups.Tuple.tuple(3L, "action.resolved"),
-                org.assertj.core.groups.Tuple.tuple(4L, "message.created"));
-        assertThat(page.updates().get(0).data().path("text").asString()).isEqualTo("close ticket T-1");
-        assertThat(page.updates().get(1).data().path("status").asString()).isEqualTo("pending");
-        assertThat(page.updates().get(2).data().path("status").asString()).isEqualTo("approved");
-        assertThat(page.updates().get(3).data().path("kind").asString()).isEqualTo("reply");
+        assertThat(page.updates()).extracting(Update::seq, Update::type, DeliveryIT::said).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(1L, "message.created", "close ticket T-1"),
+                org.assertj.core.groups.Tuple.tuple(2L, "conversation.updated", "waiting"),
+                org.assertj.core.groups.Tuple.tuple(3L, "conversation.updated", "answering"),
+                org.assertj.core.groups.Tuple.tuple(4L, "action.created", "pending"),
+                org.assertj.core.groups.Tuple.tuple(5L, "conversation.updated", "asking"),
+                org.assertj.core.groups.Tuple.tuple(6L, "action.resolved", "approved"),
+                org.assertj.core.groups.Tuple.tuple(7L, "conversation.updated", "answering"),
+                org.assertj.core.groups.Tuple.tuple(8L, "message.created", "Done: close ticket T-1"),
+                org.assertj.core.groups.Tuple.tuple(9L, "conversation.updated", "idle"));
+        assertThat(page.updates().get(7).data().path("kind").asString()).isEqualTo("reply");
         assertThat(page.updates()).allSatisfy(update -> {
             assertThat(update.userId()).isEqualTo(USER);
             assertThat(update.id()).startsWith("upd_");
         });
-        assertThat(page.nextAfter()).isEqualTo(4);
+        assertThat(page.nextAfter()).isEqualTo(9);
         assertThat(alice.get("/v1/users/u42/updates?after=2&limit=1").as(UpdatePage.class).updates()).extracting(Update::seq)
                 .containsExactly(3L);
-        assertThat(alice.get("/v1/users/u42/updates?after=4").as(UpdatePage.class)).isEqualTo(new UpdatePage(List.of(), 4));
+        assertThat(alice.get("/v1/users/u42/updates?after=9").as(UpdatePage.class)).isEqualTo(new UpdatePage(List.of(), 9));
     }
 
     @Test
@@ -109,8 +120,11 @@ class DeliveryIT extends AgentTestBase {
         userSays(alice, USER, "a question that takes forever");
         settle();
 
-        Update failed = alice.get("/v1/users/u42/updates").as(UpdatePage.class).updates().getLast();
+        List<Update> updates = alice.get("/v1/users/u42/updates").as(UpdatePage.class).updates();
+        Update failed = updates.get(updates.size() - 2);
 
+        assertThat(updates.getLast().type()).as("and the conversation rests after it").isEqualTo("conversation.updated");
+        assertThat(updates.getLast().data().path("status").asString()).isEqualTo("idle");
         assertThat(failed.type()).isEqualTo("run.failed");
         assertThat(failed.data().path("conversation_id").asString()).isEqualTo("default");
         assertThat(failed.data().path("error").asString()).isEqualTo("the turn took longer than PT10M");
@@ -126,9 +140,9 @@ class DeliveryIT extends AgentTestBase {
         userSays(globex, USER, "theirs");
         settle();
 
-        assertThat(alice.get("/v1/users/u42/updates").as(UpdatePage.class).updates())
+        assertThat(alice.get("/v1/users/u42/updates").as(UpdatePage.class).updates()).filteredOn(DeliveryIT::isMessage)
                 .extracting(update -> update.data().path("text").asString()).containsExactly("mine", "You said: mine");
-        assertThat(globex.get("/v1/users/u42/updates").as(UpdatePage.class).updates())
+        assertThat(globex.get("/v1/users/u42/updates").as(UpdatePage.class).updates()).filteredOn(DeliveryIT::isMessage)
                 .extracting(update -> update.data().path("text").asString()).containsExactly("theirs", "You said: theirs");
         assertThat(user(acme, "bob").get("/v1/users/u42/updates").status()).isEqualTo(403);
         assertThat(acme.get("/v1/users/u42/updates?after=soon").status()).isEqualTo(400);
@@ -167,7 +181,8 @@ class DeliveryIT extends AgentTestBase {
         writing.set(false);
         reader.join(Duration.ofSeconds(30));
 
-        List<Long> all = java.util.stream.LongStream.rangeClosed(1, writers * each).boxed().toList();
+        // Each message is an update, and the first one also makes the conversation wait; the others change nothing of it.
+        List<Long> all = java.util.stream.LongStream.rangeClosed(1, writers * each + 1).boxed().toList();
         assertThat(seen).as("every position once, in order, although the writes committed concurrently").isEqualTo(all);
     }
 
@@ -182,11 +197,14 @@ class DeliveryIT extends AgentTestBase {
             userSays(alice, USER, "hello");
             settle();
 
-            List<SseReader.Event> events = stream.next(2);
+            List<SseReader.Event> events = stream.next(5);
             assertThat(events).extracting(SseReader.Event::id, SseReader.Event::name)
                     .containsExactly(org.assertj.core.groups.Tuple.tuple("1", "message.created"),
-                            org.assertj.core.groups.Tuple.tuple("2", "message.created"));
-            JsonNode reply = AgentJson.mapper().readTree(events.get(1).data());
+                            org.assertj.core.groups.Tuple.tuple("2", "conversation.updated"),
+                            org.assertj.core.groups.Tuple.tuple("3", "conversation.updated"),
+                            org.assertj.core.groups.Tuple.tuple("4", "message.created"),
+                            org.assertj.core.groups.Tuple.tuple("5", "conversation.updated"));
+            JsonNode reply = AgentJson.mapper().readTree(events.get(3).data());
             assertThat(reply.path("type").asString()).isEqualTo("message.created");
             assertThat(reply.path("data").path("text").asString()).isEqualTo("You said: hello");
         }
@@ -197,15 +215,15 @@ class DeliveryIT extends AgentTestBase {
         userSays(alice, USER, "one");
         settle();
         try (SseReader first = SseReader.open(streamUri("?after=0"), "Authorization", "Bearer " + bearerOf(alice))) {
-            assertThat(first.next(2)).extracting(SseReader.Event::id).containsExactly("1", "2");
+            assertThat(first.next(5)).extracting(SseReader.Event::id).containsExactly("1", "2", "3", "4", "5");
         }
         userSays(alice, USER, "two");
         settle();
 
-        try (SseReader again = SseReader.open(streamUri("?after=0"), "Authorization", "Bearer " + bearerOf(alice), "Last-Event-ID", "2")) {
-            List<SseReader.Event> missed = again.next(2);
-            assertThat(missed).extracting(SseReader.Event::id).containsExactly("3", "4");
-            assertThat(AgentJson.mapper().readTree(missed.get(1).data()).path("data").path("text").asString())
+        try (SseReader again = SseReader.open(streamUri("?after=0"), "Authorization", "Bearer " + bearerOf(alice), "Last-Event-ID", "5")) {
+            List<SseReader.Event> missed = again.next(5);
+            assertThat(missed).extracting(SseReader.Event::id).containsExactly("6", "7", "8", "9", "10");
+            assertThat(AgentJson.mapper().readTree(missed.get(3).data()).path("data").path("text").asString())
                     .isEqualTo("You said: two");
         }
     }
@@ -217,8 +235,9 @@ class DeliveryIT extends AgentTestBase {
 
         try (SseReader stream = SseReader.open(streamUri(""), "Authorization", "Bearer " + bearerOf(alice))) {
             assertThat(stream.quietFor(Duration.ofMillis(300))).isTrue();
+            long last = alice.get("/v1/users/u42/updates").as(UpdatePage.class).nextAfter();
             userSays(alice, USER, "after");
-            assertThat(stream.next().id()).isEqualTo("3");
+            assertThat(stream.next().id()).isEqualTo(String.valueOf(last + 1));
         }
     }
 
@@ -266,10 +285,10 @@ class DeliveryIT extends AgentTestBase {
 
             userSays(alice, USER, "hello");
             settle();
-            assertThat(dispatcher.runOnce()).isEqualTo(2);
+            assertThat(dispatcher.runOnce()).as("the two messages, and the three changes of the conversation").isEqualTo(5);
 
-            assertThat(receiver.deliveries()).hasSize(2);
-            HookReceiver.Delivery reply = receiver.deliveries().get(1);
+            assertThat(receiver.deliveries()).hasSize(5);
+            HookReceiver.Delivery reply = receiver.deliveries().get(3);
             assertThat(reply.path()).isEqualTo("/hooks/agent?source=agentflow");
             assertThat(reply.headers()).containsEntry("content-type", "application/json");
             assertThat(WebhookSignature.verify(created.signingSecret(), reply.headers().get("webhook-id"),
@@ -281,9 +300,27 @@ class DeliveryIT extends AgentTestBase {
             Update update = AgentJson.mapper().readValue(reply.body(), Update.class);
             assertThat(update.id()).isEqualTo(reply.headers().get("webhook-id"));
             assertThat(update.userId()).isEqualTo(USER);
-            assertThat(update.seq()).isEqualTo(2);
+            assertThat(update.seq()).isEqualTo(4);
             assertThat(update.data().path("text").asString()).isEqualTo("You said: hello");
             assertThat(dispatcher.runOnce()).as("each once").isZero();
+        }
+    }
+
+    @Test
+    void aWebhookCanAskForHowConversationsStand_andGetsOnlyThat() {
+        properties.getWebhooks().setAllowPrivateNetworks(true);
+        properties.getWebhooks().setAllowPlainHttp(true);
+        try (HookReceiver receiver = new HookReceiver()) {
+            acme.put("/v1/webhook", new WebhookRequest(receiver.url("/"), List.of("conversation.updated"), null, null))
+                    .as(WebhookView.class);
+            userSays(alice, USER, "hello");
+            settle();
+            dispatcher.runOnce();
+
+            assertThat(receiver.deliveries()).extracting(delivery -> {
+                Update update = AgentJson.mapper().readValue(delivery.body(), Update.class);
+                return update.type() + " " + update.data().path("status").asString();
+            }).containsExactly("conversation.updated waiting", "conversation.updated answering", "conversation.updated idle");
         }
     }
 

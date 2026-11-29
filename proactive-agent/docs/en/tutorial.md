@@ -81,8 +81,11 @@ notification. Its end looks like this:
    notification: [demo] Something happened that you should know about: order.delayed (order-1234).
 9. Everything that happened for the user, in order:
    1 message.created message
-   2 message.created reply
-   3 message.created notification
+   2 conversation.updated waiting
+   3 conversation.updated answering
+   4 message.created reply
+   5 conversation.updated idle
+   6 message.created notification
 ```
 
 `examples/agent-api/agent_api.py` is a small client in Python, with nothing but the standard library;
@@ -197,8 +200,9 @@ curl -s -X POST $API/v1/users/u-1001/messages -H "Authorization: Bearer $KEY" \
 timeout. Each `conversation_id` is a conversation of its own, `default` unless named.
 
 The reply, and everything else that happens for a user, is an update: `message.created`,
-`action.created`, `action.resolved` or `run.failed`, and with a main agent `task.created` and
-`task.updated`. Your back end gets them one of two ways.
+`conversation.updated`, `action.created`, `action.resolved` or `run.failed`, with a main agent
+`task.created` and `task.updated`, and `preferences.updated`. Your back end gets them one of two
+ways.
 
 | Way | How | Good for |
 | --- | --- | --- |
@@ -297,7 +301,8 @@ export function followUser(userId, getToken, after, onUpdate) {
     try {
       const { ticket } = await call(await getToken(), "POST", `/v1/users/${userId}/stream-tickets`);
       stream = new EventSource(`${API}/v1/users/${userId}/stream?ticket=${encodeURIComponent(ticket)}&after=${after}`);
-      for (const type of ["message.created", "action.created", "action.resolved", "task.created", "task.updated", "run.failed"]) {
+      for (const type of ["message.created", "conversation.updated", "action.created", "action.resolved",
+                          "task.created", "task.updated", "preferences.updated", "run.failed"]) {
         stream.addEventListener(type, (event) => {
           const update = JSON.parse(event.data);
           after = update.seq;
@@ -324,6 +329,13 @@ const chat = followUser("u-1001", () => fetch("/my-api/agent-token").then((r) =>
   (update) => console.log(update.type, update.data));
 await chat.send("Where is my order 1234?");
 ```
+
+Next to a conversation the page can show what an instant messenger shows. A `conversation.updated`
+update says that the agent is `answering` (typing), `asking` (an action waits for the user),
+`waiting` (the user's messages wait for it) or `idle`; its `seen_through` is the `seq` of the last
+message of the user that the agent has taken up, which the page shows as read. A page that opens
+reads `GET /v1/users/{user_id}/conversations` first. [The Agent API](agent-api.md#how-a-conversation-stands)
+has the details.
 
 `getToken` asks your own back end, which may hand out the same token until shortly before it expires.
 A page on another origin than the API needs that origin allowed: put it into

@@ -191,6 +191,13 @@ appear in the order of the commits, and a reader that resumes after a position m
 while many write at once. Every transaction that records updates locks the user's row first, so that
 locks are always taken in the same order.
 
+How a conversation stands, `status` and `seen_through`, is kept on its line as the last update said
+it. Wherever it can change, where a message of the user arrives, a turn takes messages up, waits for
+people or ends, and where a reply is stopped, the transaction that makes the change works out how the
+conversation stands now, and records a `conversation.updated` update only if that differs. So each
+change is told once, in its place among the user's updates, whatever is delivered again or dies on
+the way.
+
 The stream polls the log, and is woken at once by commits in its own process. Webhook deliveries are
 queued in the same transaction as the update, signed, and tried again for about 21 hours before the
 webhook is turned off. A delivery connects to the address that the policy checked, not to whatever

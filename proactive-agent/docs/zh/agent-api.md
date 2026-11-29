@@ -104,6 +104,23 @@ curl -s "$API/v1/users/u42/messages?after=0" -H "Authorization: Bearer $KEY"
 
 用户的客户端可以用用户 token 自己完成以上所有操作，但只能针对自己的用户。
 
+### 会话现在怎样
+
+客户端可以像即时通讯软件那样显示：对方正在输入，以及对方已经看到了哪些消息。`GET /v1/users/{user_id}/conversations/{conversation_id}`
+给出一个会话现在怎样，`GET /v1/users/{user_id}/conversations` 给出用户的全部会话（最近变化的排在前面），每次变化都会作为一条
+`conversation.updated` 更新推送。
+
+| `status` | 含义 | 客户端显示 |
+| --- | --- | --- |
+| `waiting` | 用户的消息在等 agent 接手 | 消息已发出 |
+| `answering` | agent 正在写回答 | 对方正在输入 |
+| `asking` | 回答在等用户对一个动作做决定 | 那个动作，而不是“正在输入” |
+| `idle` | 用户写的东西都不再等回答 | 什么都不显示 |
+
+`seen_through` 是 agent 已经接手的最后一条用户消息的 `seq`；在它之前的也都已接手，客户端可以把它们标成已读。它只增不减。主 agent
+的回答因为用户又发了一条而被结束时，状态从 `answering` 变成 `waiting`，再变回 `answering`（这次回答全部内容），已经看到的仍算看到。
+被用户停止的回答，或者失败的回答（`run.failed` 更新会说明原因），都以 `idle` 结束。
+
 ## 来自你的系统的事件
 
 `POST /v1/users/{user_id}/events` 告诉 agent 发生了一件和用户有关的事：订单发货了、工单有回复了、扣款失败了。只有 API key 能调用。
@@ -173,8 +190,8 @@ agent 也会用自己的 `schedule_followup` 工具给自己设跟进：会话�
 
 ## 更新
 
-用户身上发生的每件事都记录为一条更新：`message.created`、`action.created`、`action.resolved`、`run.failed`，以及主 agent
-的任务对应的 `task.created` 和 `task.updated`，还有用户的设置变化时的
+用户身上发生的每件事都记录为一条更新：`message.created`、会话现在怎样发生变化时的 `conversation.updated`、`action.created`、
+`action.resolved`、`run.failed`，以及主 agent 的任务对应的 `task.created` 和 `task.updated`，还有用户的设置变化时的
 `preferences.updated`。每条都有一个只增不减的 `seq`，读取方从拿到的最后一条之后接着读，就什么都不会漏。有三种读法。
 
 | 方式 | 接口 | 适合 |

@@ -509,6 +509,10 @@ theirs, which is why ending the main agent's own reply costs little. And an agen
 finishes its reply as before, because its long work happens in the turn itself; the new message is
 answered after it. `agent.turn.supersede-replies` changes that for all agents, or turns it off.
 
+A client sees all of it in how the conversation stands: `answering` while the first answer is under
+way, `waiting` when it is ended, and `answering` again for the answer to everything. What the agent
+had seen stays seen ([how a conversation stands](agent-api.md#how-a-conversation-stands)).
+
 ## Why this, and what would show it wrong
 
 This section records the judgement behind the decision, so that it can be checked later. The

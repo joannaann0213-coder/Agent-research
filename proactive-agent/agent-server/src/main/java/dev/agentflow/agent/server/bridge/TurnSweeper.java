@@ -3,6 +3,7 @@ package dev.agentflow.agent.server.bridge;
 import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.app.Users;
+import dev.agentflow.agent.server.chat.Conversations;
 import dev.agentflow.agent.server.delivery.Outbound;
 import dev.agentflow.agent.server.bridge.Turns.Turn;
 import dev.agentflow.agent.server.config.AgentProperties;
@@ -38,14 +39,16 @@ public class TurnSweeper {
     private final Users users;
     private final Outbound outbound;
     private final Tasks tasks;
+    private final Conversations conversations;
     private final TransactionTemplate tx;
     private final InboxClient inbox;
     private final AgentClock clock;
     private final AgentProperties.Sweep config;
 
-    public TurnSweeper(Turns turns, Actions actions, Users users, Outbound outbound, Tasks tasks, TransactionTemplate tx,
-            InboxClient inbox, AgentClock clock, AgentProperties properties) {
+    public TurnSweeper(Turns turns, Actions actions, Users users, Outbound outbound, Tasks tasks, Conversations conversations,
+            TransactionTemplate tx, InboxClient inbox, AgentClock clock, AgentProperties properties) {
         this.turns = turns;
+        this.conversations = conversations;
         this.actions = actions;
         this.users = users;
         this.outbound = outbound;
@@ -79,6 +82,7 @@ public class TurnSweeper {
                 outbound.record(turn.appId(), turn.userId(), Update.RUN_FAILED, Outbound.failure(turn.runId(), turn.mergeKey(), ended));
                 // A worker's turn that ended like this reports nothing: its main agent is told instead.
                 tasks.turnFailed(turn.appId(), turn.userId(), turn.mergeKey(), turn.runId(), ended);
+                conversations.changedOn(turn.appId(), turn.userId(), turn.mergeKey());
                 return true;
             }))) {
                 log.warn("turn of run {} closed: {}", turn.runId(), ended);

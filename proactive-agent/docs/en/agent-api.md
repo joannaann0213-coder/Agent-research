@@ -120,6 +120,26 @@ passing `after` set to the last `next_after`, or follow the [updates](#updates).
 
 A user's client can do all of this itself with a user token, for its own user only.
 
+### How a conversation stands
+
+A client can show what an instant messenger shows: that the other side is typing, and which messages
+it has seen. `GET /v1/users/{user_id}/conversations/{conversation_id}` says how a conversation stands,
+`GET /v1/users/{user_id}/conversations` says it for all of the user's conversations, the one that
+changed last first, and a `conversation.updated` update says each change as it happens.
+
+| `status` | Means | A client shows |
+| --- | --- | --- |
+| `waiting` | Messages of the user wait for the agent to take them up | That the message is sent |
+| `answering` | The agent works on its answer | That the agent is typing |
+| `asking` | The answer waits for the user, who has an action to decide | The action, not the typing |
+| `idle` | Nothing that the user wrote waits for an answer | Nothing |
+
+`seen_through` is the `seq` of the last message of the user that the agent has taken up; it has taken
+up every earlier one as well, so a client marks them as read. It only grows. When a main agent's
+answer is ended because the user wrote again, the status goes from `answering` to `waiting`, and to
+`answering` again for the answer to everything, and what was seen stays seen. An answer that the user
+stops, or that fails (a `run.failed` update says why), ends in `idle`.
+
 ## Events from your systems
 
 `POST /v1/users/{user_id}/events` tells the agent that something happened that concerns the user:
@@ -205,8 +225,9 @@ told at once, and tells the user what the worker reports if they need to hear it
 
 ## Updates
 
-Everything that happens for a user is recorded as an update: `message.created`, `action.created`,
-`action.resolved`, `run.failed`, for the tasks of a main agent `task.created` and `task.updated`, and
+Everything that happens for a user is recorded as an update: `message.created`,
+`conversation.updated` when how a conversation stands changes, `action.created`, `action.resolved`,
+`run.failed`, for the tasks of a main agent `task.created` and `task.updated`, and
 `preferences.updated` when a user's settings change.
 Each has a `seq` that only grows, so a reader that resumes after the last one it got misses nothing.
 There are three ways to read them.

@@ -59,12 +59,14 @@ public class Messages {
     private final InboxRelay relay;
     private final Actions actions;
     private final Outbound outbound;
+    private final Conversations conversations;
     private final AgentClock clock;
     private final Ids ids;
 
     public Messages(JdbcClient jdbc, TransactionTemplate tx, Users users, Threads threads, AgentProfiles profiles,
-            InboxRelay relay, Actions actions, Outbound outbound, AgentClock clock, Ids ids) {
+            InboxRelay relay, Actions actions, Outbound outbound, Conversations conversations, AgentClock clock, Ids ids) {
         this.jdbc = jdbc;
+        this.conversations = conversations;
         this.tx = tx;
         this.users = users;
         this.threads = threads;
@@ -122,6 +124,7 @@ public class Messages {
                         question.get().mergeKey(), question.get().actionId(), null, false);
                 actions.settle(question.get(), Actions.ANSWERED, text, null, Actions.BY_USER);
                 actions.ring(appId, userId, question.get().mergeKey(), question.get().runId());
+                conversations.changed(appId, userId, conversationId);
                 return new MessageAccepted(messageId, conversationId, seq, now, false, question.get().actionId());
             }
 
@@ -148,6 +151,7 @@ public class Messages {
             question.ifPresent(asked -> actions.settle(asked, Actions.ANSWERED, text, null, Actions.BY_USER));
             actions.supersede(appId, userId, line, Actions.supersededNote(line));
             announce(appId, userId, conversationId, messageId, now);
+            conversations.changed(appId, userId, conversationId);
             return new MessageAccepted(messageId, conversationId, seq, now, false, answered);
         });
     }
@@ -168,6 +172,7 @@ public class Messages {
         insert(appId, userId, seq, conversationId, messageId, "user", "message", text, null, now, line, actionId, null, true);
         actions.supersede(appId, userId, line, Actions.supersededNote(line));
         announce(appId, userId, conversationId, messageId, now);
+        conversations.changed(appId, userId, conversationId);
     }
 
     /**

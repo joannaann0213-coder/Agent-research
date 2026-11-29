@@ -10,6 +10,7 @@ import dev.agentflow.agent.api.ActionView;
 import dev.agentflow.agent.api.AgentJson;
 import dev.agentflow.agent.api.AgentProfileRequest;
 import dev.agentflow.agent.api.AgentProfileView;
+import dev.agentflow.agent.api.ConversationView;
 import dev.agentflow.agent.api.CoordinatorConfig;
 import dev.agentflow.agent.api.EventAccepted;
 import dev.agentflow.agent.api.MessageAccepted;
@@ -204,8 +205,11 @@ class MainAgentQuestionsIT extends AgentTestBase {
                 .containsExactly("answered", "8 pm", "user");
         assertThat(messagesOf(alice, USER)).extracting(MessageView::role, MessageView::kind, MessageView::text, MessageView::actionId)
                 .endsWith(tuple("user", "message", "8 pm", question.actionId()));
+        assertThat(alice.get("/v1/users/u42/conversations/default").as(ConversationView.class).status())
+                .as("the answer waits for the main agent, as any message of the user does").isEqualTo(ConversationView.WAITING);
         assertThat(settle()).isEqualTo(1);
         assertThat(repliesTo(acme, USER)).endsWith("Booked for 8 pm.");
+        assertThat(alice.get("/v1/users/u42/conversations/default").as(ConversationView.class).status()).isEqualTo(ConversationView.IDLE);
         assertThat(resolve(alice, question.actionId(), null, "8 pm", null).as(ActionView.class).status())
                 .as("the same answer again is harmless").isEqualTo("answered");
         assertThat(settle()).as("and is not answered a second time").isZero();

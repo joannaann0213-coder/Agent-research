@@ -374,6 +374,24 @@ check('every task has one report of its worker', AGENT_DB, f"""
        WHERE t.{IN_APP} GROUP BY t.task_id, t.title HAVING count(n.seq) FILTER (WHERE n.kind = 'report') <> 1""")
 check('nothing was reported to the application as failed', AGENT_DB,
       f"SELECT left(data::text, 200) FROM outbound_event WHERE {IN_APP} AND type = 'run.failed'")
+check('every conversation rests, and has seen everything its user wrote', AGENT_DB, f"""
+      SELECT t.user_id || ' ' || t.conversation_id || ': ' || t.conversation_status || ', seen through ' || t.seen_through
+             || ' of ' || coalesce(max(m.seq), 0) FROM thread t
+        LEFT JOIN message m ON m.app_id = t.app_id AND m.user_id = t.user_id AND m.conversation_id = t.conversation_id
+                           AND m.role = 'user'
+       WHERE t.{IN_APP} AND t.kind = 'chat'
+       GROUP BY t.user_id, t.conversation_id, t.conversation_status, t.seen_through
+      HAVING t.conversation_status <> 'idle' OR t.seen_through <> coalesce(max(m.seq), 0)""")
+check('what a conversation has seen never goes back, and its last word is that it rests', AGENT_DB, f"""
+      SELECT user_id || ' ' || conversation_id || ': ' || string_agg(status || ' ' || seen, ', ' ORDER BY seq) FROM (
+          SELECT user_id, seq, data->>'conversation_id' AS conversation_id, data->>'status' AS status,
+                 (data->>'seen_through')::bigint AS seen,
+                 lag((data->>'seen_through')::bigint) OVER (PARTITION BY user_id, data->>'conversation_id' ORDER BY seq) AS before,
+                 last_value(data->>'status') OVER (PARTITION BY user_id, data->>'conversation_id' ORDER BY seq
+                                                   ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last
+            FROM outbound_event WHERE {IN_APP} AND type = 'conversation.updated') x
+       GROUP BY user_id, conversation_id
+      HAVING bool_or(seen < before) OR max(last) <> 'idle'""")
 
 # What the agents told the users, against what the users wrote and what happened.
 told = rows(AGENT_DB, f"SELECT user_id, conversation_id, kind, text FROM message WHERE {IN_APP} AND role <> 'user' ORDER BY seq")

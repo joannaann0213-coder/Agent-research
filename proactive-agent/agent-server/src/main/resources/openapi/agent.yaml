@@ -614,6 +614,83 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /v1/users/{user_id}/conversations:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Conversations]
+      operationId: listConversations
+      summary: The user's conversations, and how each stands
+      description: |
+        The user's conversations, the one whose state changed last first, each with how it stands:
+        whether the agent answers, waits for the user, has the user's messages still to take up, or
+        rests, and how far it has taken up what the user wrote. A `conversation.updated` update says
+        each change as it happens.
+
+        An API key may call this for any user of its application, a user token for its own user.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: The conversations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/users/{user_id}/conversations/{conversation_id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Conversations]
+      operationId: getConversation
+      summary: How a conversation stands
+      description: |
+        How the conversation stands, as its last `conversation.updated` update said. A client that
+        starts, or comes back, reads it here and follows the updates from there.
+
+        An API key may call this for any user of its application, a user token for its own user.
+      responses:
+        '200':
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationView'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
   /v1/users/{user_id}/conversations/{conversation_id}/stop:
     parameters:
       - $ref: '#/components/parameters/UserId'
@@ -2371,7 +2448,7 @@ components:
           type: string
         type:
           type: string
-          enum: [message.created, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated]
+          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated]
         created_at:
           type: string
           format: date-time
@@ -2379,7 +2456,8 @@ components:
           type: object
           additionalProperties: true
           description: |
-            For `message.created`, the message (a MessageView). For `action.created` and
+            For `message.created`, the message (a MessageView). For `conversation.updated`, how the
+            conversation stands now (a ConversationView). For `action.created` and
             `action.resolved`, the action (an ActionView). For `task.created` and `task.updated`,
             the task (a TaskView, without its notes). For `preferences.updated`, the user's settings
             (a PreferencesView). For `run.failed`: `run_id`, then `conversation_id`, `subject` or
@@ -2421,7 +2499,7 @@ components:
           type: array
           items:
             type: string
-            enum: [message.created, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated]
+            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated]
           description: The types to deliver. All when absent.
         enabled:
           type: boolean
@@ -2454,6 +2532,44 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    ConversationView:
+      type: object
+      required: [conversation_id, agent, status, seen_through, updated_at]
+      properties:
+        conversation_id:
+          type: string
+        agent:
+          type: string
+          description: The agent that serves the conversation.
+        status:
+          type: string
+          enum: [idle, waiting, answering, asking]
+          description: |
+            `idle`: nothing that the user wrote waits for an answer. `waiting`: messages of the user
+            wait for the agent to take them up. `answering`: the agent works on its answer to them, as
+            an instant messenger shows that the other side is typing. `asking`: that answer waits for
+            the user, who has an action of the conversation to decide.
+        seen_through:
+          type: integer
+          format: int64
+          description: |
+            The `seq` of the last message of the user that the agent has taken up; it has taken up
+            every earlier one of the conversation as well. 0 when it has taken up none. It only grows,
+            also when an answer is ended because the user wrote again.
+        updated_at:
+          type: string
+          format: date-time
+          description: When `status` or `seen_through` last changed.
+
+    ConversationPage:
+      type: object
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConversationView'
 
     StopResult:
       type: object

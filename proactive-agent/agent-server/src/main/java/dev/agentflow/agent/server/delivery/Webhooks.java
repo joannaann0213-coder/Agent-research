@@ -30,7 +30,7 @@ import tools.jackson.databind.JsonNode;
 @Service
 public class Webhooks {
 
-    public static final List<String> TYPES = List.of(Update.MESSAGE_CREATED, Update.ACTION_CREATED, Update.ACTION_RESOLVED,
+    public static final List<String> TYPES = List.of(Update.MESSAGE_CREATED, Update.CONVERSATION_UPDATED, Update.ACTION_CREATED, Update.ACTION_RESOLVED,
             Update.RUN_FAILED, Update.TASK_CREATED, Update.TASK_UPDATED, Update.PREFERENCES_UPDATED);
 
     public static final String ACTIVE = "active";

@@ -104,6 +104,13 @@ class AgentApi:
     def resolve(self, user_id: str, action_id: str, decision: dict) -> dict:
         return self.request("POST", f"/v1/users/{user_id}/actions/{action_id}/resolve", decision)
 
+    def conversations(self, user_id: str) -> list[dict]:
+        """The user's conversations and how each stands: status (idle, waiting, answering, asking) and seen_through."""
+        return self.request("GET", f"/v1/users/{user_id}/conversations")["conversations"]
+
+    def conversation(self, user_id: str, conversation_id: str = "default") -> dict:
+        return self.request("GET", f"/v1/users/{user_id}/conversations/{conversation_id}")
+
     def stop(self, user_id: str, conversation_id: str = "default") -> dict:
         return self.request("POST", f"/v1/users/{user_id}/conversations/{conversation_id}/stop")
 
