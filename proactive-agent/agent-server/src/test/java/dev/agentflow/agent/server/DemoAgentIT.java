@@ -2,11 +2,15 @@ package dev.agentflow.agent.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.agentflow.agent.api.ActionPage;
+import dev.agentflow.agent.api.ActionView;
 import dev.agentflow.agent.api.AgentProfileRequest;
 import dev.agentflow.agent.api.AgentProfileView;
 import dev.agentflow.agent.api.CoordinatorConfig;
-import dev.agentflow.agent.api.PostMessageRequest;
+import dev.agentflow.agent.api.McpServerConfig;
 import dev.agentflow.agent.api.MessageAccepted;
+import dev.agentflow.agent.api.PostMessageRequest;
+import dev.agentflow.agent.api.ResolveActionRequest;
 import dev.agentflow.agent.api.TaskPage;
 import dev.agentflow.agent.api.TaskView;
 import dev.agentflow.agent.api.WorkerConfig;
@@ -100,6 +104,53 @@ class DemoAgentIT extends AgentTestBase {
                         "I could not hand \"look up number 5\" on. Not delegated: 4 tasks are queued or being worked on")
                 .doesNotContain("\"look up number 5\" is with a worker already");
         untilQuiet();
+    }
+
+    @Test
+    void aCallIsHandedOverToTheServer_whichWaitsForTheUsersApprovalInItsOwnSession() {
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You look after the user.", null,
+                List.of(new McpServerConfig("tickets", "https://mcp.acme.example/tickets", "always_ask", "user")), null, null,
+                new CoordinatorConfig(List.of(new WorkerConfig("researcher", "research",
+                        "Looks things up and reports what it found.")), null))).as(AgentProfileView.class);
+        userSays(acme, USER, "call: close ticket T-1");
+        untilQuiet();
+
+        assertThat(repliesTo(acme, USER)).containsExactly("I have asked for \"close ticket T-1\": it waits for an approval, and "
+                + "I will tell you what comes of it.");
+        ActionView approval = acme.get("/v1/users/u42/actions").as(ActionPage.class).actions().getFirst();
+        assertThat(approval.tool().server()).isEqualTo("tickets");
+        assertThat(approval.tool().name()).isEqualTo("demo");
+
+        userSays(acme, USER, "hello");
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).as("the conversation goes on meanwhile").last().isEqualTo("You said: hello");
+
+        user(acme, USER).post("/v1/users/u42/actions/" + approval.actionId() + "/resolve",
+                new ResolveActionRequest("approve", null, null)).as(ActionView.class);
+        untilQuiet();
+        assertThat(repliesTo(acme, USER)).last().isEqualTo("[demo] Your task \"close ticket T-1\" is back from the tickets: "
+                + "[demo] Done. The call of tickets.demo was approved and made.");
+    }
+
+    @Test
+    void aCallThatATurnWhichWasEndedHadHandedOver_isNotHandedOverAgain() {
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You look after the user.", null,
+                List.of(new McpServerConfig("tickets", "https://mcp.acme.example/tickets", "always_ask", "user")), null, null,
+                new CoordinatorConfig(List.of(new WorkerConfig("researcher", "research",
+                        "Looks things up and reports what it found.")), null))).as(AgentProfileView.class);
+        userSays(acme, USER, "call: close ticket T-1");
+        deliver();
+        // The agent has handed the call over and is writing its answer when the user writes again.
+        hooks.once(Point.ANSWERS_SENT, run -> userSays(acme, USER, "and thanks"));
+
+        assertThat(worker.runOnce()).isTrue();
+        assertThat(outcomes()).containsExactly("superseded");
+        untilQuiet();
+
+        assertThat(acme.get("/v1/users/u42/actions").as(ActionPage.class).actions()).as("one call, one approval").hasSize(1);
+        assertThat(count("SELECT count(*) FROM delegated_task")).isEqualTo(1);
+        assertThat(replyOfTheConversation()).isEqualTo("You said: call: close ticket T-1 / and thanks I have asked for \"close "
+                + "ticket T-1\" already: it waits for an approval.");
     }
 
     @Test

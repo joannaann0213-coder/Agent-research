@@ -133,8 +133,16 @@ public class Stats {
                 .single();
     }
 
+    /**
+     * The tasks of workers. The calls that a main agent hands over to sessions of their own are not
+     * among them: they are its way of making a call, and their approvals are counted as actions.
+     */
     private TaskStats tasks(String appId, String userId, Instant since, Instant until) {
-        long failures = inSpan("SELECT count(*) FROM task_note" + IN_SPAN + " AND kind = 'failure'", appId, userId, since, until)
+        long failures = inSpan("SELECT count(*) FROM task_note" + IN_SPAN + " AND kind = 'failure'" + """
+                 AND NOT EXISTS (SELECT 1 FROM delegated_task d
+                                  WHERE d.app_id = task_note.app_id AND d.user_id = task_note.user_id
+                                    AND d.task_id = task_note.task_id AND strpos(d.agent_key, '~') > 0)
+                """, appId, userId, since, until)
                 .query(Long.class).single();
         return inSpan("""
                 SELECT count(*) AS made,
@@ -148,7 +156,7 @@ public class Stats {
                        count(*) FILTER (WHERE authorized_by IS NULL AND status = 'closed' AND closed_by = 'agent') AS withdrawn,
                        count(*) FILTER (WHERE status = 'proposed') AS waiting
                   FROM delegated_task
-                """ + IN_SPAN, appId, userId, since, until)
+                """ + IN_SPAN + "   AND strpos(agent_key, '~') = 0\n", appId, userId, since, until)
                 .query((rs, row) -> new TaskStats(rs.getLong("made"), rs.getLong("by_agent"), rs.getLong("by_application"),
                         rs.getLong("asked_for"), rs.getLong("confirmed"), rs.getLong("unasked"), rs.getLong("declined"),
                         rs.getLong("expired"), rs.getLong("withdrawn"), rs.getLong("waiting"), failures))

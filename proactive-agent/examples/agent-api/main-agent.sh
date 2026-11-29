@@ -6,7 +6,9 @@
 # user has allowed the role to start unasked. An event that the application sends to the worker itself
 # becomes a task of the main agent, which hears of it at once; so does what the application schedules
 # for the worker, when it is due. A task whose words say "needs approval" makes the worker call its
-# tool server, which waits for the user: the main agent is told at once, and tells the user.
+# tool server, which waits for the user: the main agent is told at once, and tells the user. A tool
+# server of the main agent's own whose calls wait is a role of its list: "call:" hands a call over,
+# which waits for its approval in a session of its own while the conversation goes on.
 # "proactivity:" with a level tells the main agent how much the user wants to hear from it. And
 # "slow:" makes it take a few seconds over its answer, so that writing again before the answer is
 # there can be tried: the reply under way is ended, and one reply answers everything.
@@ -38,6 +40,16 @@ notifications() { # how many notifications the user has got so far
 last_notification() {
   call GET "/v1/users/$USER_ID/updates?after=0" '' "$TOKEN" \
     | python3 -c "import json,sys; u=[x for x in json.load(sys.stdin)['updates'] if x['type']=='message.created' and x['data']['kind']=='notification']; print(u[-1]['data']['text'] if u else '')"
+}
+reply_after() { # a message's seq; prints the first reply after it
+  for _ in $(seq 1 30); do
+    local reply
+    reply=$(call GET "/v1/users/$USER_ID/messages?after=$1" '' "$TOKEN" \
+      | python3 -c "import json,sys; m=[x for x in json.load(sys.stdin)['messages'] if x['kind']=='reply']; print(m[0]['text'] if m else '')")
+    if [[ -n $reply ]]; then echo "$reply"; return; fi
+    sleep 1
+  done
+  echo "(no reply within 30 seconds)"
 }
 wait_for_notification() { # the count before; prints the notification that came after it
   local before=$1
@@ -170,7 +182,28 @@ echo "   notification: $(wait_for_notification "$BEFORE")"
 echo "22. In their own client the user turns it up again."
 call PUT /v1/users/$USER_ID/preferences '{"proactivity": "proactive"}' "$TOKEN"; echo
 
-echo "23. The user writes, and writes the rest before the answer is there. The reply under way is ended, and one reply answers both."
+echo "23. The main agent gets a tool server of its own, whose calls the user approves. It does not wait for an approval itself: it hands the call over, and the call waits in a session of its own."
+call PUT /v1/agents/default '{"name": "Assistant", "instructions": "You look after Acme customers.", "mcp_servers": [{"name": "refunds", "url": "https://mcp.example.com/refunds", "approval": "always_ask", "approver": "user"}], "coordinator": {"workers": [{"role": "research", "agent": "researcher", "description": "Looks things up in the order system and reports what it found."}]}}' > /dev/null
+SEQ=$(call POST /v1/users/$USER_ID/messages '{"text": "call: refund order 9999"}' "$TOKEN" | json "['seq']")
+echo "   agent: $(reply_after "$SEQ")"
+for _ in $(seq 1 30); do
+  ACTION=$(call GET "/v1/users/$USER_ID/actions" '' "$TOKEN" | python3 -c "import json,sys; a=json.load(sys.stdin)['actions']; print(a[0]['action_id'] if a else '')")
+  [[ -n $ACTION ]] && break
+  sleep 1
+done
+echo "   the call waits for the user: $(call GET "/v1/users/$USER_ID/actions/$ACTION" '' "$TOKEN" | json "['tool']")"
+
+echo "24. Meanwhile the user writes, and is answered at once. The approval stays."
+SEQ=$(call POST /v1/users/$USER_ID/messages '{"text": "and how long does a refund take?"}' "$TOKEN" | json "['seq']")
+echo "   agent: $(reply_after "$SEQ")"
+echo "   still waiting: $(call GET "/v1/users/$USER_ID/actions" '' "$TOKEN" | json "['actions'][0]['status']")"
+
+echo "25. The user approves it. The call is made, and the main agent tells the user what came of it."
+BEFORE=$(notifications)
+echo "   the action is now: $(call POST "/v1/users/$USER_ID/actions/$ACTION/resolve" '{"decision": "approve"}' "$TOKEN" | json "['status']")"
+echo "   notification: $(wait_for_notification "$BEFORE")"
+
+echo "26. The user writes, and writes the rest before the answer is there. The reply under way is ended, and one reply answers both."
 SEQ=$(call POST /v1/users/$USER_ID/messages '{"text": "slow: book a table for tonight"}' "$TOKEN" | json "['seq']")
 sleep 3.5
 call POST /v1/users/$USER_ID/messages '{"text": "for four, at seven"}' "$TOKEN" > /dev/null
@@ -184,17 +217,17 @@ sleep 2
 call GET "/v1/users/$USER_ID/messages?after=$SEQ" '' "$TOKEN" \
   | python3 -c "import json,sys; m=[x for x in json.load(sys.stdin)['messages'] if x['kind']=='reply']; print('\n'.join('   agent: ' + x['text'] for x in m) if m else '   (no reply within 30 seconds)')"
 
-echo "24. With the API key, a task shows what was said about it, and by whom. The two latest tasks:"
+echo "27. With the API key, a task shows what was said about it, and by whom. The two latest tasks:"
 for TASK in $(call GET "/v1/users/$USER_ID/tasks?status=all" | python3 -c "import json,sys; print(' '.join(t['task_id'] for t in json.load(sys.stdin)['tasks'][:2]))"); do
   call GET "/v1/users/$USER_ID/tasks/$TASK" \
     | python3 -c "import json,sys; t=json.load(sys.stdin); print('  ', t['title']); [print('    ', n['seq'], n['from'], n['kind'] + ':', n['text'][:160]) for n in t['notes']]"
 done
 
-echo "25. Everything that happened for the user, in order:"
+echo "28. Everything that happened for the user, in order:"
 call GET "/v1/users/$USER_ID/updates?after=0" '' "$TOKEN" \
   | python3 -c "import json,sys; [print('  ', x['seq'], x['type'], x['data'].get('kind', x['data'].get('status', ''))) for x in json.load(sys.stdin)['updates']]"
 
-echo "26. What it all came to, with the API key: the turns by kind and outcome, and what they used."
+echo "29. What it all came to, with the API key: the turns by kind and outcome, and what they used."
 call GET "/v1/users/$USER_ID/stats" \
   | python3 -c "
 import json, sys

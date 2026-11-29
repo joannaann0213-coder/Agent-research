@@ -362,8 +362,9 @@ curl -s -X POST $API/v1/users/u-1001/actions/ACTION_ID/resolve -H "Authorization
 | `question` | `question`, and `options` when the agent gave some | `{"answer": "..."}`; a message to the conversation answers it too |
 
 A user token decides only what is the user's to decide (`approver: user`, and questions); your back
-end decides the rest. An action that nobody decides expires after 24 hours. The demo script never asks,
-so try this part in live mode, for example with `scripts/agent-live-smoke.sh`.
+end decides the rest. An action that nobody decides expires after 24 hours. The demo script asks
+nothing by itself: try a main agent's call of [step 10](#10-a-main-agent-that-hands-work-to-workers),
+or live mode, for example with `scripts/agent-live-smoke.sh`.
 
 ## 9. Events, systems and schedules
 
@@ -494,6 +495,26 @@ curl -s -X POST $API/v1/users/u-1001/events -H "Authorization: Bearer $KEY" \
 
 The worker's report goes back to the main agent, which decides what to tell the user. Your
 application follows a task through the updates `task.created` and `task.updated`.
+
+A main agent never waits for an approval itself, so that it is always free for the user. A server of
+its own whose calls wait, such as `refunds` with `approval: always_ask`, is a role of its list under
+the server's name: the main agent hands each call over, the call waits for its approval in a session
+of its own, and the conversation goes on meanwhile. In demo mode, "call:" hands what follows to it:
+
+```bash
+curl -s -X PUT $API/v1/agents/default -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "Shop assistant", "instructions": "You look after the customers of My Shop.",
+       "mcp_servers": [{"name": "refunds", "url": "https://mcp.shop.example/refunds", "approval": "always_ask", "approver": "user"}],
+       "coordinator": {"workers": [{"role": "research", "agent": "researcher", "description": "Looks things up in the order system and reports what it found."}]}}'
+curl -s -X POST $API/v1/users/u-1001/messages -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"conversation_id": "support", "text": "call: refund order 1234"}'
+```
+
+The approval appears as in [step 8](#8-approvals-and-questions). Once it is decided, the main agent
+tells the user what came of it. The tasks in which the calls are made are not in the user's list,
+and no update is recorded for them.
 
 A main agent starts out keen: it keeps the user up to date. How much a user wants to hear from it is
 theirs to say, so give them a setting for it, or let them tell the agent in the conversation.

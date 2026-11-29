@@ -1,6 +1,7 @@
 package dev.agentflow.agent.server.bridge;
 
 import dev.agentflow.agent.api.CoordinatorConfig;
+import dev.agentflow.agent.api.McpServerConfig;
 import dev.agentflow.agent.api.MessageView;
 import dev.agentflow.agent.api.Proactivity;
 import dev.agentflow.agent.api.WorkerConfig;
@@ -17,6 +18,7 @@ import dev.agentflow.agent.server.api.AgentException;
 import dev.agentflow.agent.server.events.AppEvents;
 import dev.agentflow.agent.server.events.AppEvents.AppEvent;
 import dev.agentflow.agent.server.profile.AgentProfiles;
+import dev.agentflow.agent.server.profile.CallRoles;
 import dev.agentflow.agent.server.schedules.Schedules;
 import dev.agentflow.agent.server.tasks.Tasks;
 import dev.agentflow.agent.server.time.AgentClock;
@@ -419,9 +421,10 @@ class TurnTools {
         return workersOf(line).isEmpty() ? "this agent has no workers." : null;
     }
 
+    /** The roles a main agent delegates to: its workers, and its servers whose calls wait for an approval. */
     private List<WorkerConfig> workersOf(Threads.Thread line) {
-        CoordinatorConfig coordinator = profiles.config(line.appId(), line.agentKey()).coordinator();
-        return PlatformTools.delegates(coordinator) ? coordinator.workers() : List.of();
+        CoordinatorConfig roster = CallRoles.roster(line.agentKey(), profiles.config(line.appId(), line.agentKey()));
+        return PlatformTools.delegates(roster) ? roster.workers() : List.of();
     }
 
     private Answer delegateTask(ClaimedRun run, Turn turn, Threads.Thread line, Work work, JsonNode input, int ordinal) {
@@ -430,11 +433,12 @@ class TurnTools {
             return Answer.failed("Not delegated: " + refusal);
         }
         CoordinatorConfig coordinator = profiles.config(line.appId(), line.agentKey()).coordinator();
+        List<WorkerConfig> roster = workersOf(line);
         String role = input == null ? null : input.path("role").asString(null);
-        Optional<WorkerConfig> worker = coordinator.workers().stream().filter(candidate -> candidate.role().equals(role)).findFirst();
+        Optional<WorkerConfig> worker = roster.stream().filter(candidate -> candidate.role().equals(role)).findFirst();
         if (worker.isEmpty()) {
             return Answer.failed("Not delegated: role is required, one of "
-                    + coordinator.workers().stream().map(WorkerConfig::role).toList() + ".");
+                    + roster.stream().map(WorkerConfig::role).toList() + ".");
         }
         String title = input.path("title").asString(null);
         if (title == null || title.isBlank() || title.length() > Tasks.MAX_TITLE) {
@@ -457,19 +461,34 @@ class TurnTools {
         boolean askFirst = input.path("ask_first").asBoolean(false);
         // A turn that the user began is the user's word; anything else is the main agent's own initiative.
         boolean userTurn = work instanceof Work.Chat;
+        // What comes of work the user asked for is still theirs: a call it leads to is not put before them unasked.
+        boolean forTheUser = userTurn || work instanceof Work.Task background && asked(background);
         int maxActive = coordinator.maxActiveTasks() == null ? Tasks.DEFAULT_MAX_ACTIVE : coordinator.maxActiveTasks();
         // The same call of the same run always names the same task, in whatever session and at whatever attempt it is made.
         Tasks.Delegated done = tx.execute(status -> {
             users.lock(line.appId(), line.userId());
             turns.stillHeld(turn);
             return tasks.delegate(line, run.runId(), ordinal, worker.get(), title.strip(), instructions, summary, userTurn,
-                    askFirst, maxActive);
+                    forTheUser, askFirst, maxActive);
         });
         if (done.refused() != null) {
             return Answer.failed(done.refused());
         }
         ObjectNode result = Json.STORED.createObjectNode();
         result.put("task_id", done.task().taskId()).put("role", done.task().role()).put("status", done.task().status());
+        Optional<McpServerConfig> held = CallRoles.isCallAgent(worker.get().agent())
+                ? CallRoles.server(profiles.config(line.appId(), line.agentKey()), role) : Optional.empty();
+        if (held.isPresent()) {
+            boolean users = Actions.BY_USER.equals(held.get().approver());
+            boolean always = !"auto".equals(held.get().approval());
+            result.put("next", "Handed over. The call " + (always ? "waits" : "may wait") + " for "
+                    + (users ? "the user's" : "the application's") + " approval in a session of its own: "
+                    + (users ? "it is put before the user in the application, so do not ask them for it yourself"
+                            : "the application decides it, and the user has nothing to do")
+                    + ". You are free meanwhile, and you hear what came of the call when it is decided and made."
+                    + (userTurn ? " Tell the user in your reply what you have asked for." : ""));
+            return Answer.ok(result.toString());
+        }
         if (done.task().proposed()) {
             boolean oneByOne = WorkerConfig.ALWAYS_ASK.equals(worker.get().startRule());
             if (done.held() != null) {

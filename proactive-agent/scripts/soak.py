@@ -194,6 +194,23 @@ def event(subject):
     send('/v1/users/u1/events', {'type': 'order.delayed', 'subject': subject, 'data': {'minutes': 5}}, subject, happened)
 
 
+def decide():
+    """Decides what waits for the application, as its back end would: most calls are approved, some are not."""
+    try:
+        waiting = call('GET', '/v1/users/u1/actions', timeout=5)['actions']
+    except (NotSent, urllib.error.HTTPError, OSError):
+        return
+    for action in waiting:
+        body = {'decision': 'approve'} if random.random() < 0.7 else {'decision': 'deny', 'message': 'not now'}
+        try:
+            call('POST', f"/v1/users/u1/actions/{action['action_id']}/resolve", body, timeout=5)
+        except NotSent:
+            pass                 # it is still there to decide the next time, unless the decision landed after all
+        except urllib.error.HTTPError as answer:
+            if answer.code != 409:   # somebody else decided first: the service says so
+                errors.append(f"{answer.code} to resolve {action['action_id']}: {answer.read().decode(errors='replace')[:200]}")
+
+
 def round_of(number):
     """What happens in one round, as (after how long, what): messages of two users, and events of the application."""
     plan = []
@@ -203,13 +220,15 @@ def round_of(number):
         plan.append((wait, lambda: post(user, conversation, agent, text_of(tag), tag, kind)))
 
     for _ in range(random.randint(2, 4)):
-        kind = random.choice(['plain', 'plain', 'slow', 'task', 'pair', 'burst'])
+        kind = random.choice(['plain', 'plain', 'slow', 'task', 'pair', 'burst', 'call'])
         if kind == 'plain':
             message(random.uniform(0, 1.5), lambda tag: f'{tag} hello', 'plain')
         elif kind == 'task':
             message(random.uniform(0, 1.5), lambda tag: f'task: {tag} look it up', 'task')
         elif kind == 'slow':
             message(random.uniform(0, 1.0), lambda tag: f'slow: {tag} think', 'plain')
+        elif kind == 'call':   # a call that waits for an approval, in a session of its own
+            message(random.uniform(0, 1.5), lambda tag: f'call: {tag} close it', 'call')
         elif kind == 'pair':   # a message, and the rest of it while the answer is under way
             message(random.uniform(0, 0.5), lambda tag: f'slow: {tag} first half', 'plain')
             message(random.uniform(2.5, 3.5), lambda tag: f'{tag} second half', 'plain')
@@ -224,6 +243,8 @@ def round_of(number):
     for index in range(random.randint(0, 2)):
         subject = f'order-r{number}e{index}'
         plan.insert(random.randint(0, len(plan)), (random.uniform(0, 1.0), lambda subject=subject: event(subject)))
+    for _ in range(random.randint(1, 2)):   # the application decides what waits for it, at any moment
+        plan.insert(random.randint(0, len(plan)), (random.uniform(0, 1.0), decide))
     return plan
 
 
@@ -271,8 +292,9 @@ call('POST', '/v1/admin/apps', {'app_id': APP, 'name': 'Soak'}, ADMIN)
 key = call('POST', f'/v1/admin/apps/{APP}/keys', {'label': 'soak'}, ADMIN)['api_key']
 call('PUT', '/v1/agents/researcher', {'name': 'Researcher', 'instructions': 'You look things up.'})
 call('PUT', '/v1/agents/helper', {'name': 'Helper', 'instructions': 'You help.'})
-call('PUT', '/v1/agents/default', {'name': 'Assistant', 'instructions': 'You help.', 'coordinator': {'workers': [
-    {'role': 'research', 'agent': 'researcher', 'description': 'Looks things up.'}]}})
+call('PUT', '/v1/agents/default', {'name': 'Assistant', 'instructions': 'You help.', 'mcp_servers': [
+    {'name': 'tickets', 'url': 'https://mcp.soak.example/tickets', 'approval': 'always_ask', 'approver': 'app'}],
+    'coordinator': {'workers': [{'role': 'research', 'agent': 'researcher', 'description': 'Looks things up.'}]}})
 say(f'soak: application {APP}, {options.rounds} rounds, seed {options.seed}, {len(AGENTS)} instance(s) of the agent service, '
     f"the Inbox {'stays up' if options.keep_inbox_up else 'goes down too'}; logs in {LOGS}")
 
@@ -298,11 +320,12 @@ for number in range(1, options.rounds + 1):
         time.sleep(wait)
         outages_due()
         what()
+    messages_and_events = sum(1 for _, what in plan if what is not decide)
     while outages:
         time.sleep(max(0.0, outages[0][0] - (time.time() - started)))
         outages_due()
     time.sleep(random.uniform(0.5, 3.0))
-    say(f'round {number}: {len(plan)} messages and events' + (', ' + ', '.join(noted) if noted else ''))
+    say(f'round {number}: {messages_and_events} messages and events' + (', ' + ', '.join(noted) if noted else ''))
 
 # What an instance was sent right before it went down: the database says whether it was accepted.
 for sent, accepted in unsure:
@@ -316,6 +339,7 @@ say(f'accepted {len(said)} messages and {len(happened)} events in {time.time() -
        or 'no outages'))
 waited = 0
 while not quiet() and waited < 420:
+    decide()                 # a call that waits for an approval is under way until somebody decides
     time.sleep(3)
     waited += 3
 say(f'quiet after {waited}s' if quiet() else f'NOT QUIET after {waited}s')
@@ -372,6 +396,11 @@ check('every task has one report of its worker', AGENT_DB, f"""
              || count(n.seq) FILTER (WHERE n.kind = 'failure') || ' failures' FROM delegated_task t
         LEFT JOIN task_note n ON n.task_id = t.task_id AND n.user_id = t.user_id AND n.app_id = t.app_id
        WHERE t.{IN_APP} GROUP BY t.task_id, t.title HAVING count(n.seq) FILTER (WHERE n.kind = 'report') <> 1""")
+check('nothing waits for a decision', AGENT_DB,
+      f"SELECT kind || ' ' || merge_key || ' ' || coalesce(tool_name, question, '') FROM action WHERE {IN_APP} AND status = 'pending'")
+check("no approval waited in a main agent's conversation: its calls wait in sessions of their own", AGENT_DB, f"""
+      SELECT merge_key || ' ' || coalesce(tool_server, '') || '.' || coalesce(tool_name, '') || ' ' || status FROM action
+       WHERE {IN_APP} AND kind = 'approval' AND merge_key LIKE 'conv:%'""")
 check('nothing was reported to the application as failed', AGENT_DB,
       f"SELECT left(data::text, 200) FROM outbound_event WHERE {IN_APP} AND type = 'run.failed'")
 check('every conversation rests, and has seen everything its user wrote', AGENT_DB, f"""
@@ -396,7 +425,11 @@ check('what a conversation has seen never goes back, and its last word is that i
 # What the agents told the users, against what the users wrote and what happened.
 told = rows(AGENT_DB, f"SELECT user_id, conversation_id, kind, text FROM message WHERE {IN_APP} AND role <> 'user' ORDER BY seq")
 tasks = rows(AGENT_DB, f"SELECT title, status FROM delegated_task WHERE {IN_APP}")
-answered, handed, heard, back = [], [], [], []
+decisions = rows(AGENT_DB, f"""
+    SELECT t.title, a.status FROM delegated_task t
+      JOIN action a ON a.app_id = t.app_id AND a.user_id = t.user_id AND a.merge_key = 'work:' || t.task_id
+     WHERE t.{IN_APP} AND strpos(t.agent_key, '~') > 0""")
+answered, handed, heard, back, outcome = [], [], [], [], []
 for user, conversation, text, tag, kind in said:
     if kind == 'plain':
         replies = [m for m in told if m['kind'] == 'reply' and m['user_id'] == user and m['conversation_id'] == conversation
@@ -405,13 +438,20 @@ for user, conversation, text, tag, kind in said:
             answered.append(f'{user} "{text}": named in {len(replies)} replies')
     else:
         # A main agent has so many tasks under way at a time. What it may not hand on, it has to tell the user.
+        what = f'{tag} look it up' if kind == 'task' else f'{tag} close it'
         made = [t for t in tasks if tag in t['title']]
-        refusals = [m for m in told if m['kind'] == 'reply' and f'I could not hand "{tag} look it up" on.' in m['text']]
+        refusals = [m for m in told if m['kind'] == 'reply' and f'I could not hand "{what}" on.' in m['text']]
         if len(made) + len(refusals) != 1:
             handed.append(f'"{text}": {len(made)} tasks, and the user was told {len(refusals)} times that it could not be handed on')
-        news = [m for m in told if f'{tag} look it up" is back from the' in m['text']]
+        news = [m for m in told if f'{what}" is back from the' in m['text']]
         if len(news) != len(made):
             back.append(f'"{text}": {len(made)} tasks, and the user was told {len(news)} times what came of it')
+        if kind == 'call':
+            # What the user is told is what was decided: made once approved, not made otherwise.
+            for decided in [d for d in decisions if tag in d['title']]:
+                made_it = [m for m in news if 'was approved and made' in m['text']]
+                if (decided['status'] == 'approved') != (len(made_it) == 1):
+                    outcome.append(f'"{text}": {decided["status"]}, and the user was told: {[m["text"][:90] for m in news]}')
 for subject in happened:
     notes = [m for m in told if m['kind'] == 'notification' and f'({subject})' in m['text']]
     if len(notes) != 1:
@@ -420,8 +460,9 @@ result('every message that is not a task is named in exactly one reply', answere
 result('every task of the user was handed on exactly once, or the user was told that it could not be', handed)
 result('the user was told once what came of every task', back)
 result('the user was told of every event exactly once', heard)
+result('what the user was told of a call is what was decided about it', outcome)
 result('no task that nobody asked for',
-       [t['title'] for t in tasks if not any(tag in t['title'] for _, _, _, tag, kind in said if kind == 'task')])
+       [t['title'] for t in tasks if not any(tag in t['title'] for _, _, _, tag, kind in said if kind in ('task', 'call'))])
 
 say('turns: ' + sql(AGENT_DB, f"""
     SELECT string_agg(kind || '/' || outcome || ' ' || n, ', ' ORDER BY kind, outcome)

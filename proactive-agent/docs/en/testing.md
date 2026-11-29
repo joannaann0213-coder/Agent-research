@@ -170,7 +170,8 @@ scripts/soak.py --rounds 12 --seed 1
 ```
 
 The users write as people do: a message, three in a row with something to hand on in the middle, a
-first half and the rest of it while the answer is under way. A round stops or kills one instance of
+first half and the rest of it while the answer is under way, and now and then a call that waits for
+the application's approval, which the script decides at random moments, approving most. A round stops or kills one instance of
 the agent service and starts it again, now and then all of them, and now and then the Inbox. After
 the last round the script waits until nothing is under way, and checks what the databases hold of
 its application against what it sent:
@@ -181,6 +182,10 @@ its application against what it sent:
   was told once what came of it; or the user was told that it could not be handed on, which is what
   the limit on tasks under way does;
 - the user was told of every event exactly once;
+- nothing waits for a decision, and no approval ever waited in a main agent's conversation: its calls
+  waited in sessions of their own;
+- what the user was told of a call is what was decided about it: made once approved, not made
+  otherwise;
 - every conversation rests and has seen everything its user wrote, and what it had seen never went
   back in its updates;
 - nothing was reported to the application as failed.
@@ -261,8 +266,8 @@ to 8 seconds after they wrote, the Inbox's quiet window included. A turn in the 
 user four times: three times the user's turn had taken its news and it ended without the model, and
 once it started over and repeated its calls, none of which was made twice.
 
-Not run against the real service: a worker that waits for an approval. That needs an MCP server that
-the platform can reach. Nor the counting of tokens, which came later: the runs showed that a session
+Not run against the real service: a worker that waits for an approval, nor a call that a main agent
+hands over to a session of its own. Both need an MCP server that the platform can reach. Nor the counting of tokens, which came later: the runs showed that a session
 stores an event with the usage after every request to the model, which is what the count reads, and
 the official SDK has the event's type; the numbers themselves have only been checked on the stand-in.
 

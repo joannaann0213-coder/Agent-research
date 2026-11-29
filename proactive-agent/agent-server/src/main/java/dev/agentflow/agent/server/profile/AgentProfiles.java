@@ -114,12 +114,15 @@ public class AgentProfiles {
                         .update();
                 row = lock(appId, agentKey).orElseThrow();
             }
-            return new Saved(view(provision(row)), created);
+            Row saved = provision(row);
+            syncCallAgents(saved, true);
+            return new Saved(view(saved), created);
         });
     }
 
     public AgentProfileView get(String appId, String agentKey) {
-        return view(find(appId, agentKey, false)
+        // The agents that make a main agent's calls are the service's part of the main agent, not agents of the application.
+        return view(find(appId, agentKey, false).filter(row -> !CallRoles.isCallAgent(row.agentKey()))
                 .orElseThrow(() -> AgentException.notFound("no agent " + agentKey + " in this application")));
     }
 
@@ -141,7 +144,7 @@ public class AgentProfiles {
     }
 
     public List<AgentProfileView> list(String appId) {
-        return jdbc.sql(SELECT + " WHERE app_id = :appId ORDER BY agent_key")
+        return jdbc.sql(SELECT + " WHERE app_id = :appId AND strpos(agent_key, '" + CallRoles.SEPARATOR + "') = 0 ORDER BY agent_key")
                 .param("appId", appId)
                 .query(AgentProfiles::row)
                 .list().stream().map(AgentProfiles::view).toList();
@@ -155,7 +158,12 @@ public class AgentProfiles {
         Row current = find(appId, agentKey, false)
                 .orElseThrow(() -> AgentException.notFound("no agent " + agentKey + " in this application"));
         if (!ProfileSpec.of(appId, agentKey, current.config()).hash().equals(current.provisionedHash())) {
-            current = tx.execute(status -> provision(lock(appId, agentKey).orElseThrow()));
+            current = tx.execute(status -> {
+                Row provisioned = provision(lock(appId, agentKey).orElseThrow());
+                // The agents of its calls are set up on the platform when they are first needed, by their own turns.
+                syncCallAgents(provisioned, false);
+                return provisioned;
+            });
         }
         return new Ready(appId, agentKey, current.config(), current.revision(),
                 new AgentRef(current.agentId(), current.agentVersion()), current.environmentId());
@@ -206,6 +214,45 @@ public class AgentProfiles {
         if (delegatedToBy.isPresent()) {
             throw AgentException.invalid("coordinator: this agent is a worker of the main agent " + delegatedToBy.get()
                     + "; a worker cannot be a main agent");
+        }
+    }
+
+    /**
+     * Keeps the agents that make a main agent's calls in step with it: one for each of its servers
+     * whose calls wait for an approval, as {@link CallRoles#callAgent} describes it. Such an agent is
+     * stored like any profile, under a key that no agent of the application can have, and is not
+     * listed. An agent of a server that the main agent no longer has, or whose calls no longer wait,
+     * is left as it is: tasks it had may still be open. In the caller's transaction.
+     *
+     * @param provisionNow whether to set them up on the platform now, as a save does, so that what the
+     *     platform refuses is refused there; otherwise each is set up when its first turn needs it
+     */
+    private void syncCallAgents(Row main, boolean provisionNow) {
+        for (McpServerConfig server : CallRoles.heldServers(main.config())) {
+            String key = CallRoles.agentKey(main.agentKey(), server.name());
+            AgentProfileRequest config = normalise(CallRoles.callAgent(main.config(), server));
+            String json = Json.STORED.writeValueAsString(config);
+            Instant now = clock.now();
+            boolean created = jdbc.sql("""
+                    INSERT INTO agent_profile (app_id, agent_key, config, revision, created_at, updated_at)
+                    VALUES (:appId, :agentKey, CAST(:config AS jsonb), 1, :now, :now)
+                    ON CONFLICT (app_id, agent_key) DO NOTHING
+                    """)
+                    .param("appId", main.appId()).param("agentKey", key).param("config", json).param("now", Db.ts(now))
+                    .update() == 1;
+            Row row = lock(main.appId(), key).orElseThrow();
+            if (!created && !row.config().equals(config)) {
+                jdbc.sql("""
+                        UPDATE agent_profile SET config = CAST(:config AS jsonb), revision = revision + 1, updated_at = :now
+                         WHERE app_id = :appId AND agent_key = :agentKey
+                        """)
+                        .param("config", json).param("now", Db.ts(now)).param("appId", main.appId()).param("agentKey", key)
+                        .update();
+                row = lock(main.appId(), key).orElseThrow();
+            }
+            if (provisionNow) {
+                provision(row);
+            }
         }
     }
 
@@ -294,9 +341,34 @@ public class AgentProfiles {
         if (memory.equals("per_user") && !Boolean.TRUE.equals(sandbox.enabled())) {
             throw AgentException.invalid("memory needs the sandbox: the agent keeps its notes in files there, with its file tools");
         }
-        return new AgentProfileRequest(request.name(), model, request.effort(), request.instructions(),
+        AgentProfileRequest normalised = new AgentProfileRequest(request.name(), model, request.effort(), request.instructions(),
                 sandbox, servers(request.mcpServers()), budget == null ? null : budget.setScale(2), memory,
                 coordinator(request.coordinator()));
+        checkCallRoles(normalised);
+        return normalised;
+    }
+
+    /**
+     * A main agent's server whose calls wait for an approval is a role of the main agent: its calls
+     * are handed over like tasks. So its name is a role's name, and not that of one of its workers.
+     */
+    private static void checkCallRoles(AgentProfileRequest config) {
+        if (config.coordinator() == null) {
+            return;
+        }
+        Set<String> roles = new HashSet<>();
+        config.coordinator().workers().forEach(worker -> roles.add(worker.role()));
+        for (McpServerConfig server : CallRoles.heldServers(config)) {
+            if (!ROLE.matcher(server.name()).matches()) {
+                throw AgentException.invalid("MCP server " + server.name() + ": the calls of a main agent's server wait for "
+                        + "an approval in a session of their own, and the main agent hands them over under the server's "
+                        + "name, so that name has at most 32 characters; or set its approval to always_allow");
+            }
+            if (roles.contains(server.name())) {
+                throw AgentException.invalid("MCP server " + server.name() + ": a main agent hands its calls to this server "
+                        + "over under the server's name, which is the role of one of its workers already; rename one of them");
+            }
+        }
     }
 
     /** The shape of what makes an agent a main agent. Whether the agents it names can be its workers is checked when it is saved. */

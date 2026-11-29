@@ -185,6 +185,16 @@ it is asked in passing. No run is suspended for it, the user's answer is their n
 turn of its own, and a sweep ends it when nobody answers in time. [Main agent and workers](main-agent.md#asking-the-user)
 explains why.
 
+Nor does a main agent wait for an approval: no run of its line is ever suspended. Its servers whose
+calls can wait are left out of its platform agent, and each becomes a role of its list, with an
+agent that the service stores as a profile of its own under the key `<agent_key>~<server>`. That
+agent has the one server, `read_events` and short notes of its own; saving the main agent saves and
+sets it up as well, and a main agent that is brought up to date after an upgrade stores it, to be
+set up by its first turn. The main agent hands a call over as a task, which starts at once, and the
+call waits for its approval on the task's line, suspended like any worker's. Its report wakes the
+main agent and closes the task. [Main agent and workers](main-agent.md#calls-that-wait-for-an-approval)
+has the rules.
+
 ## Delivery
 
 Everything that happens for a user is recorded as an update in the transaction that makes it

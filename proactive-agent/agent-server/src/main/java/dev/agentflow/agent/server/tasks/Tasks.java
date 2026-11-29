@@ -20,6 +20,7 @@ import dev.agentflow.agent.server.core.Names;
 import dev.agentflow.agent.server.core.Json;
 import dev.agentflow.agent.server.delivery.Outbound;
 import dev.agentflow.agent.server.profile.AgentProfiles;
+import dev.agentflow.agent.server.profile.CallRoles;
 import dev.agentflow.agent.server.relay.InboxRelay;
 import dev.agentflow.agent.server.schedules.Schedules;
 import dev.agentflow.agent.server.time.AgentClock;
@@ -156,6 +157,11 @@ public class Tasks {
         public String line() {
             return Threads.workKey(taskId);
         }
+
+        /** Whether it is a call that the main agent handed over to one of its servers, rather than work for a worker. */
+        public boolean handedCall() {
+            return CallRoles.isCallAgent(agentKey);
+        }
     }
 
     /** @param readAt when a turn of the side the note is for ended having been given it; {@code null} until then */
@@ -267,11 +273,12 @@ public class Tasks {
      * @param hub the main agent's line
      * @param summary what the user is shown about the task; needed when it has to be confirmed
      * @param userTurn whether the user began the turn in which the main agent delegates
+     * @param forTheUser whether the turn is the user's, or brings what came of work that they asked for
      * @param askFirst whether the main agent wants the user to confirm the task whatever the rules say
      * @param maxActive how many tasks of the line may be queued or worked on at a time
      */
     public Delegated delegate(Threads.Thread hub, String runId, int call, WorkerConfig worker, String title, String instructions,
-            String summary, boolean userTurn, boolean askFirst, int maxActive) {
+            String summary, boolean userTurn, boolean forTheUser, boolean askFirst, int maxActive) {
         Optional<Task> earlier = jdbc.sql(SELECT + " WHERE created_by_run = :runId AND created_by_call = :call")
                 .param("runId", runId).param("call", call)
                 .query(Tasks::task)
@@ -280,13 +287,25 @@ public class Tasks {
             return new Delegated(earlier.get(), false, null);
         }
         closeStale(hub);
-        String authorizedBy = askFirst ? null : authorization(hub, worker, userTurn);
+        // A call that the main agent hands over starts at once: the approval it waits for is what the person decides,
+        // and they are not asked twice.
+        boolean handedCall = CallRoles.isCallAgent(worker.agent());
+        if (handedCall && !forTheUser && callWaitsForTheUser(hub, worker)
+                && Proactivity.QUIET.equals(preferences.proactivity(hub.appId(), hub.userId(), hub.agentKey()))) {
+            return new Delegated(null, false, "Not handed over: the call would wait for the user's approval, and so be put "
+                    + "before them, and they have asked to hear from you only what is key, and to be offered nothing that "
+                    + "they did not ask for. Leave it. If it matters to them, they will ask.");
+        }
+        String authorizedBy = handedCall ? (userTurn ? BY_CONVERSATION : BY_POLICY)
+                : askFirst ? null : authorization(hub, worker, userTurn);
         String held = null;
-        if (BY_GRANT.equals(authorizedBy) || BY_POLICY.equals(authorizedBy)) {
-            // Nobody is asked about such a task, so there is a limit to how many of them a day brings.
+        if (!handedCall && (BY_GRANT.equals(authorizedBy) || BY_POLICY.equals(authorizedBy))) {
+            // Nobody is asked about such a task, so there is a limit to how many of them a day brings. A call handed over is
+            // asked about, and is not counted: '~' is CallRoles.SEPARATOR, which only the keys of the agents of such calls have.
             long unasked = jdbc.sql("""
                     SELECT count(*) FROM delegated_task
                      WHERE app_id = :appId AND user_id = :userId AND authorized_by IN ('grant', 'policy') AND authorized_at > :since
+                       AND strpos(agent_key, '~') = 0
                     """)
                     .param("appId", hub.appId()).param("userId", hub.userId())
                     .param("since", Db.ts(clock.now().minus(java.time.Duration.ofHours(24))))
@@ -350,12 +369,18 @@ public class Tasks {
         if (starts) {
             wakeWorker(task, assignment.note());
         }
-        outbound.record(task.appId(), task.userId(), Update.TASK_CREATED, view(task, false, false));
+        announce(task, Update.TASK_CREATED);
         if (!starts) {
             // The user is asked where they are: in the conversation, whatever else the application shows.
             messages.storeProposal(task.appId(), task.userId(), task.conversationId(), task.hubKey(), taskId, summary, runId);
         }
         return new Delegated(task, true, null, held);
+    }
+
+    /** Whether the calls handed over to this role wait for the user's approval, rather than the application's. */
+    private boolean callWaitsForTheUser(Threads.Thread hub, WorkerConfig worker) {
+        return profiles.configIfThere(hub.appId(), hub.agentKey()).flatMap(main -> CallRoles.server(main, worker.role()))
+                .map(server -> Actions.BY_USER.equals(server.approver())).orElse(false);
     }
 
     /**
@@ -418,7 +443,7 @@ public class Tasks {
                     + task.title() + "\", which you proposed, outside this conversation. Its worker " + task.role()
                     + " has started.", "confirmed", null);
         }
-        outbound.record(task.appId(), task.userId(), Update.TASK_UPDATED, view(find(task).orElseThrow(), false, false));
+        announce(find(task).orElseThrow(), Update.TASK_UPDATED);
         return Start.STARTED;
     }
 
@@ -511,7 +536,9 @@ public class Tasks {
      * transaction, under the user's lock.
      */
     public void waits(Task task, Actions.Action action) {
-        if (task.closed()) {
+        // A call that the main agent handed over waits for its approval as the main agent was told when it handed it
+        // over, and the approval is put before the person who gives it: there is nothing more to tell, nor to ask for.
+        if (task.closed() || task.handedCall()) {
             return;
         }
         String input = action.toolInput() == null ? "{}" : Json.STORED.writeValueAsString(action.toolInput());
@@ -557,7 +584,16 @@ public class Tasks {
         }
         String call = action.toolServer() + "." + action.toolName();
         String by = Actions.BY_USER.equals(action.resolvedBy()) ? "The user" : "The application";
-        String text = switch (action.status()) {
+        String text = task.handedCall() ? switch (action.status()) {
+            case Actions.APPROVED -> by + " approved " + call + ", the call you handed over on \"" + task.title()
+                    + "\". It is being made; you hear what came of it.";
+            case Actions.DENIED -> by + " declined " + call + ", the call you handed over on \"" + task.title() + "\""
+                    + (action.note() == null ? "" : ": " + action.note()) + ". It is not made.";
+            case Actions.EXPIRED -> "Nobody decided in time on " + call + ", the call you handed over on \"" + task.title()
+                    + "\". It is not made.";
+            default -> call + ", the call you handed over on \"" + task.title() + "\", is no longer asked"
+                    + (action.note() == null ? "" : ": " + action.note()) + ". It is not made.";
+        } : switch (action.status()) {
             case Actions.APPROVED -> by + " approved " + call + ", which your worker " + task.role() + " waited for. The worker goes on.";
             case Actions.DENIED -> by + " denied " + call + ", which your worker " + task.role() + " waited for"
                     + (action.note() == null ? "" : ": " + action.note()) + ". The worker has been told and goes on without it.";
@@ -567,11 +603,22 @@ public class Tasks {
                     + (action.note() == null ? "" : ": " + action.note()) + ". The worker goes on.";
         };
         write(task, TO_MAIN, DECIDED, text, "decided:" + action.actionId(), null);
+        if (task.handedCall() && Actions.APPROVED.equals(action.status()) && Actions.BY_USER.equals(action.resolvedBy())) {
+            // The user's approval of a call that the main agent began on its own is their word for it, as a confirmation
+            // is: what came of it is what they now wait for.
+            jdbc.sql("""
+                    UPDATE delegated_task SET authorized_by = 'user', updated_at = :now
+                     WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND authorized_by = 'policy'
+                    """)
+                    .param("now", Db.ts(clock.now())).param("appId", task.appId()).param("userId", task.userId())
+                    .param("taskId", task.taskId())
+                    .update();
+        }
     }
 
     /** The role under which a main agent knows an agent: the one on its list, or, for an agent that is not on it, the agent's key. */
     public String roleOf(Threads.Thread hub, String agentKey) {
-        return profiles.configIfThere(hub.appId(), hub.agentKey()).map(AgentProfileRequest::coordinator)
+        return profiles.configIfThere(hub.appId(), hub.agentKey()).map(main -> CallRoles.roster(hub.agentKey(), main))
                 .filter(coordinator -> coordinator.workers() != null)
                 .flatMap(coordinator -> coordinator.workers().stream().filter(listed -> listed.agent().equals(agentKey))
                         .map(WorkerConfig::role).findFirst())
@@ -636,7 +683,7 @@ public class Tasks {
                 .update();
         threads.ensureWork(hub.appId(), hub.userId(), taskId, hub.conversationId(), worker);
         Task task = find(hub.appId(), hub.userId(), taskId).orElseThrow();
-        outbound.record(task.appId(), task.userId(), Update.TASK_CREATED, view(task, false, false));
+        announce(task, Update.TASK_CREATED);
         return task;
     }
 
@@ -756,6 +803,11 @@ public class Tasks {
                 wakeMain(task, written.note());
             }
         }
+        if (task.handedCall()) {
+            // One call, one task: once it is made, declined or given up, there is nothing more to it.
+            close(task, BY_SERVICE, "the call is done", false);
+            return;
+        }
         rest(task);
     }
 
@@ -836,6 +888,11 @@ public class Tasks {
      * @return whether it was open
      */
     public boolean closeIn(Task task, String by, String reason) {
+        return close(task, by, reason, true);
+    }
+
+    /** @param tell whether the main agent is told, when somebody other than itself closed the task */
+    private boolean close(Task task, String by, String reason, boolean tell) {
         Instant now = clock.now();
         boolean closed = jdbc.sql("""
                 UPDATE delegated_task SET status = 'closed', closed_by = :by, closed_reason = :reason, closed_at = :now,
@@ -849,7 +906,7 @@ public class Tasks {
             return false;
         }
         actions.supersede(task.appId(), task.userId(), task.line(), "the task was closed");
-        if (!BY_AGENT.equals(by)) {
+        if (tell && !BY_AGENT.equals(by)) {
             String who = BY_USER.equals(by) ? "The user" : BY_APP.equals(by) ? "The application" : "The service";
             // A task that waited for a confirmation and is closed by a person was declined: the main agent should know the difference.
             String did = task.proposed() && !BY_SERVICE.equals(by) ? " declined this task, which had not started" : " closed this task";
@@ -859,7 +916,7 @@ public class Tasks {
                 wakeMain(task, written.note());
             }
         }
-        outbound.record(task.appId(), task.userId(), Update.TASK_UPDATED, view(find(task).orElseThrow(), false, false));
+        announce(find(task).orElseThrow(), Update.TASK_UPDATED);
         return true;
     }
 
@@ -948,12 +1005,13 @@ public class Tasks {
         List<TaskView> tasks = jdbc.sql(SELECT + """
                  WHERE app_id = :appId AND user_id = :userId
                    AND (CAST(:conversationId AS text) IS NULL OR conversation_id = :conversationId)
+                   AND (:forApp OR strpos(agent_key, '~') = 0)
                    AND (:which = 'all' OR (:which = 'open' AND status <> 'closed') OR (:which = 'proposed' AND status = 'proposed'))
                  ORDER BY created_at DESC, task_id DESC
                  LIMIT :limit
                 """)
                 .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
-                .param("which", which).param("limit", limit)
+                .param("which", which).param("limit", limit).param("forApp", forApp)
                 .query(Tasks::task)
                 .list().stream().map(task -> view(task, forApp, false)).toList();
         return new TaskPage(tasks);
@@ -966,8 +1024,8 @@ public class Tasks {
      */
     public TaskView get(String appId, String userId, String taskId, boolean forApp) {
         Names.userId(userId);
-        return view(find(appId, userId, taskId).orElseThrow(() -> AgentException.notFound("no task " + taskId + " for this user")),
-                forApp, forApp);
+        return view(find(appId, userId, taskId).filter(task -> forApp || !task.handedCall())
+                .orElseThrow(() -> AgentException.notFound("no task " + taskId + " for this user")), forApp, forApp);
     }
 
     /**
@@ -983,7 +1041,7 @@ public class Tasks {
                 throw AgentException.notFound("no task " + taskId + " for this user");
             }
             users.lock(appId, userId);
-            Task found = find(appId, userId, taskId)
+            Task found = find(appId, userId, taskId).filter(task -> BY_APP.equals(by) || !task.handedCall())
                     .orElseThrow(() -> AgentException.notFound("no task " + taskId + " for this user"));
             return startIn(found, by);
         });
@@ -1015,7 +1073,7 @@ public class Tasks {
                 throw AgentException.notFound("no task " + taskId + " for this user");
             }
             users.lock(appId, userId);
-            Task found = find(appId, userId, taskId)
+            Task found = find(appId, userId, taskId).filter(candidate -> BY_APP.equals(by) || !candidate.handedCall())
                     .orElseThrow(() -> AgentException.notFound("no task " + taskId + " for this user"));
             return closeIn(found, by, reason) ? found : null;
         });
@@ -1125,7 +1183,18 @@ public class Tasks {
                 .param("userId", task.userId()).param("taskId", task.taskId())
                 .update() == 1;
         if (moved) {
-            outbound.record(task.appId(), task.userId(), Update.TASK_UPDATED, view(find(task).orElseThrow(), false, false));
+            announce(find(task).orElseThrow(), Update.TASK_UPDATED);
+        }
+    }
+
+    /**
+     * Records an update about a task for the user's client and the application. A call that the main
+     * agent handed over is none: it is the main agent's way of making the call, and what people see
+     * of it is the approval it waits for, and what the main agent says.
+     */
+    private void announce(Task task, String type) {
+        if (!task.handedCall()) {
+            outbound.record(task.appId(), task.userId(), type, view(task, false, false));
         }
     }
 

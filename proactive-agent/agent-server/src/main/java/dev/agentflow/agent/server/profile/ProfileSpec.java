@@ -1,6 +1,7 @@
 package dev.agentflow.agent.server.profile;
 
 import dev.agentflow.agent.api.AgentProfileRequest;
+import dev.agentflow.agent.api.CoordinatorConfig;
 import dev.agentflow.agent.api.McpServerConfig;
 import dev.agentflow.agent.api.SandboxConfig;
 import dev.agentflow.agent.cma.AgentSpec;
@@ -31,12 +32,15 @@ record ProfileSpec(AgentSpec agent, EnvironmentSpec environment) {
         AgentSpec.Sandbox tools = hasSandbox
                 ? new AgentSpec.Sandbox(ToolPolicy.AUTO, Boolean.TRUE.equals(sandbox.webSearch()), Boolean.TRUE.equals(sandbox.webFetch()))
                 : null;
-        List<AgentSpec.McpServer> servers = config.mcpServers().stream()
+        // A main agent's calls that wait for an approval are made in sessions of their own: they are roles of its roster.
+        List<AgentSpec.McpServer> servers = CallRoles.ownServers(config).stream()
                 .map(server -> new AgentSpec.McpServer(server.name(), server.url(), policy(server)))
                 .toList();
+        CoordinatorConfig roster = CallRoles.roster(agentKey, config);
+        boolean calls = CallRoles.isCallAgent(agentKey);
         AgentSpec agent = new AgentSpec(appId + "/" + agentKey, config.name(), config.model(), config.effort(),
-                PlatformPrompt.compose(config.instructions(), config.coordinator()), tools, servers,
-                PlatformTools.definitions(config.coordinator()), tags);
+                calls ? PlatformPrompt.forCalls(config.instructions()) : PlatformPrompt.compose(config.instructions(), roster),
+                tools, servers, calls ? PlatformTools.forCalls() : PlatformTools.definitions(roster), tags);
 
         // A container exists even for an agent without container tools, so its network is closed
         // unless the profile opens it.

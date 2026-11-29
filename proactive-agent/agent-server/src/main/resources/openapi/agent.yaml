@@ -912,7 +912,9 @@ paths:
         Nobody but a main agent makes a task: it does when it finds, in a conversation or because
         of something that happened, that a piece of work is better done by a worker. An API key or
         the user's own token may call this; only an API key gets `report`, the beginning of what
-        each task's worker last reported.
+        each task's worker last reported. The tasks in which a main agent's calls that wait for an
+        approval are made, each in a session of its own, are returned to an API key only, and no
+        update is recorded for them: the user sees the approval, and what the main agent says.
       parameters:
         - name: conversation_id
           in: query
@@ -2118,7 +2120,10 @@ components:
       additionalProperties: false
       description: |
         A third-party system the agent reaches over MCP. Its credential is not part of the agent's
-        configuration.
+        configuration. For a main agent, a server whose calls can wait for an approval (any
+        `approval` but `always_allow`) is not in the main agent's session: it is a role of its own,
+        under the server's name, and the main agent hands its calls over to a session of their own.
+        Its name then has at most 32 characters and is not the role of one of the workers.
       required: [name, url]
       properties:
         name:
@@ -2803,7 +2808,8 @@ components:
           description: |
             Why the task was allowed to start. `conversation`: the main agent delegated it, or
             started it, in a turn that the user began. `user`, `app`: the user's own client, or the
-            application, confirmed it. `grant`: the user's standing authorisation for the role.
+            application, confirmed it; `user` too for a call that the main agent handed over on its
+            own initiative, once the user approved the call. `grant`: the user's standing authorisation for the role.
             `policy`: the application lets the role start unasked. Absent while the task waits for
             a confirmation, and for one that was closed before it got one.
         expires_at:

@@ -7,6 +7,7 @@ import dev.agentflow.agent.cma.fake.ModelContext;
 import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
 import dev.agentflow.agent.server.core.Json;
+import dev.agentflow.agent.server.profile.CallRoles;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -39,10 +40,14 @@ import tools.jackson.databind.node.ObjectNode;
  *       work to one of its workers itself, an event or what it scheduled, it takes note and says
  *       nothing. When a worker waits for somebody's approval, it tells the user. When the user
  *       writes while there is news of its tasks, it reads the news first and says so. When the user
- *       writes {@code proactivity:} and a level, it records how forward they want it.
+ *       writes {@code proactivity:} and a level, it records how forward they want it. Whatever the
+ *       user writes after {@code call:} it hands to the last role on its list, which is one of its
+ *       tool servers when it has servers whose calls wait for an approval: the call is then made in
+ *       a session of its own, and the main agent is free for the user meanwhile.
  *   <li>As a worker it reads the task, or what the application handed it, and reports that it is
  *       done. A worker whose agent has a tool server first calls that server's tool {@code demo}
  *       when the task's words contain "needs approval", so that the wait for a person can be tried.
+ *       The agent that makes a main agent's calls to one of its servers always calls it.
  * </ul>
  */
 public final class DemoAgent implements FakeBrain {
@@ -52,6 +57,9 @@ public final class DemoAgent implements FakeBrain {
 
     /** What the user writes to have a main agent hand the rest of the line to a worker. */
     private static final String HAND_ON = "task:";
+
+    /** What the user writes to have a main agent hand a call over to the last role on its list. */
+    private static final String CALL = "call:";
 
     /** What the user writes to tell a main agent how much they want to hear from it. */
     private static final String HOW_FORWARD = "proactivity:";
@@ -192,7 +200,10 @@ public final class DemoAgent implements FakeBrain {
                 handled = null;
             }
         }
-        if (handled == null && !context.agent().mcpServers().isEmpty() && asked.toLowerCase().contains(NEEDS_APPROVAL)) {
+        // The agent behind a main agent's call is there to make it.
+        boolean makesCalls = context.agent().metadata().getOrDefault("agent", "").contains(CallRoles.SEPARATOR);
+        if (handled == null && !context.agent().mcpServers().isEmpty()
+                && (makesCalls || asked.toLowerCase().contains(NEEDS_APPROVAL))) {
             // A call that waits for a person, if the server's calls need an approval.
             ObjectNode input = Json.STORED.createObjectNode();
             input.put("what", asked.length() <= 200 ? asked : asked.substring(0, 200));
@@ -210,6 +221,8 @@ public final class DemoAgent implements FakeBrain {
         private String readSays = "";
         private String setSays;
         private final List<String> handed = new ArrayList<>();
+        private final List<String> called = new ArrayList<>();
+        private final List<String> calledBefore = new ArrayList<>();
         private final List<String> notHanded = new ArrayList<>();
         private final List<String> handedBefore = new ArrayList<>();
         private final Set<String> onRecord = new HashSet<>();
@@ -261,6 +274,7 @@ public final class DemoAgent implements FakeBrain {
     /** The calls that the user's messages ask for: one for every {@code task:}, and one for how forward they want the agent. */
     private List<ModelStep.Block> toDo(ModelContext context, List<String> said, Answering turn) {
         String role = firstRole(context.agent());
+        String lastRole = lastRole(context.agent());
         boolean setsHowForward = context.agent().customTools().stream()
                 .anyMatch(tool -> tool.name().equals(PlatformTools.SET_PROACTIVITY));
         boolean endedBefore = context.userMessage().contains(WROTE_AGAIN);
@@ -278,6 +292,18 @@ public final class DemoAgent implements FakeBrain {
                 }
                 ObjectNode call = Json.STORED.createObjectNode();
                 call.put("role", role).put("title", title).put("instructions", what);
+                calls.add(ModelStep.custom(PlatformTools.DELEGATE_TASK, call.toString()));
+            } else if (lastRole != null && message.regionMatches(true, 0, CALL, 0, CALL.length())) {
+                String what = message.substring(CALL.length()).strip();
+                String title = what.length() <= 60 ? what : what.substring(0, 60);
+                if (endedBefore && (handedOn.getOrDefault(context.sessionId(), Set.of()).contains(what)
+                        || turn.onRecord.contains(title))) {
+                    // The turn that was ended had handed the call over already: it waits for its approval as it is.
+                    turn.calledBefore.add(title);
+                    continue;
+                }
+                ObjectNode call = Json.STORED.createObjectNode();
+                call.put("role", lastRole).put("title", title).put("instructions", what);
                 calls.add(ModelStep.custom(PlatformTools.DELEGATE_TASK, call.toString()));
             } else if (setsHowForward && !set && message.regionMatches(true, 0, HOW_FORWARD, 0, HOW_FORWARD.length())) {
                 set = true;
@@ -326,6 +352,11 @@ public final class DemoAgent implements FakeBrain {
             if (answer.error()) {
                 String title = asked.path("title").asString("");
                 turn.notHanded.add("I could not hand " + (title.isBlank() ? "that" : "\"" + title + "\"") + " on. " + answer.text());
+            } else if (asked.path("role").asString("").equals(lastRole(context.agent()))
+                    && !asked.path("role").asString("").equals(firstRole(context.agent()))) {
+                turn.called.add(asked.path("title").asString());
+                handedOn.computeIfAbsent(context.sessionId(), id -> ConcurrentHashMap.newKeySet())
+                        .add(asked.path("instructions").asString(""));
             } else {
                 turn.handed.add(Json.STORED.readTree(answer.text()).path("task_id").asString());
                 handedOn.computeIfAbsent(context.sessionId(), id -> ConcurrentHashMap.newKeySet())
@@ -341,7 +372,8 @@ public final class DemoAgent implements FakeBrain {
     /** The one reply of the turn: what it did, or else what the user said, and what it read. */
     private static String reply(List<String> said, Answering turn) {
         List<String> parts = new ArrayList<>();
-        int acted = turn.handed.size() + turn.notHanded.size() + turn.handedBefore.size() + (turn.setSays == null ? 0 : 1);
+        int acted = turn.handed.size() + turn.called.size() + turn.calledBefore.size() + turn.notHanded.size()
+                + turn.handedBefore.size() + (turn.setSays == null ? 0 : 1);
         if (said.size() > acted) {
             parts.add("You said: " + String.join(" / ", said));
         }
@@ -352,6 +384,9 @@ public final class DemoAgent implements FakeBrain {
             parts.add("I have handed " + turn.handed.size() + " things to workers (" + String.join(", ", turn.handed)
                     + "). I will tell you what comes of them.");
         }
+        turn.calledBefore.forEach(title -> parts.add("I have asked for \"" + title + "\" already: it waits for an approval."));
+        turn.called.forEach(title -> parts.add("I have asked for \"" + title + "\": it waits for an approval, and I will "
+                + "tell you what comes of it."));
         parts.addAll(turn.notHanded);
         if (turn.setSays != null) {
             parts.add(turn.setSays);
@@ -421,8 +456,21 @@ public final class DemoAgent implements FakeBrain {
 
     /** The first role a main agent can delegate to, as its delegation tool names them; {@code null} for an agent without workers. */
     private static String firstRole(AgentSpec agent) {
-        return agent.customTools().stream().filter(tool -> tool.name().equals(PlatformTools.DELEGATE_TASK)).findFirst()
-                .map(tool -> tool.inputSchema().path("properties").path("role").path("enum").path(0).asString(null))
-                .orElse(null);
+        List<String> roles = roles(agent);
+        return roles.isEmpty() ? null : roles.getFirst();
+    }
+
+    /** The last role a main agent can delegate to: one of its servers, when it hands calls over; {@code null} for an agent without workers. */
+    private static String lastRole(AgentSpec agent) {
+        List<String> roles = roles(agent);
+        return roles.isEmpty() ? null : roles.getLast();
+    }
+
+    private static List<String> roles(AgentSpec agent) {
+        List<String> roles = new ArrayList<>();
+        agent.customTools().stream().filter(tool -> tool.name().equals(PlatformTools.DELEGATE_TASK)).findFirst()
+                .ifPresent(tool -> tool.inputSchema().path("properties").path("role").path("enum")
+                        .forEach(role -> roles.add(role.asString())));
+        return roles;
     }
 }

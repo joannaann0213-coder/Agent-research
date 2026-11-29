@@ -170,6 +170,8 @@ token 只能决定该由用户决定的，其余的也看不到。
 - 动作所在的工作线上来了新输入（会话里的新消息、该主题的新事件），等待中的动作就作废；agent 结束这一轮，新输入在下一轮处理。
 - [主 agent](#主-agent-和它的任务) 提的问题不会因为事件或它的 worker 的汇报而作废：它等的是用户在会话里的下一条消息，或者用 `resolve`
   给出的回答，agent 像回复任何消息一样回复它。
+- 主 agent 不在自己的 session 里等审批。需要审批的调用，它交给一个单独的 session 去做；那次审批和其他动作一样，带着这个会话的
+  `conversation_id`。这期间对话照常进行，会话里的新消息也不会让这次审批作废。规则见[主 agent 与 worker](main-agent.md#需要审批的调用)。
 - 需要审批的沙箱内置工具不会拿去问任何人，直接拒绝。
 
 ## 定时计划与跟进
@@ -256,7 +258,7 @@ curl -s -X PUT $API/v1/users/u42/credentials/notes -H "Authorization: Bearer $KE
 | --- | --- |
 | `name`、`instructions` | 必填。agent 是做什么的、怎么做。服务会附加几句自己的说明：agent 如何被唤醒、如何触达用户 |
 | `model`、`effort` | Claude 模型（默认 `claude-opus-5-5`）和思考的力度 |
-| `mcp_servers` | 第三方系统：`name`、https 的 `url`、`approval`（`always_ask`、`auto` 或 `always_allow`）和 `approver`（`app` 或 `user`） |
+| `mcp_servers` | 第三方系统：`name`、https 的 `url`、`approval`（`always_ask`、`auto` 或 `always_allow`）和 `approver`（`app` 或 `user`）。对主 agent 来说，调用可能要等审批的服务器自成一个角色：它的名字最多 32 个字符，并且不能和 worker 的角色同名 |
 | `sandbox` | 带内置工具（shell、文件、网页搜索与抓取）的容器及其网络：`none`、`limited` 到 `allowed_hosts`，或 `unrestricted` |
 | `session_budget_usd` | 一个 session 最多能花多少钱；花完的会话在新的 session 里继续 |
 | `memory` | `per_user`：agent 跨 session 记住每个用户，笔记存在沙箱的文件里，因此必须开启沙箱。会话里写，后台只读 |
@@ -314,7 +316,8 @@ curl -s -X PUT $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
   `task_id`，所以只展示对话的客户端也能展示它；在那里，用户让 agent“去做吧”就是确认。
 - 有了长期授权，用户就允许主 agent 不问自己而开始某个角色的任务：`PUT /v1/users/{user_id}/grants/{agent_key}/{role}` 给出授权，对同一路径调用
   `DELETE` 收回。角色的 `start` 决定规则：`ask` 是默认值，也就是上面说的做法；`always_ask` 要求这个角色的每个任务都确认；`always_allow` 一个都不用确认。
-- 用户自己的客户端可以列出和关闭任务。worker 汇报了什么、两个 agent 之间写了什么，只返回给 API key。
+- 用户自己的客户端可以列出和关闭任务。worker 汇报了什么、两个 agent 之间写了什么，只返回给 API key。主 agent
+  完成调用所用的那些任务也只给 API key，并且不为它们记录更新：用户看到的是审批，以及主 agent 说的话。
 - 用户是从主 agent 那里听说任务的。worker 不能通知用户，也不能向用户提问；但它需要审批的工具调用照常出现在[动作](#动作)里。主 agent
   会被告知 worker 在等，以及最后怎么决定的，所以用户问起时它答得上来。
 - 应用里任何不是主 agent 的 agent 都可以当 worker。关于用户和会话，它只知道主 agent 写进任务里的内容，或者你的事件里说的内容。
@@ -326,7 +329,8 @@ curl -s -X PUT $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
 
 演示模式下，脚本会把用户写在 `task:` 后面的内容交出去，一轮里每条这样的消息各成一个任务，worker 回答说做完了；事件的数据里如果有一段文字 `task`，脚本会自己提出做这件事；指明 worker
 的事件或定时计划由 worker 处理，它的汇报由主 agent 转告用户。任务的文字里有 "needs approval" 时，带工具服务器的 worker
-会去调用它，这样就能试一试等人审批的过程。以 `slow:` 开头的消息会让脚本花四秒钟才回答，这样就能试一试在回答到来之前再发一条。这时回复会复述这一轮收到的全部内容，被结束的那一轮已经交出去的任务不会再交一次。`examples/agent-api/main-agent.sh`
+会去调用它，这样就能试一试等人审批的过程。用户写在 `call:` 后面的内容交给主 agent 名单上的最后一个角色；主 agent
+有调用要等审批的工具服务器时，那就是其中一个：调用在单独的 session 里等审批，对话照常进行。以 `slow:` 开头的消息会让脚本花四秒钟才回答，这样就能试一试在回答到来之前再发一条。这时回复会复述这一轮收到的全部内容，被结束的那一轮已经交出去的任务不会再交一次。`examples/agent-api/main-agent.sh`
 把这些情况都走一遍。
 
 ## 统计
@@ -372,7 +376,7 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 | `turns` | 在这段时间里开始并且已经结束的回合，按 `kind`（`chat`、`background`、`worker`）和 `outcome` 分组，附带耗时和对模型的请求所用的 token |
 | `replies` | 用户等回复等了多久，从这条回复所回答的最早一条消息算起 |
 | `messages` | 说了些什么：用户的消息，以及 agent 的回复、通知、提问和提议 |
-| `tasks` | 建了哪些任务，谁建的，凭什么开工，提议出去的任务后来怎样了 |
+| `tasks` | 给 worker 建了哪些任务，谁建的，凭什么开工，提议出去的任务后来怎样了。主 agent 交出去的调用不算在内：它们的回合算作 `worker` 回合，它们的审批是动作 |
 | `users`、`levels` | 针对应用：有多少用户有过回合；以及按 `proactivity` 设置分组的用户数和每组收到的通知数 |
 | `proactivity` | 针对单个用户：用户自己的设置；没设过就没有这个字段 |
 

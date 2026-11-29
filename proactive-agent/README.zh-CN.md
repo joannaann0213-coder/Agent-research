@@ -7,7 +7,8 @@ API 追加到每个用户自己的收件箱里；运行时从中取走工作的�
 
 本仓库实现了收件箱路线图的 **M0 和 M1** 两个阶段，形态是一个基于 PostgreSQL 的 Spring Boot 服务；在它之上是 **Agent
 服务**，通过 [Agent API](docs/zh/agent-api.md) 把主动式 agent 开放给应用，并让它跑在 Claude Managed Agents 上。一个 agent
-可以是用户的[主 agent](docs/zh/main-agent.md)：关于这个用户的一切都来到它这里，耗时的工作由它交给 worker agent。多 agent
+可以是用户的[主 agent](docs/zh/main-agent.md)：关于这个用户的一切都来到它这里，耗时的工作由它交给 worker agent，要等审批的调用交给单独的
+session，所以它从不让用户等着。多 agent
 层的第三层和长期记忆在[架构文档](docs/zh/architecture.md)中有描述，但不在这里实现。单独使用收件箱时，用一个脚本化的 worker 代替 agent，使收件箱的契约可以端到端地跑通。
 
 ## 它保证什么

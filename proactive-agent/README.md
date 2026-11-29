@@ -10,7 +10,8 @@ This repository holds roadmap stages **M0 and M1** of the inbox as a Spring Boot
 and on top of it the **agent service**, which opens the proactive agent to applications through the
 [Agent API](docs/en/agent-api.md) and runs it on Claude Managed Agents. An agent can be a user's
 [main agent](docs/en/main-agent.md): everything about the user comes to it, and it hands longer work
-to worker agents. The third tier of the multi-agent layer and long-term memory are described in
+to worker agents, and calls that wait for an approval to sessions of their own, so that it never
+keeps the user waiting. The third tier of the multi-agent layer and long-term memory are described in
 [the architecture](docs/en/architecture.md) but not built here. For the Inbox on its own, a scripted
 worker stands in for the agent, so that its contract can be exercised end to end.
 

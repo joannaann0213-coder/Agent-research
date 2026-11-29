@@ -89,8 +89,8 @@ class TheUserWritesAgainIT extends AgentTestBase {
     /**
      * An agent in a conversation. It answers everything the user wrote in its input, in one reply.
      * Before that it reads the news it is pointed to; "research X" hands X to the researcher, unless
-     * the service says that the turn before did so already; "close ticket T" closes T in the ticket
-     * system.
+     * the service says that the turn before did so already; "close ticket T" hands the call that
+     * closes T in the ticket system over.
      */
     private ModelStep inConversation(ModelContext context) {
         String input = context.userMessage();
@@ -106,7 +106,10 @@ class TheUserWritesAgainIT extends AgentTestBase {
                         "Research " + what)));
             }
             if (said.getLast().startsWith("close ticket ")) {
-                return ModelStep.of(mcp("tickets", "close_ticket", args("id", said.getLast().substring("close ticket ".length()))));
+                // The ticket system's calls wait for an approval: the main agent hands them over.
+                String id = said.getLast().substring("close ticket ".length());
+                return ModelStep.of(custom("delegate_task", args("role", "tickets", "title", "Close " + id,
+                        "instructions", "close_ticket " + id)));
             }
             return say(answer);
         }
@@ -140,8 +143,17 @@ class TheUserWritesAgainIT extends AgentTestBase {
         return say("Noted.");
     }
 
+    /** A worker does what it is given. The agent of the ticket system's calls makes the call it is handed. */
     private ModelStep worker(ModelContext context) {
-        return context.step() == 0 ? ModelStep.of(custom("read_events", "{}")) : say("Did it.");
+        if (context.step() == 0) {
+            return ModelStep.of(custom("read_events", "{}"));
+        }
+        ToolOutcome read = context.resultOf("read_events");
+        if (read != null && context.agent().metadata().getOrDefault("agent", "").contains("~")) {
+            String asked = AgentJson.mapper().readTree(read.text()).path("messages").path(0).path("text").asString();
+            return ModelStep.of(mcp("tickets", "close_ticket", args("id", asked.substring("close_ticket ".length()))));
+        }
+        return say("Did it.");
     }
 
     // ================================================================ a reply under way is ended
@@ -258,21 +270,22 @@ class TheUserWritesAgainIT extends AgentTestBase {
     }
 
     @Test
-    void aTurnThatWaitsForAnApprovalIsEndedByTheUsersNewMessage() {
+    void aCallThatWaitsForAnApproval_waitsInASessionOfItsOwn_andTheUsersNextMessageIsAnsweredAtOnce() {
         acme.put("/v1/agents/default", mainAgent(List.of(new McpServerConfig("tickets", "https://mcp.acme.example/tickets",
                 "always_ask", "user")))).as(AgentProfileView.class);
         userSays(acme, USER, "close ticket T-1");
-        settle();
-        assertThat(pendingActions()).as("the agent waits for the user's approval").isEqualTo(1);
-        assertThat(runs()).containsExactly("suspended attempt 1");
+        untilQuiet();
+        assertThat(pendingActions()).as("the call waits for the user's approval").isEqualTo(1);
+        assertThat(repliesTo(acme, USER)).as("but not in the conversation, which has its answer")
+                .containsExactly("Done. Answer to: close ticket T-1");
 
         userSays(acme, USER, "sorry, I meant T-2");
         untilQuiet();
 
-        assertThat(pendingActions()).as("nothing is left to approve").isZero();
-        assertThat(cma.executions()).as("and the ticket was not closed").isEmpty();
-        assertThat(outcomes()).containsExactly("superseded", "replied");
-        assertThat(repliesTo(acme, USER)).containsExactly("Answer to: close ticket T-1 + sorry, I meant T-2");
+        assertThat(outcomes()).as("nothing of the main agent's was ended").containsExactly("replied", "replied");
+        assertThat(repliesTo(acme, USER)).containsExactly("Done. Answer to: close ticket T-1", "Answer to: sorry, I meant T-2");
+        assertThat(pendingActions()).as("what the user decides stays theirs to decide").isEqualTo(1);
+        assertThat(cma.executions()).as("and nothing was called meanwhile").isEmpty();
     }
 
     // ================================================================ where it is not, and how often

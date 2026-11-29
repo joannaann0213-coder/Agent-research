@@ -99,7 +99,7 @@ Two things would change the decision.
 | A schedule of the application, or a follow-up the main agent set itself | A notice in fixed words, with the instructions or the note | `background` |
 | A worker reports, a worker's turn fails, or somebody else closes a task | A notice in fixed words; the content through `read_events` | `background` |
 | The application hands work to one of its workers itself: an event, or what it scheduled | A notice in fixed words; what was handed over through `read_events` | `background` |
-| A worker waits for a person's approval before it can go on | A notice in fixed words; what it waits for through `read_events` | `background` |
+| A worker waits for a person's approval before it can go on; not a call that the main agent handed over, which it knows waits | A notice in fixed words; what it waits for through `read_events` | `background` |
 
 All six are runs of one line, `conv:<conversation_id>`, so they come to one session, one at a time.
 What arrives close together is handed over together, which is what lets the main agent weigh one
@@ -266,6 +266,71 @@ asks one. In the background a question counts against what the user may be sent 
 notification does. What the user answers is the user's word, so a task that the main agent delegates
 in that turn starts without a confirmation, like anything else the user asks for.
 
+## Calls that wait for an approval
+
+Nothing may hold up the main agent's session: it is the one that answers the user. A tool call that
+waits there for somebody's approval would, and on the main agent's line, where everything that
+concerns the user comes in, the next message or report would end the wait, and the call with it. So
+a main agent's tool servers whose calls can wait, all but those with `approval: always_allow`, are
+not in its session. Each is a role on its list, under the server's name, with an agent behind it
+that makes the calls it is handed, in a session of its own.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant M as Main agent's session
+    participant C as Session of the call
+    U->>M: close ticket T-1
+    M->>C: delegate_task, role tickets
+    M-->>U: I have asked to close T-1
+    C->>C: close_ticket waits for its approval
+    U->>M: how are you
+    M-->>U: Fine, thanks
+    U->>C: approves the call
+    C->>M: reports Closed T-1
+    M-->>U: T-1 is closed
+```
+
+1. The main agent hands the call over with `delegate_task`: the role is the server's name, and the
+   instructions say which tool to call, with what, and why. The task starts at once. The call's
+   approval is the confirmation, so `ask_first` does not apply to it, and it does not count against
+   the tasks that start unasked.
+2. The main agent ends its turn. In a conversation it tells the user what it has asked for; it does
+   not ask for the approval itself.
+3. The agent of the call calls the tool. The approval is put on record like any other, with the
+   conversation's `conversation_id`, for whoever the server names as `approver`. Nothing wakes the
+   main agent for the wait: it handed the call over, and was told then what the call waits for.
+4. Whatever comes in meanwhile is answered at once. The approval stays where it is.
+5. Once it is decided, the call is made or not, and the agent of the call reports what came of it.
+   The main agent is told what was decided, is woken by the report, and tells the user what they
+   need to know, in its own words: a user who declined the call knows already. The task is then
+   closed, with `closed_by: service`: one call, one task.
+
+What the user sees is the approval and the main agent. The tasks of calls are not in the user's
+list of tasks, and no `task.created` or `task.updated` is recorded for them; the application sees
+them with its API key, with the server's name as `role`. A user who changes their mind before
+deciding tells the main agent, which closes the task with `close_task`: the approval is withdrawn
+with it. Stopping the reply does not withdraw it.
+
+| Who approves | The user asked for the call | The main agent's own initiative |
+| --- | --- | --- |
+| The user (`approver: user`) | Handed over; the approval goes to the user | Handed over, unless the user wants it `quiet` and the call does not follow from work they asked for. Once the user approves it, what came of it is work they asked for, and reaches them past the day's limit of notifications |
+| The application (`approver: app`) | Handed over; the user has nothing to do | Handed over; the user has nothing to do |
+
+The agent of the calls is the service's part of the main agent, kept in step with it. There is one
+for each such server, under the key `<agent_key>~<server>`, which no agent of the application can
+have; it is not listed, and cannot be read or set with `/v1/agents`. It runs on the main agent's
+model, effort and session budget, and has that one server and `read_events`, nothing else: it asks
+nobody anything and tells the user nothing. Saving the main agent sets it up on the platform too, so
+that what the platform refuses for it is refused there. A main agent that an earlier version of the
+service set up gets the agents of its calls at its next turn.
+
+A server's name is its role's name: a server whose calls wait has a name of at most 32 characters
+that is not one of the workers' roles. An agent that is not a main agent keeps all its servers in
+its session, and a call that waits there holds its turn until the user's next message ends the
+wait. An application that wants such a conversation to stay free gives the agent a `coordinator`,
+with workers or without. `CallRolesIT` has a test for each paragraph of this section.
+
 ## How forward the main agent is
 
 An assistant that is keen at first is right for most people and too much for some. How much a user
@@ -310,6 +375,7 @@ The requirement was checked against the design case by case. "New" marks what th
 | Nobody answers | Yes, new | The task can no longer be started after 3 days |
 | Several things happen close together | Yes | One turn gets them together, so one task can cover them |
 | Work under way needs a decision on one action | Yes | The worker's tool call waits for its approval, as for any agent |
+| The user writes while a call of the main agent waits for their approval | Yes, new | The call waits in a session of its own, and the main agent answers at once |
 | The user stops work that started by itself | Yes | They close the task, or tell the main agent |
 | The product shows nothing but the conversation | Yes, new | The proposal is a message of the conversation, and the user's "go ahead" there starts the task |
 | The main agent asks the user something, and other things happen before the answer | Yes, new | The question is asked in passing: nothing but the user's word ends it, and the answer is the user's next message |
@@ -330,7 +396,7 @@ The requirement was checked against the design case by case. "New" marks what th
 
 | Tool | For the main agent | For a worker in a task |
 | --- | --- | --- |
-| `delegate_task` | Makes a task for one of its roles, and answers with the task's id and whether it has started or waits for the user | Not there |
+| `delegate_task` | Makes a task for one of its roles, among them its servers whose calls wait for an approval, and answers with the task's id and whether it has started or waits for the user | Not there |
 | `start_task` | Starts a task that waits, when the user has said in the conversation to go ahead | Not there |
 | `message_worker` | Sends the worker of an open task more: an answer, a correction, a next step | Not there |
 | `list_tasks` | The open tasks, its own and the application's: their state, who started each, what its worker waits for, and the latest word from each. Also what the application has scheduled for the workers | Not there |
@@ -360,7 +426,8 @@ wakes it in the background.
 The tables are `delegated_task` and `task_note`. A task names the main agent's line, the role, the
 worker's agent and the call that made it; a note has a direction, a kind (`assignment`, `message`, `event`, `schedule`, `assigned`, `waiting`, `decided`,
 `report`, `failure` or `closed`) and its text. Every change of a task's state is recorded as an
-update, `task.created` or `task.updated`.
+update, `task.created` or `task.updated`, except for the tasks of calls: see
+[Calls that wait for an approval](#calls-that-wait-for-an-approval).
 
 ## When something breaks
 
@@ -382,9 +449,10 @@ update, `task.created` or `task.updated`.
 | The service stops while a reply is ended because the user wrote again | The run is delivered again, finds its session stopped and the new message still waiting, and ends the same way; the next turn answers all of it |
 | A turn of the main agent has put on record what it works on, and the service dies before the turn takes its session | Such a turn holds up no other turn of the line, so another may go ahead and tell the user the same news of a task. When the run is delivered again, the turn reads its news anew: what was told meanwhile is not told again, and a turn left with nothing ends there |
 | The service is stopped while turns are under way | They are given `agent.worker.stop-wait` to end. The runs of the others go back to the Inbox at once, and the instance that is handed them goes on with those turns |
+| The agent of a call dies after the approval | The run is delivered again; the call is made once, and the user is told once |
 
-`CoordinatorIT`, `TaskConfirmationIT`, `AssignedTasksIT`, `YieldToTheUserIT` and `TheUserWritesAgainIT`
-have a test for each row.
+`CoordinatorIT`, `TaskConfirmationIT`, `AssignedTasksIT`, `YieldToTheUserIT`, `TheUserWritesAgainIT` and
+`CallRolesIT` have a test for each row.
 
 ## Trust
 
@@ -396,6 +464,8 @@ have a test for each row.
   and for the main agent that is told of it. Both get it as the result of `read_events`.
 - A worker cannot reach the user. A tool call of a worker that needs an approval still goes to
   whoever approves it, as for any agent.
+- The agent of a main agent's calls makes the calls of its one server and reads its task, nothing
+  else: it cannot ask the user anything or tell them anything.
 - A user's own client sees a task's title, role and state, and can close it. What the worker
   reported and what the two agents wrote to each other is for the API key only.
 - Delegating is one level deep: a worker is never a main agent, and an agent that is on a list of
@@ -414,6 +484,7 @@ have a test for each row.
 | What | Default | Setting |
 | --- | --- | --- |
 | Roles on a main agent's list | at most 10 | fixed |
+| A main agent's server whose calls wait for an approval | a role of its own, its name at most 32 characters | the server's `approval`: `always_allow` keeps it in the main agent's session |
 | When a task of a role may start | `ask` | `start` of the role in the agent's `coordinator` |
 | Tasks of one conversation that wait for a confirmation | 5 | `agent.tasks.max-proposed` |
 | How long a task waits for a confirmation | 3 days | `agent.tasks.proposal-ttl` |
@@ -563,13 +634,13 @@ used, and `GET /v1/stats` returns the numbers for an application or a user
 - A plan to confirm. The user confirms the main agent's summary of a task; the worker does not draft
   a plan for them first.
 - Authorisations narrower than a role, for example by kind of event or up to an amount.
-- A tool of the main agent's own that needs an approval still holds its turn, and whatever comes in
-  next ends that wait. Work that needs approvals belongs with a worker.
+- An agent that is not a main agent still waits for an approval in its turn, and the user's next
+  message ends the wait; see [Calls that wait for an approval](#calls-that-wait-for-an-approval).
 - A follow-up that an agent set for itself on a subject's line, before a main agent served the
   conversation, still runs there. Follow-ups are few and run out by themselves.
 - A main agent hears of the tasks of its conversation. What happens in another conversation of the
   same user, it does not: an application that wants one agent that knows everything about a user
   gives each user one conversation.
-- A worker that waits for an approval has not run against the real service: that needs an MCP
-  server that the platform can reach. The rest of this document has, with a model; see
+- A worker that waits for an approval, and a call that a main agent hands over, have not run against
+  the real service: they need an MCP server that the platform can reach. The rest of this document has, with a model; see
   [Testing](testing.md#against-the-real-service).

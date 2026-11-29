@@ -19,8 +19,10 @@ import java.util.List;
  *     reported and waits, {@code closed} when the task is over
  * @param authorizedBy why the task was allowed to start: {@code conversation} (the main agent
  *     delegated or started it in a turn that the user began), {@code user} or {@code app} (the
- *     user's client or the application confirmed it), {@code grant} (the user's standing
- *     authorisation for the role), {@code policy} (the application lets the role start unasked).
+ *     user's client or the application confirmed it; {@code user} too for a call that the main
+ *     agent handed over on its own initiative, once the user approved the call), {@code grant} (the
+ *     user's standing authorisation for the role), {@code policy} (the application lets the role
+ *     start unasked).
  *     Absent while the task waits for a confirmation, and for one that was closed before it got one
  * @param expiresAt for a task that waits for a confirmation: until when it can be given
  * @param closedBy for a closed task: {@code agent} (the main agent), {@code user}, {@code app}, or

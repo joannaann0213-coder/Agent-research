@@ -204,6 +204,10 @@ it does not see the rest.
 - A question of a [main agent](#a-main-agent-and-its-tasks) is not withdrawn by events or by its
   workers' reports: it waits for the user's next message in the conversation, or for an answer with
   `resolve`, and the agent replies to that as to any message.
+- A main agent does not wait for an approval in its own session. It hands a call that needs one to a
+  session of its own, whose approval is an action like any other, with the conversation's
+  `conversation_id`; the conversation goes on meanwhile, and its new messages do not withdraw the
+  approval. [Main agent and workers](main-agent.md#calls-that-wait-for-an-approval) has the rules.
 - Built-in sandbox tools that would need an approval are not put before anybody: they are denied.
 
 ## Schedules and follow-ups
@@ -306,7 +310,7 @@ from the next call on. With a refresh token, the platform renews the access toke
 | --- | --- |
 | `name`, `instructions` | Required. What the agent is for and how it behaves. The service adds short notes of its own on how the agent is woken and how it reaches the user |
 | `model`, `effort` | The Claude model (`claude-opus-5-5` by default) and how hard it thinks |
-| `mcp_servers` | Third-party systems: `name`, an https `url`, `approval` (`always_ask`, `auto` or `always_allow`) and `approver` (`app` or `user`) |
+| `mcp_servers` | Third-party systems: `name`, an https `url`, `approval` (`always_ask`, `auto` or `always_allow`) and `approver` (`app` or `user`). For a main agent, a server whose calls can wait for an approval is a role of its own: its name has at most 32 characters, and is not a worker's role |
 | `sandbox` | A container with built-in tools (shell, files, web search and fetch) and its network: `none`, `limited` to `allowed_hosts`, or `unrestricted` |
 | `session_budget_usd` | What one session may spend at most; a conversation whose session has spent it goes on in a new one |
 | `memory` | `per_user`: the agent keeps notes about each user across sessions, in files of its sandbox, which must be enabled. It writes them in conversations and only reads them in the background |
@@ -380,7 +384,9 @@ your systems post events, as before. What changes is where those go.
   back. A role's `start` sets the rule: `ask`, which is the default and what was just described,
   `always_ask`, which has every task of the role confirmed, or `always_allow`, which has none.
 - A user's own client may list and close tasks. What a worker reported, and what the two agents
-  wrote to each other, is returned to an API key only.
+  wrote to each other, is returned to an API key only. The tasks in which a main agent's calls are
+  made are for an API key only too, and no update is recorded for them: the user sees the approval,
+  and what the main agent says.
 - The user hears of a task from the main agent. A worker cannot notify or ask the user, but its tool
   calls that need an approval appear among the [actions](#actions) as usual. The main agent is told
   that the worker waits, and what was decided, so it can answer the user about it.
@@ -400,7 +406,10 @@ turn as a task of its own, and the worker answers that
 it is done; an event whose data has a text `task` makes the script propose that work by itself, and
 an event or a schedule that names the worker is handled by the worker, whose report the main agent
 passes on. A worker whose agent has a tool server calls it when the task's words say
-"needs approval", so that the wait for a person can be tried. And a message that begins with `slow:`
+"needs approval", so that the wait for a person can be tried. What the user writes after `call:` goes
+to the last role on the main agent's list, which is one of its tool servers when it has one whose
+calls wait for an approval: the call then waits for that approval in a session of its own, while the
+conversation goes on. And a message that begins with `slow:`
 makes the script take four seconds over its answer, so that writing again before the answer is
 there can be tried. The reply then repeats everything the turn was given, and a task that the ended
 turn had handed on is not handed on a second time.
@@ -451,7 +460,7 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 | `turns` | The turns that began in the span and have ended, by `kind` (`chat`, `background`, `worker`) and `outcome`, with how long they took and what their requests to the model used |
 | `replies` | How long users waited for a reply, counted from the oldest message that it answers |
 | `messages` | What was said: by users, and by agents as replies, notifications, questions and proposals |
-| `tasks` | The tasks that were made, who made them, what let them start, and what became of the ones that were offered |
+| `tasks` | The tasks that were made for workers, who made them, what let them start, and what became of the ones that were offered. The calls that a main agent hands over are not among them: their turns count as `worker` turns, and their approvals are actions |
 | `users`, `levels` | For the application: how many users had a turn, and the users by their setting for `proactivity`, with the notifications each group was sent |
 | `proactivity` | For one user: their own setting; absent when they have none |
 

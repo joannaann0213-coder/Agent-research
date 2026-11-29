@@ -327,7 +327,7 @@ curl -s -X POST $API/v1/users/u-1001/actions/ACTION_ID/resolve -H "Authorization
 | `question` | `question`，以及 agent 给出的 `options` | `{"answer": "..."}`；在会话里发一条消息也算回答 |
 
 用户 token 只能决定该由用户决定的事（`approver: user` 的审批，以及提问）；其余的由你的后端决定。没人决定的动作 24
-小时后过期。演示脚本从不提问，所以这一部分要在真实模式下试，比如用 `scripts/agent-live-smoke.sh`。
+小时后过期。演示脚本自己不会提问：可以试[第 10 步](#10-把工作交给-worker-的主-agent)里主 agent 的调用，或者在真实模式下试，比如用 `scripts/agent-live-smoke.sh`。
 
 ## 9. 业务事件、第三方系统与定时
 
@@ -443,6 +443,23 @@ curl -s -X POST $API/v1/users/u-1001/events -H "Authorization: Bearer $KEY" \
 ```
 
 worker 的汇报回到主 agent，由它决定告诉用户什么。你的应用通过 `task.created` 和 `task.updated` 这两种更新跟踪任务。
+
+主 agent 自己从不等审批，这样它总能腾出手来回应用户。它自己那些调用要等审批的服务器，比如 `approval: always_ask` 的
+`refunds`，会成为它名单上的一个角色，名字就是服务器的名字：主 agent 把每次调用交出去，调用在单独的 session 里等审批，对话照常进行。演示模式下，"call:"
+后面的内容就交给它：
+
+```bash
+curl -s -X PUT $API/v1/agents/default -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "Shop assistant", "instructions": "You look after the customers of My Shop.",
+       "mcp_servers": [{"name": "refunds", "url": "https://mcp.shop.example/refunds", "approval": "always_ask", "approver": "user"}],
+       "coordinator": {"workers": [{"role": "research", "agent": "researcher", "description": "Looks things up in the order system and reports what it found."}]}}'
+curl -s -X POST $API/v1/users/u-1001/messages -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"conversation_id": "support", "text": "call: refund order 1234"}'
+```
+
+审批会像[第 8 步](#8-审批与提问)那样出现。审批有了结果，主 agent 就告诉用户结果怎样。完成这些调用的任务不在用户的任务列表里，也不会为它们记录更新。
 
 主 agent 一开始是积极的：它随时向用户通报进展。用户想听到多少由用户自己说了算，所以给他们一个设置项，或者让他们在对话里直接告诉 agent。`proactive`
 是起始档，`balanced` 只说需要用户做的事和结果，`quiet` 只说关键的。不管哪一档，主 agent 仍然知道一切。
