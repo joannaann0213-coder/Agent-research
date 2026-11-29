@@ -238,6 +238,13 @@ and stopped the services 54 times and killed them 53 times. Every check passed. 
 rounds each, ran on the build with all of the fixes above; the earlier ones ran before the last of
 them.
 
+Then calls came among the messages, once the calls of a main agent waited in sessions of their own.
+The first soak with them, seed 21 with 12 rounds, passed every check that it had, and still showed
+the defect of the lost sessions in its numbers: 6 approvals for 4 calls. After the fix, seed 21
+again and seed 22 with 20 rounds sent 194 messages and 33 events, 10 of the messages calls. Of the 9
+calls that were handed over, 5 lost their session on the way, and each was put before the
+application once. Every check passed, the new ones included.
+
 The median wait for a reply was 2 to 6 seconds, the four seconds that the script takes over `slow:`
 included. A stop cost the users nothing they could see: the turns of that instance went on in
 another one at once. A kill made the turns of that instance wait for their leases, a minute, and
