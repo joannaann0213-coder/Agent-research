@@ -412,6 +412,7 @@ public class TurnRunner {
                                 Outbound.failure(earlier.runId(), run.mergeKey(), "the run ended without finishing its turn: " + why));
                         tasks.turnFailed(run.tenantId(), run.inboxId(), run.mergeKey(), earlier.runId(),
                                 "the run ended without finishing its turn: " + why);
+                        messages.failedWith(run.tenantId(), run.inboxId(), earlier.runId());
                         conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
                     }
                 });
@@ -1416,6 +1417,9 @@ public class TurnRunner {
         if (thread.superseded() > 0) {
             text.append(WROTE_AGAIN);
         }
+        if (messages.anyFailedBefore(thread.appId(), thread.userId(), inputs.stream().map(MessageView::seq).toList())) {
+            text.append(UNANSWERED);
+        }
         for (int i = 0; i < inputs.size(); i++) {
             text.append(i == 0 ? "" : "\n\n").append(inputs.get(i).text());
         }
@@ -1431,6 +1435,15 @@ public class TurnRunner {
             + "before you had answered, so your turn was ended there. The answer you had begun was not shown to them. What "
             + "you did with tools in that turn is done and stands: do not do it again. Below is everything the user has "
             + "written that has no answer yet, in order. Answer all of it in one reply.]\n\n";
+
+    /**
+     * What a conversation's turn is told first when some of what it is given had no answer, because
+     * the turn that took it failed. The session may have that turn in it, cut short.
+     */
+    private static final String UNANSWERED = "[From the service that runs you, not from the user: an earlier turn did not "
+            + "get to answer some of what the user wrote, because it failed. What it did with tools is done and stands: do not "
+            + "do it again. Below is everything the user has written that has no answer yet, in order. Answer all of it in one "
+            + "reply.]\n\n";
 
     /**
      * Sends the input and returns its id on the platform. When the answer to a send is lost, the
@@ -1857,6 +1870,7 @@ public class TurnRunner {
             turns.finish(turn, Turns.FAILED, null, error, null, used, null);
             outbound.record(thread.appId(), thread.userId(), Update.RUN_FAILED, Outbound.failure(run.runId(), run.mergeKey(), error));
             tasks.turnFailed(thread.appId(), thread.userId(), run.mergeKey(), run.runId(), error);
+            messages.failedWith(thread.appId(), thread.userId(), run.runId());
             conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
         actions.withdrawOfRun(run.runId(), "the turn that waited for this ran out of time");
@@ -1873,6 +1887,7 @@ public class TurnRunner {
                         .ifPresent(turn -> turns.finish(turn, Turns.FAILED, null, error));
                 outbound.record(run.tenantId(), run.inboxId(), Update.RUN_FAILED, Outbound.failure(run.runId(), run.mergeKey(), error));
                 tasks.turnFailed(run.tenantId(), run.inboxId(), run.mergeKey(), run.runId(), error);
+                messages.failedWith(run.tenantId(), run.inboxId(), run.runId());
                 conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
             });
         } catch (RuntimeException e) {

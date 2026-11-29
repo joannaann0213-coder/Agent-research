@@ -492,6 +492,21 @@ public class AgentProperties {
         /** How many messages of the user one turn answers at most. What waits beyond that is answered by the next turn. */
         private int maxMessages = 50;
 
+        /**
+         * How many turns that took a message of the user may fail before it is given up. Until then a
+         * message whose turn failed is answered with the user's next message, or when it is asked for
+         * again; a message that every turn fails on would otherwise hold up its conversation for good.
+         */
+        private int maxFailures = 2;
+
+        public int getMaxFailures() {
+            return maxFailures;
+        }
+
+        public void setMaxFailures(int maxFailures) {
+            this.maxFailures = maxFailures;
+        }
+
         public String getSupersedeReplies() {
             return supersedeReplies;
         }

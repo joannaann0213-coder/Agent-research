@@ -115,11 +115,17 @@ curl -s "$API/v1/users/u42/messages?after=0" -H "Authorization: Bearer $KEY"
 | `waiting` | 用户的消息在等 agent 接手 | 消息已发出 |
 | `answering` | agent 正在写回答 | 对方正在输入 |
 | `asking` | 回答在等用户对一个动作做决定 | 那个动作，而不是“正在输入” |
+| `failed` | 接手用户消息的回合失败了，这些消息没有得到回答；原因见 `run.failed` | 这些消息没有得到回答，并提供重试 |
 | `idle` | 用户写的东西都不再等回答 | 什么都不显示 |
 
 `seen_through` 是 agent 已经接手的最后一条用户消息的 `seq`；在它之前的也都已接手，客户端可以把它们标成已读。它只增不减。主 agent
 的回答因为用户又发了一条而被结束时，状态从 `answering` 变成 `waiting`，再变回 `answering`（这次回答全部内容），已经看到的仍算看到。
-被用户停止的回答，或者失败的回答（`run.failed` 更新会说明原因），都以 `idle` 结束。
+被用户停止的回答以 `idle` 结束。
+
+用户写的东西不会不声不响地被丢掉。接手用户消息的回合失败、超时，或者随它的实例一起死掉直到收件箱放弃它的 run 时，这些消息会被交还，没有回答，
+会话处于 `failed`。用户的下一条消息会和它们一起被回答，agent 会被告知之前的回合在它们上面失败了。客户端也可以用
+`POST /v1/users/{user_id}/conversations/{conversation_id}/retry` 立即要求重新回答。回合在上面失败过两次（`agent.turn.max-failures`）的消息会被放弃：
+每一次应用都收到了通知，会话也不会因为它一直停在 `failed`。
 
 ## 来自你的系统的事件
 

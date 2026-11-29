@@ -5,6 +5,7 @@ import dev.agentflow.agent.api.StopResult;
 import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.app.Users;
+import dev.agentflow.agent.server.config.AgentProperties;
 import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Names;
 import dev.agentflow.agent.server.delivery.Outbound;
@@ -47,10 +48,13 @@ public class Conversations {
     private final Actions actions;
     private final Outbound outbound;
     private final AgentClock clock;
+    /** How many turns may fail on a message before it is given up. */
+    private final int maxFailures;
 
     public Conversations(JdbcClient jdbc, TransactionTemplate tx, Users users, Threads threads, Actions actions, Outbound outbound,
-            AgentClock clock) {
+            AgentClock clock, AgentProperties properties) {
         this.jdbc = jdbc;
+        this.maxFailures = properties.getTurn().getMaxFailures();
         this.tx = tx;
         this.users = users;
         this.threads = threads;
@@ -131,7 +135,8 @@ public class Conversations {
     /**
      * How the conversation stands now. A turn that has taken up the user's messages answers them, or
      * waits for the user while it has actions waiting; without one, messages that no turn has taken
-     * up yet wait for one, unless the user stopped them.
+     * up yet wait for one, unless the user stopped them; without those, messages that a turn failed on
+     * have no answer, until they are given up.
      */
     private Stands standing(String appId, String userId, String conversationId, Said said) {
         String line = Threads.chatKey(conversationId);
@@ -169,7 +174,19 @@ public class Conversations {
                 .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
                 .param("stoppedThrough", said.stoppedThrough())
                 .query(Boolean.class).single();
-        return new Stands(waiting ? ConversationView.WAITING : ConversationView.IDLE, seen);
+        if (waiting) {
+            return new Stands(ConversationView.WAITING, seen);
+        }
+        boolean unanswered = jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM message
+                                WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId
+                                  AND role = 'user' AND taken_by IS NULL AND failures > 0 AND failures < :maxFailures
+                                  AND seq > :stoppedThrough)
+                """)
+                .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
+                .param("maxFailures", maxFailures).param("stoppedThrough", said.stoppedThrough())
+                .query(Boolean.class).single();
+        return new Stands(unanswered ? ConversationView.FAILED : ConversationView.IDLE, seen);
     }
 
     private static ConversationView view(ResultSet rs, int row) throws SQLException {

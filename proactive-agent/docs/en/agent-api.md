@@ -132,13 +132,22 @@ changed last first, and a `conversation.updated` update says each change as it h
 | `waiting` | Messages of the user wait for the agent to take them up | That the message is sent |
 | `answering` | The agent works on its answer | That the agent is typing |
 | `asking` | The answer waits for the user, who has an action to decide | The action, not the typing |
+| `failed` | The turn that took messages of the user failed, so they have no answer; `run.failed` says why | That they are not answered, and a way to try again |
 | `idle` | Nothing that the user wrote waits for an answer | Nothing |
 
 `seen_through` is the `seq` of the last message of the user that the agent has taken up; it has taken
 up every earlier one as well, so a client marks them as read. It only grows. When a main agent's
 answer is ended because the user wrote again, the status goes from `answering` to `waiting`, and to
 `answering` again for the answer to everything, and what was seen stays seen. An answer that the user
-stops, or that fails (a `run.failed` update says why), ends in `idle`.
+stops ends in `idle`.
+
+Nothing that the user wrote is dropped without a word. When the turn that took their messages fails,
+runs out of time, or dies with its instance until the Inbox gives its run up, the messages are given
+back without an answer, and the conversation is `failed`. The user's next message is answered
+together with them; the agent is told that an earlier turn failed on them. Or the client asks for an
+answer at once with `POST /v1/users/{user_id}/conversations/{conversation_id}/retry`. A message that
+turns have failed on twice (`agent.turn.max-failures`) is given up: the application was told each
+time, and the conversation does not stay `failed` for it.
 
 ## Events from your systems
 

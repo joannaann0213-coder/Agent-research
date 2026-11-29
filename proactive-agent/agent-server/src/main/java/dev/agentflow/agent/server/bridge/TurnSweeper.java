@@ -4,6 +4,7 @@ import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.app.Users;
 import dev.agentflow.agent.server.chat.Conversations;
+import dev.agentflow.agent.server.chat.Messages;
 import dev.agentflow.agent.server.delivery.Outbound;
 import dev.agentflow.agent.server.bridge.Turns.Turn;
 import dev.agentflow.agent.server.config.AgentProperties;
@@ -40,15 +41,17 @@ public class TurnSweeper {
     private final Outbound outbound;
     private final Tasks tasks;
     private final Conversations conversations;
+    private final Messages messages;
     private final TransactionTemplate tx;
     private final InboxClient inbox;
     private final AgentClock clock;
     private final AgentProperties.Sweep config;
 
     public TurnSweeper(Turns turns, Actions actions, Users users, Outbound outbound, Tasks tasks, Conversations conversations,
-            TransactionTemplate tx, InboxClient inbox, AgentClock clock, AgentProperties properties) {
+            Messages messages, TransactionTemplate tx, InboxClient inbox, AgentClock clock, AgentProperties properties) {
         this.turns = turns;
         this.conversations = conversations;
+        this.messages = messages;
         this.actions = actions;
         this.users = users;
         this.outbound = outbound;
@@ -82,6 +85,8 @@ public class TurnSweeper {
                 outbound.record(turn.appId(), turn.userId(), Update.RUN_FAILED, Outbound.failure(turn.runId(), turn.mergeKey(), ended));
                 // A worker's turn that ended like this reports nothing: its main agent is told instead.
                 tasks.turnFailed(turn.appId(), turn.userId(), turn.mergeKey(), turn.runId(), ended);
+                // What the user had written for that turn has no answer: it is answered with what they write next.
+                messages.failedWith(turn.appId(), turn.userId(), turn.runId());
                 conversations.changedOn(turn.appId(), turn.userId(), turn.mergeKey());
                 return true;
             }))) {

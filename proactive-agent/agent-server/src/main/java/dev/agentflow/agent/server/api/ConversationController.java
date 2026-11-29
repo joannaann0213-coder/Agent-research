@@ -2,9 +2,11 @@ package dev.agentflow.agent.server.api;
 
 import dev.agentflow.agent.api.ConversationPage;
 import dev.agentflow.agent.api.ConversationView;
+import dev.agentflow.agent.api.RetryResult;
 import dev.agentflow.agent.api.StopResult;
 import dev.agentflow.agent.server.auth.Caller;
 import dev.agentflow.agent.server.chat.Conversations;
+import dev.agentflow.agent.server.chat.Messages;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,9 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ConversationController {
 
     private final Conversations conversations;
+    private final Messages messages;
 
-    public ConversationController(Conversations conversations) {
+    public ConversationController(Conversations conversations, Messages messages) {
         this.conversations = conversations;
+        this.messages = messages;
     }
 
     /** The user's conversations, the one whose state changed last first. */
@@ -36,6 +40,12 @@ public class ConversationController {
     public ConversationView get(Caller caller, @PathVariable String userId, @PathVariable String conversationId) {
         return conversations.find(caller.requireAppOrUser(userId), userId, conversationId)
                 .orElseThrow(() -> AgentException.notFound("the user has no conversation " + conversationId));
+    }
+
+    /** 202: what had no answer, because a turn failed on it, waits for one again; a turn takes it up a moment later. */
+    @PostMapping("/{conversationId}/retry")
+    public ResponseEntity<RetryResult> retry(Caller caller, @PathVariable String userId, @PathVariable String conversationId) {
+        return ResponseEntity.accepted().body(messages.retry(caller.requireAppOrUser(userId), userId, conversationId));
     }
 
     /** 202: the stop is on record; the turn under way, if any, stops a moment later. */

@@ -4,9 +4,11 @@ import dev.agentflow.agent.api.MessageAccepted;
 import dev.agentflow.agent.api.MessagePage;
 import dev.agentflow.agent.api.MessageView;
 import dev.agentflow.agent.api.PostMessageRequest;
+import dev.agentflow.agent.api.RetryResult;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.api.AgentException;
 import dev.agentflow.agent.server.app.Users;
+import dev.agentflow.agent.server.config.AgentProperties;
 import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Ids;
 import dev.agentflow.agent.server.core.Names;
@@ -60,13 +62,17 @@ public class Messages {
     private final Actions actions;
     private final Outbound outbound;
     private final Conversations conversations;
+    /** How many turns may fail on a message before it is given up. */
+    private final int maxFailures;
     private final AgentClock clock;
     private final Ids ids;
 
     public Messages(JdbcClient jdbc, TransactionTemplate tx, Users users, Threads threads, AgentProfiles profiles,
-            InboxRelay relay, Actions actions, Outbound outbound, Conversations conversations, AgentClock clock, Ids ids) {
+            InboxRelay relay, Actions actions, Outbound outbound, Conversations conversations, AgentClock clock, Ids ids,
+            AgentProperties properties) {
         this.jdbc = jdbc;
         this.conversations = conversations;
+        this.maxFailures = properties.getTurn().getMaxFailures();
         this.tx = tx;
         this.users = users;
         this.threads = threads;
@@ -181,10 +187,14 @@ public class Messages {
      * it, and for a reply that is under way it is the user writing again.
      */
     private void announce(String appId, String userId, String conversationId, String messageId, Instant now) {
+        announce(appId, userId, conversationId, messageId, now, "msg:" + conversationId + ":" + messageId);
+    }
+
+    private void announce(String appId, String userId, String conversationId, String messageId, Instant now, String sourceEventId) {
         ObjectNode payload = InboxJson.mapper().createObjectNode();
         payload.put("conversation_id", conversationId).put("message_id", messageId);
         relay.enqueue(appId, userId, WriteEventRequest.builder(EventSource.CONVERSATION, EVENT_TYPE)
-                .sourceEventId("msg:" + conversationId + ":" + messageId)
+                .sourceEventId(sourceEventId)
                 .mergeKey(Threads.chatKey(conversationId))
                 .lane(Lane.INTERACTIVE)
                 // Stopping a turn is asked for explicitly; the Inbox's guess from the words is not wanted.
@@ -268,14 +278,15 @@ public class Messages {
                 .param("announced", announced.isEmpty() ? List.of(-1L) : announced)
                 .query(Messages::view)
                 .list();
+        // What waits for a turn, and what has no answer because a turn failed on it: that is answered now as well.
         List<MessageView> waiting = jdbc.sql(SELECT + """
-                 WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId
-                   AND announced AND taken_by IS NULL AND seq > :stoppedThrough
+                 WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId AND seq > :stoppedThrough
+                   AND ((announced AND taken_by IS NULL) OR (taken_by IS NULL AND failures > 0 AND failures < :maxFailures))
                  ORDER BY seq
                  LIMIT :limit
                 """)
                 .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
-                .param("stoppedThrough", stoppedThrough).param("limit", limit)
+                .param("stoppedThrough", stoppedThrough).param("limit", limit).param("maxFailures", maxFailures)
                 .query(Messages::view)
                 .list();
         TreeMap<Long, MessageView> taken = new TreeMap<>();
@@ -323,6 +334,75 @@ public class Messages {
                 .param("appId", appId).param("userId", userId)
                 .param("seqs", messages.stream().map(MessageView::seq).toList())
                 .update();
+    }
+
+    /**
+     * Gives back the user's messages that the turn of a failed run had taken: they have no answer.
+     * They wait for no run of their own, and are answered with the user's next message, or when
+     * they are asked for again; a message that turns have failed on often enough is given up. In the
+     * caller's transaction, under the user's lock.
+     */
+    public void failedWith(String appId, String userId, String runId) {
+        jdbc.sql("""
+                UPDATE message SET taken_by = NULL, announced = false, failures = failures + 1
+                 WHERE app_id = :appId AND user_id = :userId AND taken_by = :runId AND role = 'user'
+                """)
+                .param("appId", appId).param("userId", userId).param("runId", runId)
+                .update();
+    }
+
+    /** Whether a turn failed on any of these messages before: their turn is told that they have had no answer. */
+    public boolean anyFailedBefore(String appId, String userId, List<Long> seqs) {
+        return !seqs.isEmpty() && jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM message WHERE app_id = :appId AND user_id = :userId AND seq IN (:seqs) AND failures > 0)
+                """)
+                .param("appId", appId).param("userId", userId).param("seqs", seqs)
+                .query(Boolean.class).single();
+    }
+
+    /**
+     * Asks for an answer to what the user wrote to a conversation and has had none, because a turn
+     * failed on it: it waits for a turn again, which is announced now. Messages that turns have failed
+     * on often enough are not asked for again, and neither are those the user stopped.
+     */
+    public RetryResult retry(String appId, String userId, String conversationId) {
+        Names.userId(userId);
+        Names.localId(conversationId, "conversation_id");
+        return tx.execute(status -> {
+            if (users.find(appId, userId).isEmpty()) {
+                return new RetryResult(conversationId, 0);
+            }
+            users.lock(appId, userId);
+            Optional<Threads.Thread> line = threads.find(appId, userId, Threads.chatKey(conversationId));
+            if (line.isEmpty()) {
+                return new RetryResult(conversationId, 0);
+            }
+            List<MessageView> unanswered = jdbc.sql(SELECT + """
+                     WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId AND role = 'user'
+                       AND taken_by IS NULL AND NOT announced AND failures > 0 AND failures < :maxFailures
+                       AND seq > :stoppedThrough
+                     ORDER BY seq
+                    """)
+                    .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
+                    .param("maxFailures", maxFailures).param("stoppedThrough", line.get().stoppedThrough())
+                    .query(Messages::view)
+                    .list();
+            if (unanswered.isEmpty()) {
+                return new RetryResult(conversationId, 0);
+            }
+            jdbc.sql("UPDATE message SET announced = true WHERE app_id = :appId AND user_id = :userId AND seq IN (:seqs)")
+                    .param("appId", appId).param("userId", userId).param("seqs", unanswered.stream().map(MessageView::seq).toList())
+                    .update();
+            MessageView last = unanswered.getLast();
+            int failures = jdbc.sql("SELECT failures FROM message WHERE app_id = :appId AND user_id = :userId AND seq = :seq")
+                    .param("appId", appId).param("userId", userId).param("seq", last.seq())
+                    .query(Integer.class).single();
+            // An event of its own: the one that announced the message first was the failed run's.
+            announce(appId, userId, conversationId, last.messageId(), clock.now(),
+                    "retry:" + conversationId + ":" + last.messageId() + ":" + failures);
+            conversations.changed(appId, userId, conversationId);
+            return new RetryResult(conversationId, unanswered.size());
+        });
     }
 
     /**

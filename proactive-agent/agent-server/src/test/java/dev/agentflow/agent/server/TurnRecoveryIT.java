@@ -156,9 +156,12 @@ class TurnRecoveryIT extends AgentTestBase {
         userSays(acme, USER, "three");
         assertThat(settle()).isEqualTo(1);
 
-        assertThat(repliesTo(acme, USER)).as("the reply is to \"three\", whatever the session still held for \"two\"")
+        assertThat(repliesTo(acme, USER)).as("the reply is the new turn's own, whatever the session still held for \"two\"")
                 .containsExactly("Message 1: one", "Message 3: three");
-        assertThat(givenToTheAgent()).containsExactly("one", "two", "three");
+        assertThat(givenToTheAgent()).hasSize(3).startsWith("one", "two");
+        assertThat(givenToTheAgent().getLast()).as("which is given \"two\" again, as it had no answer, and is told why")
+                .contains("an earlier turn did not get to answer some of what the user wrote, because it failed")
+                .endsWith("two\n\nthree");
         assertThat(interruptsSent()).as("a session that still works is stopped first").isEqualTo(sessionStillWorking ? 1 : 0);
         assertThat(cma.sessionIds()).hasSize(1);
     }
@@ -166,8 +169,9 @@ class TurnRecoveryIT extends AgentTestBase {
     @Test
     void aSessionLeftWaitingForAnAnswerNobodyWillGiveIsStoppedBeforeTheNextMessageGoesIn() {
         agentWithATicketSystemThatAsks();
-        cma.brain(context -> context.userMessage().startsWith("close") && context.step() == 0
-                ? ModelStep.of(mcp("tickets", "close_ticket", "{\"id\": \"T-1\"}")) : say(counted(context)));
+        // The agent goes by what the user said last.
+        cma.brain(context -> context.userMessage().lines().reduce((first, second) -> second).orElse("").startsWith("close")
+                && context.step() == 0 ? ModelStep.of(mcp("tickets", "close_ticket", "{\"id\": \"T-1\"}")) : say(counted(context)));
         userSays(acme, USER, "close ticket T-1");
         deliver();
         dieAtEveryAttempt(Point.INPUT_RECORDED);
@@ -176,6 +180,8 @@ class TurnRecoveryIT extends AgentTestBase {
         assertThat(settle()).isEqualTo(1);
 
         assertThat(repliesTo(acme, USER)).containsExactly("Message 2: never mind");
+        assertThat(givenToTheAgent().getLast()).as("given with what had no answer, so that the agent sees what is called off")
+                .contains("an earlier turn did not get to answer some of what the user wrote").endsWith("close ticket T-1\n\nnever mind");
         assertThat(interruptsSent()).isEqualTo(1);
         assertThat(cma.executions()).as("the ticket was not closed").isEmpty();
         assertThat(cma.sessionIds()).as("the session was stopped, not replaced").hasSize(1);
@@ -235,7 +241,7 @@ class TurnRecoveryIT extends AgentTestBase {
         assertThat(jdbc.sql("SELECT state || ': ' || error FROM turn").query(String.class).single())
                 .startsWith("failed: the run ended in the Inbox as dead (attempts_exhausted)");
         assertThat(acme.get("/v1/users/" + USER + "/conversations/default").as(ConversationView.class).status())
-                .as("the conversation rests: nobody answers that message any more").isEqualTo(ConversationView.IDLE);
+                .as("the conversation says that the message has no answer").isEqualTo(ConversationView.FAILED);
         assertThat(sweeper.runOnce()).isZero();
     }
 

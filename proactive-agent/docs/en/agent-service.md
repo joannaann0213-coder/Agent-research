@@ -140,9 +140,11 @@ document the design, the tools and the reasons.
 | A run dies (its attempts are used up) | A sweep closes its turn and records `run.failed`; the next turn of the line brings the session to rest first |
 | The stream breaks | The tail opens it again and reads what is stored in between |
 | A worker's turn on a task fails | Besides `run.failed`, a note tells the task's main agent that the work is not done, and wakes it |
+| A turn that took messages of the user fails, in any of the ways above | The messages are given back without an answer, and the conversation is `failed`. The user's next message is answered with them, and so is a `retry`; the agent is told that an earlier turn failed on them. After two failures (`agent.turn.max-failures`) a message is given up |
 
 Points in the turn where a test can make the worker die (`TurnHooks`) prove each of these; see the
-crash tests in `TurnRecoveryIT`, `ProactiveTurnIT`, `ActionsIT` and `CoordinatorIT`.
+crash tests in `TurnRecoveryIT`, `ProactiveTurnIT`, `ActionsIT`, `CoordinatorIT` and
+`UnansweredMessagesIT`.
 
 ## Work in the background
 
@@ -261,6 +263,7 @@ Every setting is under `agent.*` and can be set by environment variable.
 | `agent.turn.max-yields`, `yield-delay` | `2`, `5s` | How often a turn in the background gives way to a message of the user on its line, and for how long it stays out of the way; `0` turns it off |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`, `5` | Whose reply is ended when the user writes again before it is there, so that one reply answers everything: `main` for the conversations of a main agent, `all`, or `none`; and how many replies in a row are ended before one is finished whatever comes |
 | `agent.turn.max-messages` | `50` | How many messages of the user one turn answers; what waits beyond that is the next turn's |
+| `agent.turn.max-failures` | `2` | How many turns may fail on a message of the user before it is given up; until then it is answered with the next message, or with a retry |
 | `AGENT_CORS_ALLOWEDORIGINS` | none | Origins of web pages that may call the API from the browser, comma-separated |
 | `AGENT_WEBHOOKS_ALLOWPRIVATENETWORKS`, `AGENT_WEBHOOKS_ALLOWPLAINHTTP` | `false`, `false` | Webhooks to private addresses and over plain http; only to try them on one machine |
 

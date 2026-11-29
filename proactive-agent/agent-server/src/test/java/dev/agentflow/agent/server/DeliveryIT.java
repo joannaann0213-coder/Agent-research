@@ -123,8 +123,9 @@ class DeliveryIT extends AgentTestBase {
         List<Update> updates = alice.get("/v1/users/u42/updates").as(UpdatePage.class).updates();
         Update failed = updates.get(updates.size() - 2);
 
-        assertThat(updates.getLast().type()).as("and the conversation rests after it").isEqualTo("conversation.updated");
-        assertThat(updates.getLast().data().path("status").asString()).isEqualTo("idle");
+        assertThat(updates.getLast().type()).as("and the conversation says that the message has no answer")
+                .isEqualTo("conversation.updated");
+        assertThat(updates.getLast().data().path("status").asString()).isEqualTo("failed");
         assertThat(failed.type()).isEqualTo("run.failed");
         assertThat(failed.data().path("conversation_id").asString()).isEqualTo("default");
         assertThat(failed.data().path("error").asString()).isEqualTo("the turn took longer than PT10M");

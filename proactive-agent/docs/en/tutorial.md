@@ -332,7 +332,9 @@ await chat.send("Where is my order 1234?");
 
 Next to a conversation the page can show what an instant messenger shows. A `conversation.updated`
 update says that the agent is `answering` (typing), `asking` (an action waits for the user),
-`waiting` (the user's messages wait for it) or `idle`; its `seen_through` is the `seq` of the last
+`waiting` (the user's messages wait for it), `failed` (a turn failed on them: the page offers to try
+again with `POST /v1/users/{user_id}/conversations/{conversation_id}/retry`) or `idle`; its
+`seen_through` is the `seq` of the last
 message of the user that the agent has taken up, which the page shows as read. A page that opens
 reads `GET /v1/users/{user_id}/conversations` first. [The Agent API](agent-api.md#how-a-conversation-stands)
 has the details.

@@ -93,8 +93,9 @@ worker 的事件。规则见[主 agent 与 worker](main-agent.md#谁让任务开
 | 一个 run 死了（尝试次数用完） | 清扫把它的回合关掉并记录 `run.failed`；这条线的下一轮会先让 session 停下来 |
 | 流断了 | 跟随器重新打开它，并读取中间已保存的内容 |
 | worker 在任务上的一轮失败了 | 除了 `run.failed`，还会写一条记录告诉这个任务的主 agent 工作没做完，并唤醒它 |
+| 接手了用户消息的一轮以上面任何一种方式失败 | 这些消息被交还，没有回答，会话处于 `failed`。用户的下一条消息会和它们一起被回答，`retry` 也一样；agent 会被告知之前的回合在它们上面失败了。失败两次（`agent.turn.max-failures`）的消息会被放弃 |
 
-测试可以在一轮中的若干点让 worker 死掉（`TurnHooks`），以此证明上面每一条；见 `TurnRecoveryIT`、`ProactiveTurnIT`、`ActionsIT` 和 `CoordinatorIT` 里的崩溃测试。
+测试可以在一轮中的若干点让 worker 死掉（`TurnHooks`），以此证明上面每一条；见 `TurnRecoveryIT`、`ProactiveTurnIT`、`ActionsIT`、`CoordinatorIT` 和 `UnansweredMessagesIT` 里的崩溃测试。
 
 ## 后台工作
 
@@ -174,6 +175,7 @@ MCP 服务器的凭据保存在 CMA 的 vault 里：应用一个，每个有自�
 | `agent.turn.max-yields`, `yield-delay` | `2`、`5s` | 后台回合给同一条线上用户的消息让路的次数，以及让开多久；设为 `0` 即关闭 |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`、`5` | 回答还没到用户又发消息时，谁的回复会被结束，好让一条回复回答全部内容：`main` 指主 agent 的会话，另有 `all` 和 `none`；以及连续结束多少条回复之后，下一条无论如何都写完 |
 | `agent.turn.max-messages` | `50` | 一个回合回答多少条用户消息；超出的留给下一个回合 |
+| `agent.turn.max-failures` | `2` | 回合在一条用户消息上最多失败几次，之后这条消息被放弃；在此之前，它会和下一条消息一起被回答，或者在重试时被回答 |
 | `AGENT_CORS_ALLOWEDORIGINS` | 无 | 可以从浏览器调用 API 的网页的源，用逗号分隔 |
 | `AGENT_WEBHOOKS_ALLOWPRIVATENETWORKS`, `AGENT_WEBHOOKS_ALLOWPLAINHTTP` | `false`、`false` | 允许 webhook 投递到内网地址、使用明文 http；只用于在一台机器上试用 |
 

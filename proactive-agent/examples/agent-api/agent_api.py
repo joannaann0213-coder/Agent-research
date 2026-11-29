@@ -111,6 +111,10 @@ class AgentApi:
     def conversation(self, user_id: str, conversation_id: str = "default") -> dict:
         return self.request("GET", f"/v1/users/{user_id}/conversations/{conversation_id}")
 
+    def retry(self, user_id: str, conversation_id: str = "default") -> dict:
+        """Asks for an answer to what had none because a turn failed on it (status failed)."""
+        return self.request("POST", f"/v1/users/{user_id}/conversations/{conversation_id}/retry")
+
     def stop(self, user_id: str, conversation_id: str = "default") -> dict:
         return self.request("POST", f"/v1/users/{user_id}/conversations/{conversation_id}/stop")
 

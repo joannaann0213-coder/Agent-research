@@ -432,6 +432,7 @@ have a test for each row.
 | Whose reply is ended when the user writes again before it is there | A main agent's | `agent.turn.supersede-replies`: `main`, `all` or `none` |
 | Replies in a row that are ended in one conversation, before one is finished whatever comes | 5 | `agent.turn.max-superseded` |
 | Messages of the user that one turn answers | 50; what waits beyond that is the next turn's | `agent.turn.max-messages` |
+| Turns that may fail on a message of the user before it is given up | 2; until then it is answered with the next message, or with a retry | `agent.turn.max-failures` |
 | Notifications in 24 hours for a user who wants it quiet | 5, not counting what came of work they asked for | `agent.notify.quiet-per-user-per-day` |
 
 Workers have a lane of their own so that a worker's long turn never holds up what wakes the main

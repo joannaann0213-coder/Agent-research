@@ -302,7 +302,8 @@ await chat.send("Where is my order 1234?");
 ```
 
 网页可以在会话旁边显示即时通讯软件显示的东西。`conversation.updated` 更新会说明 agent 是 `answering`（正在输入）、`asking`（有动作在等用户）、
-`waiting`（用户的消息在等它）还是 `idle`；其中的 `seen_through` 是 agent 已经接手的最后一条用户消息的 `seq`，网页可以把它显示为已读。
+`waiting`（用户的消息在等它）、`failed`（回合在它们上面失败了：网页可以提供重试，即
+`POST /v1/users/{user_id}/conversations/{conversation_id}/retry`）还是 `idle`；其中的 `seen_through` 是 agent 已经接手的最后一条用户消息的 `seq`，网页可以把它显示为已读。
 网页打开时先读 `GET /v1/users/{user_id}/conversations`。细节见 [Agent API](agent-api.md#会话现在怎样)。
 
 `getToken` 向你自己的后端要 token，后端可以在 token 快过期之前一直给同一个。网页和 API 不在同一个源（origin）时，需要允许这个源：把它写进 `.env` 的

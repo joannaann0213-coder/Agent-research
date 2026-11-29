@@ -691,6 +691,44 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /v1/users/{user_id}/conversations/{conversation_id}/retry:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [Conversations]
+      operationId: retryConversation
+      summary: Ask for an answer again
+      description: |
+        What the user wrote and had no answer to, because the turn that took it failed, waits for an
+        answer again: a turn takes it up a moment later. The conversation is `failed` until then.
+        Without this, it is answered with the user's next message. A message that turns have failed
+        on `agent.turn.max-failures` times (2) is given up, and messages that the user stopped are
+        not asked for again.
+
+        An API key may call this for any user of its application, a user token for its own user.
+      responses:
+        '202':
+          description: What waits for an answer again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetryResult'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
   /v1/users/{user_id}/conversations/{conversation_id}/stop:
     parameters:
       - $ref: '#/components/parameters/UserId'
@@ -2544,12 +2582,15 @@ components:
           description: The agent that serves the conversation.
         status:
           type: string
-          enum: [idle, waiting, answering, asking]
+          enum: [idle, waiting, answering, asking, failed]
           description: |
             `idle`: nothing that the user wrote waits for an answer. `waiting`: messages of the user
             wait for the agent to take them up. `answering`: the agent works on its answer to them, as
             an instant messenger shows that the other side is typing. `asking`: that answer waits for
-            the user, who has an action of the conversation to decide.
+            the user, who has an action of the conversation to decide. `failed`: the agent could not
+            answer messages of the user, because the turn that took them failed (a `run.failed`
+            update says why); they are answered with the user's next message, or when they are asked
+            for again with `POST .../retry`.
         seen_through:
           type: integer
           format: int64
@@ -2570,6 +2611,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConversationView'
+
+    RetryResult:
+      type: object
+      required: [conversation_id, messages]
+      properties:
+        conversation_id:
+          type: string
+        messages:
+          type: integer
+          description: |
+            How many messages of the user, which had no answer because a turn failed on them, wait
+            for one again now. 0 when there were none.
 
     StopResult:
       type: object

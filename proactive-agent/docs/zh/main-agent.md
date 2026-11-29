@@ -331,6 +331,7 @@ worker 之后做的每一件事：需要审批的工具调用仍然要等审批�
 | 回答还没到用户又发消息时，谁的回复会被结束 | 主 agent 的 | `agent.turn.supersede-replies`：`main`、`all` 或 `none` |
 | 一个会话里连续被结束的回复数，之后的那一条无论如何都会写完 | 5 | `agent.turn.max-superseded` |
 | 一个回合回答的用户消息数 | 50 条；超出的留给下一个回合 | `agent.turn.max-messages` |
+| 回合在一条用户消息上最多失败几次，之后它被放弃 | 2 次；在此之前，它会和下一条消息一起被回答，或者在重试时被回答 | `agent.turn.max-failures` |
 | 想要安静的用户 24 小时内收到的通知 | 5 条，用户自己要的事的结果不计在内 | `agent.notify.quiet-per-user-per-day` |
 
 worker 有自己的 lane，这样 worker 的长回合永远不会挡住唤醒主 agent 的东西，主 agent 的回合也不用排在 worker 后面等空位。

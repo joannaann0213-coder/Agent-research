@@ -222,7 +222,7 @@ class ConversationStatusIT extends AgentTestBase {
         settle();
 
         assertThat(typesOf(acme)).contains("run.failed");
-        assertThat(changes()).containsExactly("waiting 0", "answering " + hello, "idle " + hello);
+        assertThat(changes()).as("the message has no answer").containsExactly("waiting 0", "answering " + hello, "failed " + hello);
     }
 
     @Test
@@ -236,7 +236,7 @@ class ConversationStatusIT extends AgentTestBase {
         assertThat(worker.runOnce()).isTrue();
 
         assertThat(typesOf(acme)).contains("run.failed");
-        assertThat(changes()).containsExactly("waiting 0", "answering " + hello, "idle " + hello);
+        assertThat(changes()).containsExactly("waiting 0", "answering " + hello, "failed " + hello);
     }
 
     @Test
@@ -264,10 +264,10 @@ class ConversationStatusIT extends AgentTestBase {
                 AgentJson.mapper().readTree("{}"), null)).as(EventAccepted.class);
         untilQuiet();
 
-        assertThat(meanwhile[0]).as("from the moment it was closed, while the turn that closed it went on").isEqualTo("idle");
+        assertThat(meanwhile[0]).as("from the moment it was closed, while the turn that closed it went on").isEqualTo("failed");
         assertThat(typesOf(acme)).contains("run.failed");
-        assertThat(changes()).as("that turn found the turn before it left behind, and closed it")
-                .containsExactly("waiting 0", "answering " + hello, "idle " + hello);
+        assertThat(changes()).as("that turn found the turn before it left behind, and closed it: the message has no answer")
+                .containsExactly("waiting 0", "answering " + hello, "failed " + hello);
     }
 
     // ================================================================ once
