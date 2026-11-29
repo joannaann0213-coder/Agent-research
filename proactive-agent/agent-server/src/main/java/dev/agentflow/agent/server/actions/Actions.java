@@ -169,6 +169,27 @@ public class Actions {
                 .optional();
     }
 
+    /**
+     * What became of the same call (the same tool, with the same input) that the run put in a session
+     * which the current one replaced: approved, denied, or expired because nobody decided. A turn
+     * whose session is lost starts over in a new one, and its agent makes the call again; what was
+     * decided about it stands, and nobody is asked twice. A withdrawn approval is not one: it went
+     * because something new came in, or with the session it waited in, before anybody decided, and
+     * the call is put anew. In one session a call that is made again is another call.
+     */
+    public Optional<Action> decidedInAnEarlierSession(String runId, String sessionId, String server, String tool, JsonNode input) {
+        return jdbc.sql(SELECT + """
+                 WHERE run_id = :runId AND kind = 'approval' AND cma_session_id <> :sessionId
+                   AND tool_server = :server AND tool_name = :tool AND tool_input IS NOT DISTINCT FROM CAST(:input AS jsonb)
+                   AND status IN ('approved', 'denied', 'expired')
+                 ORDER BY resolved_at DESC, action_id DESC LIMIT 1
+                """)
+                .param("runId", runId).param("sessionId", sessionId).param("server", server).param("tool", tool)
+                .param("input", input == null ? null : Json.STORED.writeValueAsString(input))
+                .query(Actions::row)
+                .optional();
+    }
+
     /** Ends the run's pending actions whose time has come. */
     public int expireDue(String runId) {
         return endPending(runId, EXPIRED, EXPIRED_NOTE, true);

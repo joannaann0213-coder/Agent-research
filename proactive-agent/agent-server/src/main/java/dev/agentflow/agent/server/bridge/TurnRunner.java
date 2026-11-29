@@ -372,7 +372,9 @@ public class TurnRunner {
             } catch (SessionLost lost) {
                 log.warn("run {}: {}", run.runId(), lost.getMessage());
                 threads.dropSession(lost.thread);
-                // What the turn waited for people to decide was about calls of that session. The turn starts over.
+                // What nobody decided in time expired, whatever became of the session; it stands for the same call in the
+                // new one. What still waits was about calls of that session: the turn starts over, and puts its calls anew.
+                actions.expireDue(run.runId());
                 actions.withdrawOfRun(run.runId(), "the agent's session was replaced and the turn started over");
                 if (session == 2) {
                     return new Settlement.Retry(lost.getMessage(), config.getNackDelay());
@@ -1626,7 +1628,11 @@ public class TurnRunner {
      * closing: then the call is not put before anybody, and gets its answer at once.
      */
     private Outgoing fromPerson(ClaimedRun run, Turn turn, Threads.Thread thread, Work work, CmaEvent call) {
-        Optional<Actions.Action> known = actions.ofCall(run.runId(), call.id());
+        // The same call, decided in the session that this one replaced: the decision stands, and nobody is asked again.
+        Optional<Actions.Action> known = actions.ofCall(run.runId(), call.id())
+                .or(() -> call instanceof CmaEvent.ToolUse use
+                        ? actions.decidedInAnEarlierSession(run.runId(), thread.sessionId(), use.mcpServer(), use.name(), use.input())
+                        : Optional.empty());
         if (known.isPresent()) {
             Outgoing outcome = answerFrom(call, known.get());
             if (outcome != null && work instanceof Work.Job job) {

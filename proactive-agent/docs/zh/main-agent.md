@@ -341,6 +341,7 @@ agent 一个 `coordinator`，有没有 worker 都可以。本节每一段都在 
 | 主 agent 的一个回合已经记下要处理的内容，服务在它拿到 session 之前死掉 | 这样的回合不挡同一条工作线上的其他回合，所以别的回合可能先走，把任务的同一条新情况告诉用户。run 被重新投递时，这个回合会重新读一遍它的新情况：期间已经告诉过的不再告诉，什么都不剩的回合就此结束 |
 | 有回合在进行时服务被停止 | 它们有 `agent.worker.stop-wait` 的时间做完。其余回合的 run 立即交还收件箱，领到它们的实例接着做这些回合 |
 | 调用的 agent 在审批之后死掉 | run 会被重新投递；调用只执行一次，用户只被告知一次 |
+| 调用在等审批时它的 session 丢了 | 这一轮在新 session 里重新开始。对这次调用的决定对那里的同一次调用依然有效，所以不会问两遍；还没人决定的调用会重新拿去审批 |
 
 `CoordinatorIT`、`TaskConfirmationIT`、`AssignedTasksIT`、`YieldToTheUserIT`、`TheUserWritesAgainIT` 和
 `CallRolesIT` 里每一行都有一个测试。

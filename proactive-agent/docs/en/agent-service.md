@@ -185,6 +185,12 @@ it is asked in passing. No run is suspended for it, the user's answer is their n
 turn of its own, and a sweep ends it when nobody answers in time. [Main agent and workers](main-agent.md#asking-the-user)
 explains why.
 
+A turn whose session is lost while it waits starts over in a new one, and its agent makes its calls
+again. What was decided about a call stands for the same call (the same tool, with the same input)
+of the same run there: it is answered from the earlier action, and nobody is asked again. What is
+overdue expires first; what nobody has decided yet is withdrawn with the session, and its call is
+put anew.
+
 Nor does a main agent wait for an approval: no run of its line is ever suspended. Its servers whose
 calls can wait are left out of its platform agent, and each becomes a role of its list, with an
 agent that the service stores as a profile of its own under the key `<agent_key>~<server>`. That

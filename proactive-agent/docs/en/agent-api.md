@@ -208,6 +208,9 @@ it does not see the rest.
   session of its own, whose approval is an action like any other, with the conversation's
   `conversation_id`; the conversation goes on meanwhile, and its new messages do not withdraw the
   approval. [Main agent and workers](main-agent.md#calls-that-wait-for-an-approval) has the rules.
+- When the agent's session is lost while a call waits, its turn starts over in a new session. What
+  was decided about the call (approved, denied, or expired) stands for the same call there, and
+  nobody is asked again; a call that nobody had decided yet, or another call, is put anew.
 - Built-in sandbox tools that would need an approval are not put before anybody: they are denied.
 
 ## Schedules and follow-ups

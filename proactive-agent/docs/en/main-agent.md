@@ -450,6 +450,7 @@ update, `task.created` or `task.updated`, except for the tasks of calls: see
 | A turn of the main agent has put on record what it works on, and the service dies before the turn takes its session | Such a turn holds up no other turn of the line, so another may go ahead and tell the user the same news of a task. When the run is delivered again, the turn reads its news anew: what was told meanwhile is not told again, and a turn left with nothing ends there |
 | The service is stopped while turns are under way | They are given `agent.worker.stop-wait` to end. The runs of the others go back to the Inbox at once, and the instance that is handed them goes on with those turns |
 | The agent of a call dies after the approval | The run is delivered again; the call is made once, and the user is told once |
+| The session of a call is lost while the call waits | The turn starts over in a new session. What was decided about the call stands for the same call there, so nobody is asked twice; a call that nobody had decided yet is put anew |
 
 `CoordinatorIT`, `TaskConfirmationIT`, `AssignedTasksIT`, `YieldToTheUserIT`, `TheUserWritesAgainIT` and
 `CallRolesIT` have a test for each row.

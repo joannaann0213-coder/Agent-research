@@ -46,6 +46,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -460,6 +461,27 @@ class CallRolesIT extends AgentTestBase {
         assertThat(cma.executions()).hasSize(1);
         assertThat(repliesTo(acme, USER)).containsExactly("I have asked to close T-1.", "About Close ticket T-1: Closed T-1.");
         assertThat(count("SELECT count(*) FROM task_note WHERE kind = 'report'")).isEqualTo(1);
+        assertThat(theTask().status()).isEqualTo("closed");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "deny"})
+    void whatWasDecidedAboutACallWhoseSessionWasLost_standsInTheNewSession_andNobodyIsAskedAgain(String decision) {
+        userSays(acme, USER, "close ticket T-1");
+        untilQuiet();
+        ActionView approval = theApproval();
+        String lost = sessionOf("work:" + theTask().taskId());
+        // The call's session ends while the call waits, as when the platform loses it.
+        cma.terminate(lost);
+
+        resolve(approval, new ResolveActionRequest(decision, null, decision.equals("deny") ? "not today" : null));
+        untilQuiet();
+
+        assertThat(sessionOf("work:" + theTask().taskId())).as("the turn started over in a new session").isNotEqualTo(lost);
+        assertThat(count("SELECT count(*) FROM action")).as("and made the call again, which nobody was asked about").isEqualTo(1);
+        assertThat(cma.executions()).as("the decision stands").hasSize(decision.equals("approve") ? 1 : 0);
+        assertThat(repliesTo(acme, USER)).last().isEqualTo(decision.equals("approve") ? "About Close ticket T-1: Closed T-1."
+                : "I have asked to close T-1.");
         assertThat(theTask().status()).isEqualTo("closed");
     }
 

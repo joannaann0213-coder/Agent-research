@@ -183,7 +183,7 @@ its application against what it sent:
   the limit on tasks under way does;
 - the user was told of every event exactly once;
 - nothing waits for a decision, and no approval ever waited in a main agent's conversation: its calls
-  waited in sessions of their own;
+  waited in sessions of their own, and nobody was asked about one twice;
 - what the user was told of a call is what was decided about it: made once approved, not made
   otherwise;
 - every conversation rests and has seen everything its user wrote, and what it had seen never went
@@ -200,7 +200,7 @@ its own agent platform in memory, so a line that moves to another instance conti
 session there. The leases, the handing back, the fencing between instances and everything that is
 stored are the real thing.
 
-Running it found what the tests on the test clock had not: four defects of the service, one of the
+Running it found what the tests on the test clock had not: five defects of the service, one of the
 tests themselves, and one thing that was missing. Each has tests now:
 
 - A turn in the background that had given way to the user, and whose run was handed back or lost
@@ -225,6 +225,12 @@ tests themselves, and one thing that was missing. Each has tests now:
   answer was being written waited a minute for it, longer when the Inbox had just started as well.
   Such a run now goes back to the Inbox at once, and the next instance goes on with the turn
   (`WorkerStopIT`).
+- A call whose session was lost while it waited for its approval was put before the person again
+  once they had decided: the turn started over in a new session, its agent made the same call, and
+  that was asked about anew, three times for one call in one run. What was decided about a call now
+  stands for the same call of the run in the session that replaced it; only what nobody decided yet
+  is put anew. A test had held the old behaviour to be right, and was changed (`ActionsIT`,
+  `CallRolesIT`).
 
 The last runs: seven soaks, seeds 11 to 17, with 8 to 20 rounds, one or two instances of the agent
 service, and the Inbox going down in six of them. Together they sent 605 messages and 126 events,

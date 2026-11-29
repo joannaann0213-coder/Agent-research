@@ -430,6 +430,25 @@ class ActionsIT extends AgentTestBase {
     }
 
     @Test
+    void nobodyDecidedInTime_andTheSessionWasLostMeanwhile_theNewSessionIsToldSo_andNobodyIsAskedAgain() {
+        agentWithTickets("app");
+        userSays(acme, USER, "close ticket T-1");
+        settle();
+        onlyPending(acme);
+        cma.terminate(cma.sessionIds().getFirst());
+
+        clock.advance(Duration.ofHours(24).plusSeconds(2));
+        assertThat(EmbeddedInbox.bean(SuspendSweeper.class).runOnce()).isEqualTo(1);
+        settle();
+
+        assertThat(cma.sessionIds()).as("the turn started over in a new session").hasSize(2);
+        assertThat(pending(acme)).as("nobody is asked again").isEmpty();
+        assertThat(count("SELECT count(*) FROM action")).isEqualTo(1);
+        assertThat(repliesTo(acme, USER)).containsExactly("Not closed: Not approved: nobody decided in time.");
+        assertThat(cma.executions()).isEmpty();
+    }
+
+    @Test
     void aDecisionAfterTheDeadlineIsRefused_evenBeforeTheTurnNoticed() {
         agentWithTickets("app");
         userSays(acme, USER, "close ticket T-1");
@@ -532,7 +551,7 @@ class ActionsIT extends AgentTestBase {
     }
 
     @Test
-    void aSessionThatEndsWhileTheTurnWaits_isReplaced_andTheCallIsPutAgain() {
+    void aSessionThatEndsWhileTheTurnWaits_isReplaced_andWhatWasDecidedStandsForTheSameCallThere() {
         agentWithTickets("app");
         userSays(acme, USER, "close ticket T-1");
         settle();
@@ -542,14 +561,62 @@ class ActionsIT extends AgentTestBase {
         resolve(acme, first.actionId(), "approve", null, null).as(ActionView.class);
         settle();
 
-        assertThat(cma.sessionIds()).hasSize(2);
-        assertThat(cma.executions()).as("the approval was for a call of the session that ended").isEmpty();
+        assertThat(cma.sessionIds()).as("the turn started over in a new session").hasSize(2);
+        assertThat(cma.executions()).as("whose agent made the same call, which the approval stands for").hasSize(1);
+        assertThat(cma.executions().getFirst().sessionId()).isEqualTo(cma.sessionIds().get(1));
+        assertThat(pending(acme)).as("nobody is asked twice").isEmpty();
+        assertThat(repliesTo(acme, USER)).containsExactly("Closed T-1.");
+    }
+
+    @Test
+    void aCallThatStillWaitedWhenItsSessionWasLost_isPutAgain_whileTheOneThatWasDecidedStands() {
+        agentWithTickets("app");
+        cma.brain(context -> context.step() == 0
+                ? ModelStep.of(mcp("tickets", "close_ticket", "{\"id\": \"T-1\"}"), mcp("tickets", "close_ticket", "{\"id\": \"T-2\"}"))
+                : say("Done."));
+        userSays(acme, USER, "close T-1 and T-2");
+        settle();
+        List<ActionView> waiting = pending(acme);
+        assertThat(waiting).hasSize(2);
+        ActionView first = waiting.stream().filter(action -> action.tool().input().path("id").asString().equals("T-1"))
+                .findFirst().orElseThrow();
+        cma.terminate(cma.sessionIds().getFirst());
+
+        resolve(acme, first.actionId(), "approve", null, null).as(ActionView.class);
+        settle();
+
+        assertThat(cma.sessionIds()).as("the turn started over in a new session").hasSize(2);
+        ActionView again = onlyPending(acme);
+        assertThat(again.tool().input().path("id").asString()).as("the call that nobody had decided is put anew").isEqualTo("T-2");
+        assertThat(count("SELECT count(*) FROM action WHERE tool_input->>'id' = 'T-1'")).as("the other one is not").isEqualTo(1);
+        resolve(acme, again.actionId(), "approve", null, null).as(ActionView.class);
+        settle();
+        assertThat(cma.executions()).extracting(execution -> execution.input().path("id").asString())
+                .containsExactlyInAnyOrder("T-1", "T-2");
+    }
+
+    @Test
+    void aCallThatIsNotTheSameInTheNewSession_isPutBeforeThePersonAgain() {
+        agentWithTickets("app");
+        // The agent of the new session closes the ticket with a note of its own: another call than the one approved.
+        cma.brain(context -> context.step() == 0
+                ? ModelStep.of(mcp("tickets", "close_ticket", "{\"id\": \"T-1\", \"note\": \"" + context.sessionId() + "\"}"))
+                : say(context.toolResults().getFirst().error() ? "Not closed." : "Closed T-1."));
+        userSays(acme, USER, "close ticket T-1");
+        settle();
+        ActionView first = onlyPending(acme);
+        cma.terminate(cma.sessionIds().getFirst());
+
+        resolve(acme, first.actionId(), "approve", null, null).as(ActionView.class);
+        settle();
+
+        assertThat(cma.executions()).as("the approval was for another call").isEmpty();
         ActionView again = onlyPending(acme);
         assertThat(again.actionId()).isNotEqualTo(first.actionId());
         resolve(acme, again.actionId(), "approve", null, null).as(ActionView.class);
         settle();
-        assertThat(repliesTo(acme, USER)).containsExactly("Closed T-1.");
         assertThat(cma.executions()).hasSize(1);
+        assertThat(repliesTo(acme, USER)).containsExactly("Closed T-1.");
     }
 
     // ================================================================ the edge

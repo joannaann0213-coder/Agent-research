@@ -401,6 +401,10 @@ check('nothing waits for a decision', AGENT_DB,
 check("no approval waited in a main agent's conversation: its calls wait in sessions of their own", AGENT_DB, f"""
       SELECT merge_key || ' ' || coalesce(tool_server, '') || '.' || coalesce(tool_name, '') || ' ' || status FROM action
        WHERE {IN_APP} AND kind = 'approval' AND merge_key LIKE 'conv:%'""")
+check('nobody was asked twice about a call: what was decided stands when its session is lost', AGENT_DB, f"""
+      SELECT t.title || ': ' || count(a.action_id) || ' approvals' FROM delegated_task t
+        JOIN action a ON a.app_id = t.app_id AND a.user_id = t.user_id AND a.merge_key = 'work:' || t.task_id
+       WHERE t.{IN_APP} AND strpos(t.agent_key, '~') > 0 GROUP BY t.task_id, t.title HAVING count(a.action_id) <> 1""")
 check('nothing was reported to the application as failed', AGENT_DB,
       f"SELECT left(data::text, 200) FROM outbound_event WHERE {IN_APP} AND type = 'run.failed'")
 check('every conversation rests, and has seen everything its user wrote', AGENT_DB, f"""
