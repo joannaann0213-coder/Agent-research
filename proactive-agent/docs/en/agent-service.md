@@ -187,6 +187,14 @@ server's `approval` is `always_ask`. Otherwise the call becomes an action for th
 approver, as any call that needs an approval; in a main agent's own session it is declined, with a
 word to propose it to the user, because that session waits for nobody.
 
+What the agent did on its own and can be undone, it reports with `notify_user` and `undoable`: the
+notification is stored with `undo` set to `available`. The user's request to undo it is a message of
+kind `undo` in the conversation, which no turn of the conversation takes up. It goes, as an Inbox
+event of type `agent.undo_requested.v1` on the lane `background`, to the line that sent the
+notification, so that the session that did the work undoes it. That turn is work the user asked
+for: a call that cannot be undone is confirmed for it, and what it tells the user does not count
+towards the daily limit.
+
 New input on a line withdraws what the line waits for: the waiting turn finishes, and the new input
 comes in the next one. A turn that holds the line's session keeps it until it ends; a later run of
 the line waits for it rather than touching the session, and the waiting costs it no attempt in the

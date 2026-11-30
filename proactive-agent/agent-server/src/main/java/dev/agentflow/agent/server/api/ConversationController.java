@@ -2,6 +2,7 @@ package dev.agentflow.agent.server.api;
 
 import dev.agentflow.agent.api.ConversationPage;
 import dev.agentflow.agent.api.ConversationView;
+import dev.agentflow.agent.api.MessageView;
 import dev.agentflow.agent.api.RetryResult;
 import dev.agentflow.agent.api.StopResult;
 import dev.agentflow.agent.server.auth.Caller;
@@ -15,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** A user's conversations as a whole: how each stands, and stopping a reply. */
+/** A user's conversations as a whole: how each stands, stopping a reply, and having undone what the agent reported. */
 @RestController
 @RequestMapping("/v1/users/{userId}/conversations")
 public class ConversationController {
@@ -46,6 +47,17 @@ public class ConversationController {
     @PostMapping("/{conversationId}/retry")
     public ResponseEntity<RetryResult> retry(Caller caller, @PathVariable String userId, @PathVariable String conversationId) {
         return ResponseEntity.accepted().body(messages.retry(caller.requireAppOrUser(userId), userId, conversationId));
+    }
+
+    /**
+     * 202: the request to undo what a notification reported is on record, and shows in the
+     * conversation; the agent that sent the notification takes it up a moment later.
+     */
+    @PostMapping("/{conversationId}/messages/{messageId}/undo")
+    public ResponseEntity<MessageView> undo(Caller caller, @PathVariable String userId, @PathVariable String conversationId,
+            @PathVariable String messageId) {
+        return ResponseEntity.accepted().body(messages.requestUndo(caller.requireAppOrUser(userId), userId, conversationId,
+                messageId));
     }
 
     /** 202: the stop is on record; the turn under way, if any, stops a moment later. */

@@ -25,20 +25,36 @@ sealed interface Work {
 
     /**
      * Work in the background: something happened in the application's systems, a schedule or a
-     * follow-up is due, or, for a main agent, a worker has reported on a task. The user waits for
-     * nothing and sees nothing of the turn; they hear of it only if the agent notifies them.
+     * follow-up is due, for a main agent a worker has reported on a task, or the user asks to have
+     * undone what a notification of the line reported. The user sees nothing of the turn; they hear
+     * of it only if the agent notifies them.
      *
      * @param reports what the tasks of a main agent have for it: what workers report, and what tells
      *     it how its tasks stand. Everything that no turn of it has been given yet, not only what woke
      *     this one; empty on any other line
+     * @param undos what the user asked, with the undo button of a notification, to have undone
      */
-    record Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports) implements Work {
+    record Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports, List<Undo> undos) implements Work {
 
-        /** Where the user is told, if they are: the conversation of the latest event, of what is due, or of the task reported on. */
+        Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports) {
+            this(events, due, reports, List.of());
+        }
+
+        /**
+         * Where the user is told, if they are: the conversation in which they asked to have something
+         * undone, which they wait for; else that of the latest event, of what is due, or of the task
+         * reported on.
+         */
         String conversationId() {
-            return !events.isEmpty() ? events.getLast().conversationId()
+            return !undos.isEmpty() ? undos.getLast().request().conversationId()
+                    : !events.isEmpty() ? events.getLast().conversationId()
                     : !due.isEmpty() ? due.getLast().schedule().conversationId()
                     : reports.getLast().task().conversationId();
+        }
+
+        /** Whether nothing is left of it. */
+        boolean isEmpty() {
+            return events.isEmpty() && due.isEmpty() && reports.isEmpty() && undos.isEmpty();
         }
 
         /** How many follow-ups in a row led to this turn; 0 when it is not a follow-up's. */
@@ -69,6 +85,15 @@ sealed interface Work {
         int chain() {
             return Work.chain(due);
         }
+    }
+
+    /**
+     * The user's request to have undone what a notification reported.
+     *
+     * @param request the request, as it shows in the conversation
+     * @param notification what the agent told the user then
+     */
+    record Undo(MessageView request, MessageView notification) {
     }
 
     /**

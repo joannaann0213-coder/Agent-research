@@ -773,6 +773,61 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /v1/users/{user_id}/conversations/{conversation_id}/messages/{message_id}/undo:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: message_id
+        in: path
+        required: true
+        description: The notification whose report is to be undone.
+        schema:
+          type: string
+    post:
+      tags: [Conversations]
+      operationId: undoMessage
+      summary: Have undone what a notification reported
+      description: |
+        The undo button of a notification. When an agent reports something it did on its own
+        initiative that can be undone, the notification has `undo: available`. This asks the agent
+        to undo it: the notification has `undo: requested` from then on, and the request shows in
+        the conversation as a message of the user's, of kind `undo`, whose `undoes` names the
+        notification. The agent that sent the notification takes the request up a moment later, in
+        the session that did the work, as work the user asked for; it tells the user with a
+        notification what it undid, or why it could not. Asking again changes nothing and gives the
+        request made before.
+
+        An API key may call this for any user of its application, a user token for its own user.
+      responses:
+        '202':
+          description: The request to undo, as it shows in the conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageView'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`conflict`: the message reports nothing that can be undone.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
   /v1/users/{user_id}/schedules:
     parameters:
       - $ref: '#/components/parameters/UserId'
@@ -2707,13 +2762,16 @@ components:
           enum: [user, agent]
         kind:
           type: string
-          enum: [message, reply, notification, question, proposal]
+          enum: [message, reply, notification, question, proposal, undo]
           description: |
             `message` is what the user said, `reply` the agent's answer to it, `notification`
             something the agent said of its own accord, `question` a question the agent waits for
             the user to answer. Writing to the conversation answers the latest question that waits.
             `proposal` is work that a main agent offers to do and that waits for the user's
             confirmation: the text is the agent's summary of it, and `task_id` names the task.
+            `undo` is the user's request, by the undo button, to undo what a notification reported:
+            `undoes` names the notification, and the text is a fixed line that quotes it, for an
+            application that shows nothing but the text.
         text:
           type: string
         created_at:
@@ -2727,6 +2785,16 @@ components:
         task_id:
           type: string
           description: For a proposal, the task that waits for the user's confirmation.
+        undo:
+          type: string
+          enum: [available, requested]
+          description: |
+            For a notification that reports something the agent did and can undo: `available` while
+            the user can have it undone, with `POST .../messages/{message_id}/undo`; `requested` once
+            they asked for it. Absent for any other message.
+        undoes:
+          type: string
+          description: For a request to undo, the notification it is about.
 
     MessagePage:
       type: object

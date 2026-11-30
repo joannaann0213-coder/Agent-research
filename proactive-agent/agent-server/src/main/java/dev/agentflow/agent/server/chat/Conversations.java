@@ -226,11 +226,15 @@ public class Conversations {
                 .query(Long.class).single();
     }
 
-    /** Whether the conversation's last word on its line is the user's, not stopped yet: a reply to it is to come. */
+    /**
+     * Whether the conversation's last word on its line is the user's, not stopped yet: a reply to it
+     * is to come. A request to undo something gets no reply, but work in the background.
+     */
     private boolean awaitsReply(String appId, String userId, String conversationId, String line, long stoppedThrough) {
         return jdbc.sql("""
                 SELECT role = 'user' AND seq > :stoppedThrough FROM message
                  WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId AND merge_key = :line
+                   AND kind <> 'undo'
                  ORDER BY seq DESC LIMIT 1
                 """)
                 .param("stoppedThrough", stoppedThrough).param("appId", appId).param("userId", userId)

@@ -153,6 +153,18 @@ agent 在后台、在这个 `subject` 的工作线上查看它，判断用户是
 - 在主 agent 服务的会话里，指明另一个 agent（`agent`）的事件同样没有自己的工作线。它成为主 agent 的一个任务：被指明的 agent 作为 worker
   处理它，主 agent 立刻得知，回执里带着这个任务的 `task_id`。
 
+### 撤销按钮
+
+agent 主动做了、并且可以撤销的事（`reversible_tools` 里的工具，见 [Agent](#agent)），它会用一条用户可以撤销的通知来汇报。
+这样的通知带着 `undo: available`，客户端在它旁边显示一个撤销按钮，按钮调用
+`POST /v1/users/{user_id}/conversations/{conversation_id}/messages/{message_id}/undo`（202）。
+
+- 从这时起，通知变成 `undo: requested`，撤销请求作为用户的一条消息出现在会话里，带着 `kind: undo`，`undoes` 指向那条通知。
+  它的文字引用了那条通知，供只显示文字的客户端使用。
+- 发出通知的 agent 片刻之后接手这个请求，在做那件事的同一个 session 里，把它当作用户要求的工作，就像用户在会话里亲口要求一样。
+  它再用一条通知告诉用户撤销了什么，或者为什么撤销不了。
+- 再按一次不会改变任何东西，返回的还是同一个请求。没有提供撤销的消息返回 409。
+
 ## 动作
 
 当 agent 要调用的工具所属的服务器配置为 `approval: always_ask`（或者 `auto`，而平台自己判断不了这次调用），或者 agent 用

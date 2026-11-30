@@ -182,6 +182,22 @@ needs to hear about it. If so, it sends a message with `kind: notification` to t
   line of its own either. It becomes a task of the main agent: the named agent handles it as a
   worker, the main agent is told at once, and the receipt has the task's `task_id`.
 
+### The undo button
+
+What an agent did on its own initiative and can be undone (the tools in `reversible_tools`, see
+[Agents](#agents)), it reports with a notification that the user can have undone. Such a
+notification has `undo: available`, and a client shows an undo button with it, which calls
+`POST /v1/users/{user_id}/conversations/{conversation_id}/messages/{message_id}/undo` (202).
+
+- From then on the notification has `undo: requested`, and the request shows in the conversation
+  as a message of the user's, with `kind: undo` and `undoes` naming the notification. Its text quotes
+  the notification, for a client that shows nothing but the text.
+- The agent that sent the notification takes the request up a moment later, in the session that did
+  the work, as work the user asked for, just as if they had asked in the conversation. It tells the
+  user with a notification what it undid, or why it could not.
+- Pressing the button again changes nothing and returns the same request. A message that offers no
+  undo gives a 409.
+
 ## Actions
 
 When the agent wants to call a tool whose server is configured with `approval: always_ask` (or

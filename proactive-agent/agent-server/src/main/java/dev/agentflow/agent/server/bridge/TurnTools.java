@@ -341,7 +341,8 @@ class TurnTools {
         for (MessageView message : unread) {
             exchanged.addObject().put("sent_at", message.createdAt().toString())
                     .put("from", message.role().equals("user") ? "the user" : "you, in the background")
-                    .put("kind", message.role().equals("user") ? "answer" : message.kind())
+                    .put("kind", !message.role().equals("user") ? message.kind()
+                            : "undo".equals(message.kind()) ? "request_to_undo" : "answer")
                     .put("text", message.text());
         }
         if (!chat.news().isEmpty()) {
@@ -686,7 +687,8 @@ class TurnTools {
     /** Whether the turn brings what came of work that the user asked for, or confirmed, themselves. */
     /** Whether a turn in the background follows what the user asked for: it brings the report of a task they asked for. */
     static boolean askedFor(Work.Task task) {
-        return task.reports().stream().anyMatch(report ->
+        // What the user asked to have undone, they asked for.
+        return !task.undos().isEmpty() || task.reports().stream().anyMatch(report ->
                 (Tasks.REPORT.equals(report.note().kind()) || Tasks.FAILURE.equals(report.note().kind()))
                         && (Tasks.BY_CONVERSATION.equals(report.task().authorizedBy())
                                 || Tasks.BY_USER.equals(report.task().authorizedBy())));
@@ -880,6 +882,11 @@ class TurnTools {
         if (text == null || text.isBlank()) {
             return Answer.failed("text is required: the message for the user.");
         }
+        JsonNode undoable = input.path("undoable");
+        if (!undoable.isMissingNode() && !undoable.isNull() && !undoable.isBoolean()) {
+            return Answer.failed("Not sent: undoable is true or false.");
+        }
+        String undo = undoable.asBoolean(false) ? Messages.UNDO_AVAILABLE : null;
         if (text.length() > limits.getMaxText()) {
             return Answer.failed("Not sent: a notification has at most " + limits.getMaxText() + " characters.");
         }
@@ -916,7 +923,7 @@ class TurnTools {
                 }
             }
             messages.storeFromAgent(line.appId(), line.userId(), conversationId, line.mergeKey(), messageId, "notification", text,
-                    run.runId(), null);
+                    run.runId(), null, undo);
             if (asked) {
                 messages.asked(line.appId(), line.userId(), conversationId, messageId);
             }

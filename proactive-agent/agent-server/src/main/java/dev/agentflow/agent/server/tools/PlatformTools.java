@@ -283,7 +283,10 @@ public final class PlatformTools {
                         conversation. Use it only when the user needs to know or to do something: most events \
                         need no notification, and a user who is told too much stops reading. The user sees the \
                         text exactly as you pass it, and nothing else of this turn. In a conversation with the \
-                        user, do not call it: what you write at the end of your turn is your answer.""",
+                        user, do not call it: what you write at the end of your turn is your answer. When the \
+                        message reports something you did on your own initiative that can be undone, set \
+                        undoable: the user then has a button to have it undone, and if they press it, the \
+                        service asks you to undo it.""",
                         Json.STORED.readTree("""
                                 {
                                   "type": "object",
@@ -291,6 +294,10 @@ public final class PlatformTools {
                                     "text": {
                                       "type": "string",
                                       "description": "The message, written for the user, exactly as they will read it."
+                                    },
+                                    "undoable": {
+                                      "type": "boolean",
+                                      "description": "Whether the message reports something you did that can be undone, which the user can then have undone with one press."
                                     }
                                   },
                                   "required": ["text"],

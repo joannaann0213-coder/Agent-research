@@ -620,8 +620,8 @@ public class TurnRunner {
      */
     private static Work leftOf(Work.Task task) {
         List<Tasks.Report> unread = task.reports().stream().filter(report -> report.note().readAt() == null).toList();
-        return task.events().isEmpty() && task.due().isEmpty() && unread.isEmpty() ? null
-                : new Work.Task(task.events(), task.due(), unread);
+        Work.Task left = new Work.Task(task.events(), task.due(), unread, task.undos());
+        return left.isEmpty() ? null : left;
     }
 
     // ================================================================ the user writes again
@@ -895,8 +895,12 @@ public class TurnRunner {
         List<Work.Due> due = new ArrayList<>();
         List<Tasks.Report> reported = new ArrayList<>();
         List<Tasks.Note> told = new ArrayList<>();
+        List<Work.Undo> undos = new ArrayList<>();
         for (ClaimedEvent event : run.events()) {
-            if (Messages.EVENT_TYPE.equals(event.type())) {
+            if (Messages.UNDO_EVENT.equals(event.type())) {
+                undoOf(run, event.payload().path("conversation_id").asString(null),
+                        event.payload().path("message_id").asString(null)).ifPresent(undos::add);
+            } else if (Messages.EVENT_TYPE.equals(event.type())) {
                 String conversationId = event.payload().path("conversation_id").asString(null);
                 String messageId = event.payload().path("message_id").asString(null);
                 if (conversationId != null && messageId != null) {
@@ -956,11 +960,11 @@ public class TurnRunner {
             // What the run announces. Which of it the turn answers, and what else with it, is settled when the turn takes its messages.
             return new Work.Chat(said.stream().sorted(Comparator.comparingLong(MessageView::seq)).toList(), List.of(), 0);
         }
-        if (happened.isEmpty() && due.isEmpty() && reported.isEmpty()) {
+        if (happened.isEmpty() && due.isEmpty() && reported.isEmpty() && undos.isEmpty()) {
             return null;
         }
         if (!conversation) {
-            return new Work.Task(happened, due, reported);
+            return new Work.Task(happened, due, reported, undos);
         }
         // In the order in which it came about; what woke this run is among it.
         List<Tasks.Report> news = new ArrayList<>(tasks.news(run.tenantId(), run.inboxId(), run.mergeKey()));
@@ -970,7 +974,17 @@ public class TurnRunner {
                 news.add(woke);
             }
         }
-        return new Work.Task(happened, due, news);
+        return new Work.Task(happened, due, news, undos);
+    }
+
+    /** The user's request to undo something, and the notification it is about; empty when either is gone. */
+    private Optional<Work.Undo> undoOf(ClaimedRun run, String conversationId, String requestId) {
+        if (conversationId == null || requestId == null) {
+            return Optional.empty();
+        }
+        return messages.find(run.tenantId(), run.inboxId(), conversationId, requestId)
+                .flatMap(request -> messages.find(run.tenantId(), run.inboxId(), conversationId, request.undoes())
+                        .map(notification -> new Work.Undo(request, notification)));
     }
 
     /**
@@ -1137,6 +1151,14 @@ public class TurnRunner {
                             : followups + " follow-ups you set for yourself are due")
                     .append(". Call read_events to get them, then decide what to do.");
         }
+        for (Work.Undo undo : task.undos()) {
+            // The user's word, not something from another system: it is given here, not with read_events.
+            text.append(text.charAt(text.length() - 1) == '\n' ? "" : "\n")
+                    .append("With the undo button of a notification you sent them, the user asks you to undo what it "
+                            + "reported. The notification said: \"").append(undo.notification().text())
+                    .append("\" Undo what you did, as work the user asked for, then tell them with notify_user what you "
+                            + "undid, or why it could not be undone.");
+        }
         for (Work.Due item : task.scheduled()) {
             text.append(text.charAt(text.length() - 1) == '\n' ? "" : "\n")
                     .append("It is time for \"").append(item.schedule().name()).append("\", which the application scheduled")
@@ -1218,6 +1240,9 @@ public class TurnRunner {
                 ArrayNode reports = stored.putArray("reports");
                 task.reports().forEach(report -> reports.addObject().put("task_id", report.task().taskId())
                         .put("seq", report.note().seq()));
+                ArrayNode undos = stored.putArray("undos");
+                task.undos().forEach(undo -> undos.addObject().put("conversation_id", undo.request().conversationId())
+                        .put("message_id", undo.request().messageId()));
             }
             case Work.Job job -> {
                 stored.put("kind", "job").put("task_id", job.task().taskId());
@@ -1265,8 +1290,12 @@ public class TurnRunner {
         for (JsonNode eventId : stored.path("events")) {
             appEvents.find(run.tenantId(), run.inboxId(), eventId.asString()).ifPresent(happened::add);
         }
-        List<Tasks.Report> reported = reportsOf(run, stored);
-        return happened.isEmpty() && due.isEmpty() && reported.isEmpty() ? null : new Work.Task(happened, due, reported);
+        List<Work.Undo> undos = new ArrayList<>();
+        for (JsonNode undo : stored.path("undos")) {
+            undoOf(run, undo.path("conversation_id").asString(null), undo.path("message_id").asString(null)).ifPresent(undos::add);
+        }
+        Work.Task task = new Work.Task(happened, due, reportsOf(run, stored), undos);
+        return task.isEmpty() ? null : task;
     }
 
     /** The notes of tasks that a turn's row names: the same ones whenever the turn is read again. */

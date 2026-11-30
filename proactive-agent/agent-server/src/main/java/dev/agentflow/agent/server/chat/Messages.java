@@ -49,9 +49,21 @@ public class Messages {
     /** The type of the Inbox event that announces a user's message. Its payload names the message; the text stays here. */
     public static final String EVENT_TYPE = "agent.user_message.v1";
 
+    /**
+     * The type of the Inbox event that brings the user's request to undo something to the line that
+     * did it. Its payload names the request; what it is about stays here.
+     */
+    public static final String UNDO_EVENT = "agent.undo_requested.v1";
+    /** A notification offers to have what it reports undone. */
+    public static final String UNDO_AVAILABLE = "available";
+    /** The user asked to have it undone. */
+    public static final String UNDO_REQUESTED = "requested";
+
     public static final String DEFAULT_CONVERSATION = "default";
     public static final String DEFAULT_AGENT = "default";
     public static final int MAX_TEXT = 32_000;
+    /** How much of a notification the request to undo it quotes. */
+    private static final int UNDO_QUOTE = 200;
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
@@ -214,13 +226,86 @@ public class Messages {
      */
     public boolean storeFromAgent(String appId, String userId, String conversationId, String mergeKey, String messageId,
             String kind, String text, String runId, String actionId) {
+        return storeFromAgent(appId, userId, conversationId, mergeKey, messageId, kind, text, runId, actionId, null);
+    }
+
+    /** @param undo {@link #UNDO_AVAILABLE} for a notification that offers to have what it reports undone */
+    public boolean storeFromAgent(String appId, String userId, String conversationId, String mergeKey, String messageId,
+            String kind, String text, String runId, String actionId, String undo) {
         users.lock(appId, userId);
         if (find(appId, userId, conversationId, messageId).isPresent()) {
             return false;
         }
         insert(appId, userId, users.nextSeq(appId, userId), conversationId, messageId, "agent", kind, text, runId, clock.now(),
-                mergeKey, actionId, null, false);
+                mergeKey, actionId, null, undo, null, false);
         return true;
+    }
+
+    // ================================================================ undoing
+
+    /**
+     * Asks the agent to undo what a notification of it reported. The request shows in the
+     * conversation as a message of the user's, of kind {@code undo}, and goes to the line that sent
+     * the notification: the session that did the work undoes it, as work the user asked for, and
+     * tells them how it went. Asking again changes nothing and gives the request made before.
+     *
+     * @return the request, as it shows in the conversation
+     */
+    public MessageView requestUndo(String appId, String userId, String conversationId, String messageId) {
+        Names.userId(userId);
+        Names.localId(conversationId, "conversation_id");
+        return tx.execute(status -> {
+            if (users.find(appId, userId).isEmpty()) {
+                throw AgentException.notFound("no message " + messageId + " in conversation " + conversationId);
+            }
+            users.lock(appId, userId);
+            MessageView notification = find(appId, userId, conversationId, messageId)
+                    .orElseThrow(() -> AgentException.notFound("no message " + messageId + " in conversation " + conversationId));
+            if (UNDO_REQUESTED.equals(notification.undo())) {
+                return requestOf(appId, userId, conversationId, messageId).orElseThrow();
+            }
+            if (!UNDO_AVAILABLE.equals(notification.undo())) {
+                throw AgentException.conflict("message " + messageId + " reports nothing that can be undone");
+            }
+            String line = jdbc.sql("SELECT merge_key FROM message WHERE app_id = :appId AND user_id = :userId AND seq = :seq")
+                    .param("appId", appId).param("userId", userId).param("seq", notification.seq())
+                    .query(String.class).single();
+            jdbc.sql("UPDATE message SET undo = 'requested' WHERE app_id = :appId AND user_id = :userId AND seq = :seq")
+                    .param("appId", appId).param("userId", userId).param("seq", notification.seq())
+                    .update();
+            Instant now = clock.now();
+            String requestId = ids.next("undo");
+            // What the user sees of their request in an application that shows nothing but the text.
+            String text = "Undo: \"" + (notification.text().length() <= UNDO_QUOTE ? notification.text()
+                    : notification.text().substring(0, UNDO_QUOTE) + "…") + "\"";
+            // No turn of the conversation answers it: the line that did the work does, whichever it is.
+            insert(appId, userId, users.nextSeq(appId, userId), conversationId, requestId, "user", "undo", text, null, now, line,
+                    null, null, null, messageId, false);
+            ObjectNode payload = InboxJson.mapper().createObjectNode();
+            payload.put("conversation_id", conversationId).put("message_id", requestId);
+            relay.enqueue(appId, userId, WriteEventRequest.builder(EventSource.CONVERSATION, UNDO_EVENT)
+                    .sourceEventId("undo:" + conversationId + ":" + messageId)
+                    .mergeKey(line)
+                    // Work in the background, like the work it undoes: a reply in a conversation does not wait for it.
+                    .lane(Lane.BACKGROUND)
+                    .interrupt(false)
+                    .occurredAt(now)
+                    .payload(payload)
+                    .build());
+            return find(appId, userId, conversationId, requestId).orElseThrow();
+        });
+    }
+
+    /** The user's request to undo what a notification reported, if they made it. */
+    private Optional<MessageView> requestOf(String appId, String userId, String conversationId, String notificationId) {
+        return jdbc.sql(SELECT + """
+                 WHERE app_id = :appId AND user_id = :userId AND conversation_id = :conversationId AND kind = 'undo'
+                   AND undoes = :notificationId
+                """)
+                .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
+                .param("notificationId", notificationId)
+                .query(Messages::view)
+                .optional();
     }
 
     /**
@@ -579,28 +664,35 @@ public class Messages {
     private void insert(String appId, String userId, long seq, String conversationId, String messageId, String role,
             String kind, String text, String runId, Instant now, String mergeKey, String actionId, String taskId,
             boolean announced) {
+        insert(appId, userId, seq, conversationId, messageId, role, kind, text, runId, now, mergeKey, actionId, taskId, null,
+                null, announced);
+    }
+
+    private void insert(String appId, String userId, long seq, String conversationId, String messageId, String role,
+            String kind, String text, String runId, Instant now, String mergeKey, String actionId, String taskId, String undo,
+            String undoes, boolean announced) {
         jdbc.sql("""
                 INSERT INTO message (app_id, user_id, seq, conversation_id, message_id, role, kind, text, run_id, created_at,
-                                     merge_key, action_id, task_id, announced)
+                                     merge_key, action_id, task_id, undo, undoes, announced)
                 VALUES (:appId, :userId, :seq, :conversationId, :messageId, :role, :kind, :text, :runId, :now, :mergeKey,
-                        :actionId, :taskId, :announced)
+                        :actionId, :taskId, :undo, :undoes, :announced)
                 """)
                 .param("appId", appId).param("userId", userId).param("seq", seq).param("conversationId", conversationId)
                 .param("messageId", messageId).param("role", role).param("kind", kind).param("text", text)
                 .param("runId", runId).param("now", Db.ts(now)).param("mergeKey", mergeKey).param("actionId", actionId)
-                .param("taskId", taskId).param("announced", announced)
+                .param("taskId", taskId).param("undo", undo).param("undoes", undoes).param("announced", announced)
                 .update();
         outbound.record(appId, userId, Update.MESSAGE_CREATED,
-                new MessageView(seq, messageId, conversationId, role, kind, text, now, actionId, taskId));
+                new MessageView(seq, messageId, conversationId, role, kind, text, now, actionId, taskId, undo, undoes));
     }
 
     private static final String SELECT = """
-            SELECT seq, message_id, conversation_id, role, kind, text, created_at, action_id, task_id FROM message
+            SELECT seq, message_id, conversation_id, role, kind, text, created_at, action_id, task_id, undo, undoes FROM message
             """;
 
     private static MessageView view(ResultSet rs, int rowNumber) throws SQLException {
         return new MessageView(rs.getLong("seq"), rs.getString("message_id"), rs.getString("conversation_id"),
                 rs.getString("role"), rs.getString("kind"), rs.getString("text"), Db.instant(rs, "created_at"),
-                rs.getString("action_id"), rs.getString("task_id"));
+                rs.getString("action_id"), rs.getString("task_id"), rs.getString("undo"), rs.getString("undoes"));
     }
 }
