@@ -343,6 +343,10 @@ curl -s -X POST $API/v1/users/u-1001/events -H "Authorization: Bearer $KEY" \
 同一个 `subject` 的事件依次由一个记得之前事件的 agent 处理。它告诉用户的内容以 `kind: notification` 的消息出现在 `conversation_id`
 指定的会话里（不指定时是 `default`）。`deliver_at` 让事件推迟到指定时间再处理。
 
+agent 主动做了、并且可以撤销的事（也就是用了服务器在 `reversible_tools` 里列出的工具），它汇报时通知上带着 `undo: available`。
+在这条通知旁边显示一个撤销按钮，按钮调用 `POST /v1/users/{user_id}/conversations/{conversation_id}/messages/{message_id}/undo`：
+agent 就会撤销它，并告诉用户。细节见[接入指南](agent-api.md#撤销按钮)。
+
 把你的 MCP 服务器的凭据交给 agent。它们存进 agent 平台上的 vault，永远不进本服务，也不进 agent 的沙箱：
 
 ```bash

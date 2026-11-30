@@ -381,6 +381,11 @@ Events of one `subject` are handled one after the other by an agent that remembe
 What it tells the user arrives as a message with `kind: notification`, in the conversation that
 `conversation_id` names (`default` unless named). `deliver_at` holds an event back until its time.
 
+What the agent did on its own and can be undone, that is with a tool that its server lists in
+`reversible_tools`, it reports with `undo: available` on the notification. Show an undo button with
+it, which calls `POST /v1/users/{user_id}/conversations/{conversation_id}/messages/{message_id}/undo`:
+the agent undoes it and tells the user. [The guide](agent-api.md#the-undo-button) has the details.
+
 Give the agent the credentials of your MCP servers. They go to a vault on the agent platform, never
 into this service or the agent's sandbox:
 
