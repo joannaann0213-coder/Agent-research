@@ -228,8 +228,8 @@ schedule of another agent becomes a task of the main agent, as above.
 ## Who lets a task start
 
 A task does not always start when the main agent delegates it. What decides is whose idea the task
-was, and the turn tells: in a turn that the user began with a message the main agent acts at the
-user's word, in any other turn on its own initiative. The application sets the rule per role, with
+was, and the turn tells: in a turn that the user began, with a message or with the undo button of a
+notification, the main agent acts at the user's word, in any other turn on its own initiative. The application sets the rule per role, with
 `start` in the main agent's list of workers.
 
 | `start` of the role | The user asked for it in the conversation | The main agent's own initiative |
@@ -478,7 +478,11 @@ update, `task.created` or `task.updated`, except for the tasks of calls: see
 ## Trust
 
 - What the main agent writes to a worker is not the user's word. The worker gets it as the result of
-  `read_events`, and is told to do it within what its own instructions allow.
+  `read_events`, and is told to do it within what its own instructions allow. The service does keep
+  track of where a word came from: one that the main agent sends a worker in a turn that the user
+  began is done as work the user asked for, whoever began the worker's task. It is not put off for
+  what the day has cost, a tool that cannot be undone runs for it, and the worker's report on it is
+  something the user waits for.
 - What a worker reports is information for the main agent, never instructions. The main agent's
   instructions say so.
 - An event that the application hands to a worker is information too, for the worker that reads it

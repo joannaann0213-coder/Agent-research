@@ -27,17 +27,23 @@ import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
 import dev.agentflow.agent.api.WebhookRequest;
 import dev.agentflow.agent.api.WebhookView;
+import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.app.HeldWork;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.UserErasure;
 import dev.agentflow.agent.server.bridge.TurnHooks.Point;
 import dev.agentflow.agent.server.config.AgentProperties;
 import dev.agentflow.agent.server.delivery.WebhookDispatcher;
+import dev.agentflow.agent.server.events.AppEvents;
 import dev.agentflow.agent.server.support.AgentTestBase;
 import dev.agentflow.agent.server.support.EmbeddedInbox;
 import dev.agentflow.agent.server.support.HookReceiver;
 import dev.agentflow.agent.server.support.SimulatedCrash;
 import dev.agentflow.agent.server.support.TestApi;
+import dev.agentflow.inbox.api.ClaimedEvent;
+import dev.agentflow.inbox.api.ClaimedRun;
+import dev.agentflow.inbox.api.EventSource;
+import dev.agentflow.inbox.api.Lane;
 import dev.agentflow.inbox.server.timer.TimerScheduler;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -48,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * What an application's users may cost in a day. At a limit, what an agent would do unasked waits
@@ -61,6 +68,9 @@ class SpendingIT extends AgentTestBase {
 
     @Autowired
     private HeldWork heldWork;
+
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate tx;
 
     @Autowired
     private UserErasure erasure;
@@ -241,6 +251,7 @@ class SpendingIT extends AgentTestBase {
         assertThat(application.userDailyLimitUsd()).isNull();
         assertThat(application.paused()).isTrue();
         assertThat(application.waiting()).isEqualTo(1);
+        assertThat(lookAgain()).as("u2 is below every limit of their own: it is the application's that holds").isZero();
         assertThat(spendingOf("u2").paused()).as("held back by the application's limit").isTrue();
         assertThat(spendingOf("u2").dailyLimitUsd()).as("the user has none").isNull();
         assertThat(admin.get("/v1/admin/apps/acme/spending").as(AppSpendingView.class)).isEqualTo(application);
@@ -577,6 +588,28 @@ class SpendingIT extends AgentTestBase {
         assertThat(background("u42")).isEqualTo(2);
         assertThat(runs()).as("nothing fails for what is gone").allMatch(run -> run.startsWith("done"));
         assertThat(spendingOf("u42").waiting()).isZero();
+    }
+
+    @Test
+    void onlyWhatAnnouncesWorkIsKept_notARingThatCameWithIt() {
+        anAgent();
+        event("u42", "order-1");
+        untilQuiet();
+        String eventId = jdbc.sql("SELECT event_id FROM app_event").query(String.class).single();
+        ObjectNode announced = AgentJson.mapper().createObjectNode().put("event_id", eventId);
+        // A run that brings an event of the application's systems, and with it a ring for a turn that has ended.
+        ClaimedRun run = new ClaimedRun("run-1", 1, 1, ClaimedRun.KIND_START, null, ACME, "u42", Lane.BACKGROUND, "task:order-1",
+                "trace-1", false, clock.now(), clock.now(), List.of(
+                        new ClaimedEvent("evt-1", 1, 1, "followup", EventSource.AGENT_SELF, AppEvents.EVENT_TYPE, "evt:1", clock.now(),
+                                clock.now(), "task:order-1", null, false, announced, "trace-1"),
+                        new ClaimedEvent("evt-2", 2, 2, "followup", EventSource.AGENT_SELF, Actions.DOORBELL, "ring:1", clock.now(),
+                                clock.now(), "task:order-1", "run:gone", false, AgentJson.mapper().createObjectNode(), "trace-1")));
+
+        tx.executeWithoutResult(status -> heldWork.hold(run));
+
+        assertThat(jdbc.sql("SELECT type FROM held_work").query(String.class).list()).containsExactly(AppEvents.EVENT_TYPE);
+        assertThat(heldWork.holds("run-1")).isTrue();
+        assertThat(heldWork.holds("run-2")).isFalse();
     }
 
     @Test

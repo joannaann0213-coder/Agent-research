@@ -139,6 +139,19 @@ class AgentApi:
         """The note is deleted, and every version the platform kept of it redacted."""
         self.request("DELETE", f"/v1/users/{user_id}/memories/{memory_id}")
 
+    def undo(self, user_id: str, notification: dict) -> dict:
+        """The undo button of a notification that has undo "available": the agent that sent it undoes what it reported."""
+        return self.request("POST", f"/v1/users/{user_id}/conversations/{notification['conversation_id']}"
+                                    f"/messages/{notification['message_id']}/undo")
+
+    def spending(self, user_id: str | None = None) -> dict:
+        """What the application's users cost in the last day, or one of them: the limit, and how much work waits for it."""
+        return self.request("GET", f"/v1/users/{user_id}/spending" if user_id else "/v1/spending")
+
+    def set_user_limit(self, user_id: str, daily_limit_usd: float) -> dict:
+        """A limit of the user's own on what their agents may cost in a day; 0 takes it away."""
+        return self.request("PATCH", f"/v1/users/{user_id}/spending", {"daily_limit_usd": daily_limit_usd})
+
     def stream(self, user_id: str, after: int | None = None) -> Iterator[dict]:
         """The user's updates as they happen, from server-sent events. Ends when the server ends the connection."""
         path = f"/v1/users/{user_id}/stream" + (f"?after={after}" if after is not None else "")

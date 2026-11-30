@@ -54,17 +54,15 @@ public class HeldWork {
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final Users users;
-    private final Spending spending;
     private final InboxRelay relay;
     private final AgentClock clock;
     private final Duration holdFor;
 
-    public HeldWork(JdbcClient jdbc, TransactionTemplate tx, Users users, Spending spending, InboxRelay relay, AgentClock clock,
+    public HeldWork(JdbcClient jdbc, TransactionTemplate tx, Users users, InboxRelay relay, AgentClock clock,
             AgentProperties properties) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.users = users;
-        this.spending = spending;
         this.relay = relay;
         this.clock = clock;
         this.holdFor = properties.getSpending().getHoldFor();
@@ -78,7 +76,7 @@ public class HeldWork {
 
     /**
      * Puts the work of a run aside. A schedule waits once, however often it fell due meanwhile. In the
-     * caller's transaction, under the user's lock; holding the same run again changes nothing.
+     * caller's transaction, under the user's lock, and once for a run: see {@link #holds}.
      */
     public void hold(ClaimedRun run) {
         Instant now = clock.now();
@@ -118,7 +116,6 @@ public class HeldWork {
             jdbc.sql("""
                     INSERT INTO held_work (app_id, user_id, run_id, run_seq, merge_key, lane, type, payload, held_at)
                     VALUES (:appId, :userId, :runId, :runSeq, :mergeKey, :lane, :type, CAST(:payload AS jsonb), :now)
-                    ON CONFLICT (run_id, run_seq) DO NOTHING
                     """)
                     .param("appId", run.tenantId()).param("userId", run.inboxId()).param("runId", run.runId())
                     .param("runSeq", event.runSeq()).param("mergeKey", run.mergeKey()).param("lane", run.lane().name())
@@ -169,9 +166,10 @@ public class HeldWork {
 
     private int release(String appId, String userId) {
         users.lock(appId, userId);
-        if (users.gone(appId, userId) || spending.reached(appId, userId).isPresent()) {
+        if (users.gone(appId, userId)) {
             return 0;
         }
+        // Should a limit be back by now, the turn that this leads to is put aside again before it begins.
         List<Waiting> waiting = jdbc.sql("""
                 SELECT run_id, run_seq, merge_key, lane, type, payload::text AS payload, held_at FROM held_work
                  WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL
