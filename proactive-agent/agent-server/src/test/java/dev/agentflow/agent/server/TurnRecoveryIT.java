@@ -130,6 +130,37 @@ class TurnRecoveryIT extends AgentTestBase {
     }
 
     @Test
+    void aWorkerThatLostItsLeaseAndThenFails_leavesItsSuccessorsTurnAlone_whichWaitsForAnApproval() {
+        agentWithATicketSystemThatAsks();
+        cma.brain(context -> context.step() == 0 ? ModelStep.of(mcp("tickets", "close_ticket", "{\"id\": \"T-1\"}"))
+                : say(context.toolResults().getFirst().error() ? "Not closed: " + context.toolResults().getFirst().text() : "Closed."));
+        userSays(acme, USER, "close ticket T-1");
+        deliver();
+        AtomicBoolean successorWorked = new AtomicBoolean();
+        hooks.once(Point.INPUT_RECORDED, run -> {
+            leaseRunsOut();
+            successorWorked.set(worker.runOnce());
+            // The successor has put the call before the approver, and its turn waits. Then the first worker trips.
+            throw dev.agentflow.agent.server.api.AgentException.invalid("something the first worker trips over");
+        });
+
+        worker.runOnce();
+
+        assertThat(successorWorked).isTrue();
+        assertThat(runs()).containsExactly("suspended attempt 2");
+        assertThat(count("SELECT count(*) FROM turn WHERE state = 'open' AND epoch = 2")).as("the successor's turn still waits")
+                .isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM outbound_event WHERE type = 'run.failed'")).as("no failure that is none").isZero();
+        String action = jdbc.sql("SELECT action_id FROM action WHERE status = 'pending'").query(String.class).single();
+        acme.post("/v1/users/u42/actions/" + action + "/resolve", new ResolveActionRequest("approve", null, null)).as(Object.class);
+        assertThat(settle()).isEqualTo(1);
+
+        assertThat(repliesTo(acme, USER)).as("the approval was not taken back: it goes through").containsExactly("Closed.");
+        assertThat(cma.executions()).hasSize(1);
+        assertThat(runs()).containsExactly("done attempt 2");
+    }
+
+    @Test
     void aMessageThatArrivesDuringATurnIsNotPushedIntoIt_itGetsATurnOfItsOwn() {
         userSays(acme, USER, "one");
         deliver();
