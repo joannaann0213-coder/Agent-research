@@ -33,8 +33,12 @@ record ProfileSpec(AgentSpec agent, EnvironmentSpec environment) {
                 ? new AgentSpec.Sandbox(ToolPolicy.AUTO, Boolean.TRUE.equals(sandbox.webSearch()), Boolean.TRUE.equals(sandbox.webFetch()))
                 : null;
         // A main agent's calls that wait for an approval are made in sessions of their own: they are roles of its roster.
+        // A tool that cannot be undone always waits on the platform: the service decides, by whether the user asked for
+        // the work. The tools that can be undone have the server's policy.
         List<AgentSpec.McpServer> servers = CallRoles.ownServers(config).stream()
-                .map(server -> new AgentSpec.McpServer(server.name(), server.url(), policy(server)))
+                .map(server -> new AgentSpec.McpServer(server.name(), server.url(), ToolPolicy.ALWAYS_ASK,
+                        policy(server) == ToolPolicy.ALWAYS_ASK ? Map.of() : server.reversibleTools().stream()
+                                .collect(java.util.stream.Collectors.toMap(tool -> tool, tool -> policy(server), (a, b) -> a))))
                 .toList();
         CoordinatorConfig roster = CallRoles.roster(agentKey, config);
         boolean calls = CallRoles.isCallAgent(agentKey);

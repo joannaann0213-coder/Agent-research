@@ -263,11 +263,16 @@ curl -s -X PUT $API/v1/users/u42/credentials/notes -H "Authorization: Bearer $KE
 | --- | --- |
 | `name`、`instructions` | 必填。agent 是做什么的、怎么做。服务会附加几句自己的说明：agent 如何被唤醒、如何触达用户 |
 | `model`、`effort` | Claude 模型（默认 `claude-opus-5-5`）和思考的力度 |
-| `mcp_servers` | 第三方系统：`name`、https 的 `url`、`approval`（`always_ask`、`auto` 或 `always_allow`）和 `approver`（`app` 或 `user`）。对主 agent 来说，调用可能要等审批的服务器自成一个角色：它的名字最多 32 个字符，并且不能和 worker 的角色同名 |
+| `mcp_servers` | 第三方系统：`name`、https 的 `url`、`approval`（`always_ask`、`auto` 或 `always_allow`）、`approver`（`app` 或 `user`），以及 `reversible_tools`：效果可以撤销的那些工具。对主 agent 来说，调用可能要等审批的服务器自成一个角色：它的名字最多 32 个字符，并且不能和 worker 的角色同名 |
 | `sandbox` | 带内置工具（shell、文件、网页搜索与抓取）的容器及其网络：`none`、`limited` 到 `allowed_hosts`，或 `unrestricted` |
 | `session_budget_usd` | 一个 session 最多能花多少钱；花完的会话在新的 session 里继续 |
 | `memory` | `per_user`：agent 跨 session 记住每个用户，笔记存在沙箱的文件里，因此必须开启沙箱。会话里写，后台只读 |
 | `coordinator` | 让这个 agent 成为主 agent。`workers` 列出它可以把工作交给谁：每一项有 `role`、扮演这个角色的 `agent` 的 key、告诉主 agent 这个角色用来做什么的 `description`，需要时还有 `start`，规定这个角色的任务何时可以开始。`proactivity` 规定用户没说过时主 agent 的主动程度：不设就是 `proactive` |
+
+`reversible_tools` 里没有列出的工具，都算作效果不能撤销的工具。在 `always_allow` 或 `auto` 下，用户要求的工作会直接用它：用户的会话里，
+由此而来的后台工作里，以及用户要求过或确认过的任务里。agent 主动去做时，它要先等审批人同意；主 agent 的 session 要随时为用户待命、不等任何人，
+所以这样的调用会被拒绝，主 agent 改为向用户提议。可以撤销的工具，不论在哪里调用，都按服务器的 `approval` 来。所以应用把只读、起草、归档之类的工具列出来，agent
+就可以自己先做，再告诉用户。
 
 服务给每个 agent 四个自带工具：`read_events`、`notify_user`、`ask_user` 和 `schedule_followup`；主 agent 另有五个用来交出工作的工具：`delegate_task`、`start_task`、`message_worker`、`list_tasks`
 和 `close_task`，另外还有 `set_proactivity`。正在进行的会话在下一轮采用改过的配置，换到一个新的 session，被告知之前说过的内容，并拿到服务记录在案的 agent 的工作内容。

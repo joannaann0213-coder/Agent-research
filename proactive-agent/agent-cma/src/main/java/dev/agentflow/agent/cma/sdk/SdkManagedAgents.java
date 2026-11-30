@@ -17,6 +17,7 @@ import com.anthropic.models.beta.agents.BetaManagedAgentsAlwaysAskPolicy;
 import com.anthropic.models.beta.agents.BetaManagedAgentsAutoPolicy;
 import com.anthropic.models.beta.agents.BetaManagedAgentsCustomToolInputSchema;
 import com.anthropic.models.beta.agents.BetaManagedAgentsCustomToolParams;
+import com.anthropic.models.beta.agents.BetaManagedAgentsMcpToolConfigParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsMcpToolsetDefaultConfigParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsMcpToolsetParams;
 import com.anthropic.models.beta.agents.BetaManagedAgentsModelConfigParams;
@@ -305,10 +306,20 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
             case ALWAYS_ASK -> defaults.permissionPolicy(BetaManagedAgentsAlwaysAskPolicy.builder().build());
             case AUTO -> defaults.permissionPolicy(BetaManagedAgentsAutoPolicy.builder().build());
         }
-        return BetaManagedAgentsMcpToolsetParams.builder()
+        BetaManagedAgentsMcpToolsetParams.Builder toolset = BetaManagedAgentsMcpToolsetParams.builder()
                 .mcpServerName(server.name())
-                .defaultConfig(defaults.build())
-                .build();
+                .defaultConfig(defaults.build());
+        // The tools whose policy is not the server's. In the order of their names, so that the same set is sent the same way.
+        new java.util.TreeMap<>(server.tools()).forEach((tool, own) -> {
+            BetaManagedAgentsMcpToolConfigParams.Builder config = BetaManagedAgentsMcpToolConfigParams.builder().name(tool);
+            switch (own) {
+                case ALWAYS_ALLOW -> config.permissionPolicy(BetaManagedAgentsAlwaysAllowPolicy.builder().build());
+                case ALWAYS_ASK -> config.permissionPolicy(BetaManagedAgentsAlwaysAskPolicy.builder().build());
+                case AUTO -> config.permissionPolicy(BetaManagedAgentsAutoPolicy.builder().build());
+            }
+            toolset.addConfig(config.build());
+        });
+        return toolset.build();
     }
 
     private static BetaManagedAgentsCustomToolParams customTool(AgentSpec.CustomTool tool) {

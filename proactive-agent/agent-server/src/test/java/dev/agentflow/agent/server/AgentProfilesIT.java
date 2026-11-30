@@ -61,10 +61,11 @@ class AgentProfilesIT extends AgentTestBase {
     @Test
     void everythingAnApplicationConfiguresReachesThePlatform() {
         TestApi acme = app(ACME);
-        AgentProfileRequest full = new AgentProfileRequest("Ops", "claude-sonnet-5-5", "high", "You run operations.",
+        AgentProfileRequest full = new AgentProfileRequest("Ops", "another-model", "high", "You run operations.",
                 new SandboxConfig(true, true, false, "limited", List.of("api.acme.example", "docs.acme.example")),
                 List.of(new McpServerConfig("tickets", "https://mcp.acme.example/tickets", null, null),
-                        new McpServerConfig("wiki", "https://mcp.acme.example/wiki", "always_allow", "user"),
+                        new McpServerConfig("wiki", "https://mcp.acme.example/wiki", "always_allow", "user",
+                                List.of("search", "read_page")),
                         new McpServerConfig("deploy", "https://mcp.acme.example/deploy", "auto", "app")));
 
         AgentProfileView agent = acme.put("/v1/agents/ops", full).as(AgentProfileView.class);
@@ -72,13 +73,15 @@ class AgentProfilesIT extends AgentTestBase {
         assertThat(agent.mcpServers()).as("approval and approver have defaults")
                 .first().isEqualTo(new McpServerConfig("tickets", "https://mcp.acme.example/tickets", "always_ask", "app"));
         AgentSpec spec = cma.agentSpec(cma.agents().getFirst());
-        assertThat(spec.model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(spec.model()).isEqualTo("another-model");
         assertThat(spec.effort()).isEqualTo("high");
         assertThat(spec.sandbox()).isEqualTo(new AgentSpec.Sandbox(ToolPolicy.AUTO, true, false));
         assertThat(spec.mcpServers()).containsExactly(
                 new AgentSpec.McpServer("tickets", "https://mcp.acme.example/tickets", ToolPolicy.ALWAYS_ASK),
-                new AgentSpec.McpServer("wiki", "https://mcp.acme.example/wiki", ToolPolicy.ALWAYS_ALLOW),
-                new AgentSpec.McpServer("deploy", "https://mcp.acme.example/deploy", ToolPolicy.AUTO));
+                // What cannot be undone waits on the platform, for the service to decide; what can has the server's policy.
+                new AgentSpec.McpServer("wiki", "https://mcp.acme.example/wiki", ToolPolicy.ALWAYS_ASK,
+                        java.util.Map.of("search", ToolPolicy.ALWAYS_ALLOW, "read_page", ToolPolicy.ALWAYS_ALLOW)),
+                new AgentSpec.McpServer("deploy", "https://mcp.acme.example/deploy", ToolPolicy.ALWAYS_ASK));
         assertThat(cma.environmentSpec(cma.environmentIds().getFirst()).allowedHosts())
                 .containsExactly("api.acme.example", "docs.acme.example");
 

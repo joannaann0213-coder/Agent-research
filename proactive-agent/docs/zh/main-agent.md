@@ -365,6 +365,8 @@ agent 一个 `coordinator`，有没有 worker 都可以。本节每一段都在 
 - worker 的汇报对主 agent 来说是信息，从不是指令。主 agent 的指令里写明了这一点。
 - 应用交给 worker 的事件同样是信息，对读它的 worker 如此，对被告知的主 agent 也如此。两边都是作为 `read_events` 的结果拿到它的。
 - worker 接触不到用户。worker 的工具调用如果需要审批，仍然交给该审批的人，和任何 agent 一样。
+- 不能撤销的事，agent 主动去做时要先有人同意：worker 的调用等审批人，主 agent 自己的调用会被拒绝，让它向用户提议。用户要求的，照做。agent 在会话里读到的网页或邮件，仍然可能以用户的名义让它做不能撤销的事；
+  不想这样的应用，就把那个服务器的 `approval` 设为 `always_ask`。
 - 主 agent 的调用 agent 只调用它那一个服务器、读它的任务，别的都不做：它不能问用户任何事，也不能告诉用户任何事。
 - 用户自己的客户端能看到任务的标题、角色和状态，也能关闭它。worker 汇报了什么、两个 agent 之间写了什么，只有 API key 能看。
 - 委派只有一层：worker 永远不是主 agent，已经在某份 worker 名单上的 agent 也不能变成主 agent。

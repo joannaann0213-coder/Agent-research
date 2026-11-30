@@ -113,7 +113,7 @@ class CallRolesIT extends AgentTestBase {
     void aServerWhoseCallsWaitIsNotInTheMainAgentsSession_butARoleWithAnAgentOfItsOwn() {
         AgentSpec main = platformAgentOf("default");
         assertThat(main.mcpServers()).as("the main agent keeps only what never waits")
-                .containsExactly(new AgentSpec.McpServer("wiki", WIKI, ToolPolicy.ALWAYS_ALLOW));
+                .containsExactly(new AgentSpec.McpServer("wiki", WIKI, ToolPolicy.ALWAYS_ASK));
         assertThat(roles(main)).containsExactly("researcher", "tickets");
         assertThat(main.system()).contains("The tools of tickets are not in this session")
                 .contains("do not ask the user for it yourself").doesNotContain("ends the wait");
@@ -399,7 +399,8 @@ class CallRolesIT extends AgentTestBase {
         AgentSpec calls = platformAgentOf("default~tickets");
         assertThat(calls.model()).isEqualTo("another-model");
         assertThat(calls.effort()).isEqualTo("low");
-        assertThat(calls.mcpServers()).containsExactly(new AgentSpec.McpServer("tickets", TICKETS, ToolPolicy.AUTO));
+        // Its tools cannot be undone, as far as the configuration says: they wait on the platform, for the service to decide.
+        assertThat(calls.mcpServers()).containsExactly(new AgentSpec.McpServer("tickets", TICKETS, ToolPolicy.ALWAYS_ASK));
         assertThat(calls.system()).contains("for Concierge").contains("The call may wait for the user's approval");
         assertThat(roles(platformAgentOf("default"))).as("a main agent with no workers, only calls to hand over")
                 .containsExactly("tickets");

@@ -59,6 +59,7 @@ public class AgentProfiles {
 
     private static final Pattern MODEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:-]{0,99}");
     private static final Pattern SERVER_NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
+    private static final Pattern TOOL_NAME = Pattern.compile("[A-Za-z0-9_.-]{1,128}");
     private static final Pattern HOST = Pattern.compile("(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}");
     private static final Set<String> EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
     private static final Set<String> NETWORKS = Set.of("none", "limited", "unrestricted");
@@ -474,7 +475,17 @@ public class AgentProfiles {
             if (!APPROVERS.contains(approver)) {
                 throw AgentException.invalid("approver must be app or user");
             }
-            normalised.add(new McpServerConfig(server.name(), server.url(), approval, approver));
+            if (server.reversibleTools().size() > 200) {
+                throw AgentException.invalid("reversible_tools of MCP server " + server.name() + " names at most 200 tools");
+            }
+            for (String tool : server.reversibleTools()) {
+                if (tool == null || !TOOL_NAME.matcher(tool).matches()) {
+                    throw AgentException.invalid("a tool in reversible_tools of MCP server " + server.name()
+                            + " is named as the server names it: 1 to 128 characters of letters, digits, _, - and .");
+                }
+            }
+            normalised.add(new McpServerConfig(server.name(), server.url(), approval, approver,
+                    server.reversibleTools().stream().distinct().toList()));
         }
         return List.copyOf(normalised);
     }

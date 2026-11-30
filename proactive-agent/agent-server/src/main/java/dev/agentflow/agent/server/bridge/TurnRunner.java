@@ -1563,7 +1563,7 @@ public class TurnRunner {
                 }
                 answer = new Outgoing.CustomToolResult(id, result.text(), result.error());
             } else if (call instanceof CmaEvent.ToolUse use) {
-                answer = use.mcpServer() != null ? fromPerson(run, turn, thread, work, use)
+                answer = use.mcpServer() != null ? mcpCall(run, turn, thread, work, use)
                         // A built-in tool that the platform would not judge alone: not something to put before an end user.
                         : new Outgoing.ToolConfirmation(id, false,
                                 "Not approved: this service puts no built-in tool before anybody for approval.");
@@ -1670,6 +1670,45 @@ public class TurnRunner {
      * decided. The first time the call is seen it is put on record as an action, unless the turn is
      * closing: then the call is not put before anybody, and gets its answer at once.
      */
+    /**
+     * A call of an MCP tool that waits. One that its server puts before a person, or that can be
+     * undone, waits for the approver its server names. One that cannot be undone, of a server whose
+     * calls run without asking, waits on the platform only so that the service can decide: it runs
+     * for what the user asked, and on the agent's own initiative it is put before the approver. A
+     * main agent's session stands by for the user and waits for nobody: there the call is declined,
+     * and the agent proposes it to the user instead.
+     */
+    private Outgoing mcpCall(ClaimedRun run, Turn turn, Threads.Thread thread, Work work, CmaEvent.ToolUse use) {
+        McpServerConfig server = profiles.configIfThere(thread.appId(), thread.agentKey())
+                .flatMap(config -> config.mcpServers() == null ? Optional.empty()
+                        : config.mcpServers().stream().filter(one -> one.name().equals(use.mcpServer())).findFirst())
+                .orElse(null);
+        if (server == null || "always_ask".equals(server.approval()) || server.reversibleTools().contains(use.name())) {
+            return fromPerson(run, turn, thread, work, use);
+        }
+        if (askedFor(work)) {
+            return new Outgoing.ToolConfirmation(use.id(), true, null);
+        }
+        if (thread.chat() && tools.isMainAgent(thread)) {
+            return new Outgoing.ToolConfirmation(use.id(), false, "Not done: " + use.name() + " cannot be undone, and the user "
+                    + "did not ask for it. Propose it to the user, and make the call when they say yes.");
+        }
+        return fromPerson(run, turn, thread, work, use);
+    }
+
+    /**
+     * Whether the work is what the user asked for: their conversation, the work in the background
+     * that follows what they asked, and a task that they asked for or confirmed.
+     */
+    private static boolean askedFor(Work work) {
+        return switch (work) {
+            case Work.Chat chat -> true;
+            case Work.Task task -> TurnTools.askedFor(task);
+            case Work.Job job -> Tasks.BY_CONVERSATION.equals(job.task().authorizedBy())
+                    || Tasks.BY_USER.equals(job.task().authorizedBy());
+        };
+    }
+
     private Outgoing fromPerson(ClaimedRun run, Turn turn, Threads.Thread thread, Work work, CmaEvent call) {
         // The same call, decided in the session that this one replaced: the decision stands, and nobody is asked again.
         Optional<Actions.Action> known = actions.ofCall(run.runId(), call.id())

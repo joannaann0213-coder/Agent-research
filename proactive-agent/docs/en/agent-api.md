@@ -320,11 +320,19 @@ from the next call on. With a refresh token, the platform renews the access toke
 | --- | --- |
 | `name`, `instructions` | Required. What the agent is for and how it behaves. The service adds short notes of its own on how the agent is woken and how it reaches the user |
 | `model`, `effort` | The Claude model (`claude-opus-5-5` by default) and how hard it thinks |
-| `mcp_servers` | Third-party systems: `name`, an https `url`, `approval` (`always_ask`, `auto` or `always_allow`) and `approver` (`app` or `user`). For a main agent, a server whose calls can wait for an approval is a role of its own: its name has at most 32 characters, and is not a worker's role |
+| `mcp_servers` | Third-party systems: `name`, an https `url`, `approval` (`always_ask`, `auto` or `always_allow`), `approver` (`app` or `user`) and `reversible_tools`, the tools whose effect can be undone. For a main agent, a server whose calls can wait for an approval is a role of its own: its name has at most 32 characters, and is not a worker's role |
 | `sandbox` | A container with built-in tools (shell, files, web search and fetch) and its network: `none`, `limited` to `allowed_hosts`, or `unrestricted` |
 | `session_budget_usd` | What one session may spend at most; a conversation whose session has spent it goes on in a new one |
 | `memory` | `per_user`: the agent keeps notes about each user across sessions, in files of its sandbox, which must be enabled. It writes them in conversations and only reads them in the background |
 | `coordinator` | Makes the agent a main agent. `workers` lists who it may hand work to: each with a `role`, the key of the `agent` that plays it, a `description` that tells the main agent what the role is for, and if wanted `start`, the rule for when a task of the role may start. `proactivity` says how forward the main agent is with a user who has not said how they want it: `proactive` unless set |
+
+A tool that `reversible_tools` does not name counts as one whose effect cannot be undone. With
+`always_allow` or `auto`, it runs for what the user asked for: in their conversation, in the work in
+the background that follows from it, and in a task that they asked for or confirmed. On the agent's
+own initiative it waits for the approver first; and a main agent, whose session stands by for the
+user and waits for nobody, is declined such a call and proposes it to the user instead. A tool that
+can be undone has the server's `approval`, wherever it is called. So an application names the tools
+that only read, draft or archive, say, and an agent does those on its own and tells the user after.
 
 The service gives every agent four tools of its own: `read_events`, `notify_user`, `ask_user` and
 `schedule_followup`; a main agent gets five more to hand work on, `delegate_task`, `start_task`,

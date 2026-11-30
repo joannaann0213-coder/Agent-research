@@ -402,6 +402,28 @@ abstract class ManagedAgentsContract {
     }
 
     @Test
+    void aToolCanHaveAPolicyOfItsOwn_whichOverridesItsServers() {
+        fake.brain(context -> context.step() == 0
+                ? ModelStep.of(mcp("tickets", "list_tickets", "{}"), mcp("tickets", "close_ticket", "{\"id\": \"T-1\"}"))
+                : say("done"));
+        AgentSpec spec = new AgentSpec("Tickets", null, "claude-opus-5-5", null, null, null,
+                List.of(new AgentSpec.McpServer("tickets", "https://mcp.example.com/tickets", ToolPolicy.ALWAYS_ASK,
+                        Map.of("list_tickets", ToolPolicy.ALWAYS_ALLOW))), null, null);
+        String session = newSession(spec);
+        EventStream stream = stream(session);
+
+        cma.send(session, List.of(new Outgoing.UserMessage("go")));
+
+        List<CmaEvent> turn = until(stream, ManagedAgentsContract::idle);
+        assertThat(turn.stream().filter(CmaEvent.ToolUse.class::isInstance).map(CmaEvent.ToolUse.class::cast))
+                .extracting(CmaEvent.ToolUse::name, CmaEvent.ToolUse::permission)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("list_tickets", Permission.ALLOW),
+                        org.assertj.core.groups.Tuple.tuple("close_ticket", Permission.ASK));
+        assertThat(fake.agentSpec(fake.sessionSpec(session).agent()).mcpServers().getFirst().tools())
+                .containsExactly(Map.entry("list_tickets", ToolPolicy.ALWAYS_ALLOW));
+    }
+
+    @Test
     void aCallThatIsAlwaysAllowedRunsWithoutAsking() {
         fake.brain(context -> context.step() == 0 ? ModelStep.of(mcp("tickets", "list_tickets", "{}"), builtin("bash", "{\"command\": \"ls\"}"))
                 : say("ran " + context.toolResults().size()));

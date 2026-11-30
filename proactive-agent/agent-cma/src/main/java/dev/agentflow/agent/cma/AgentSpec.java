@@ -50,8 +50,26 @@ public record AgentSpec(
     public record Sandbox(ToolPolicy policy, boolean webSearch, boolean webFetch) {
     }
 
-    /** An MCP server and the policy for its tools. */
-    public record McpServer(String name, String url, ToolPolicy policy) {
+    /**
+     * An MCP server and the policy for its tools.
+     *
+     * @param policy for its tools that {@code tools} does not name
+     * @param tools the policy of single tools, by name, where it is not the server's
+     */
+    public record McpServer(String name, String url, ToolPolicy policy, Map<String, ToolPolicy> tools) {
+
+        public McpServer {
+            tools = tools == null ? Map.of() : Map.copyOf(tools);
+        }
+
+        public McpServer(String name, String url, ToolPolicy policy) {
+            this(name, url, policy, Map.of());
+        }
+
+        /** The policy of one of its tools. */
+        public ToolPolicy policyOf(String tool) {
+            return tools.getOrDefault(tool, policy);
+        }
     }
 
     /**

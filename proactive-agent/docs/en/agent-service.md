@@ -178,6 +178,15 @@ turn has nothing left to do but wait, its run is suspended in the Inbox under th
 the turn reads the outcomes from the rows. A ring that comes after the turn ended is an ordinary
 event of the line, and the turn that gets it ignores it.
 
+A tool of an MCP server whose effect cannot be undone, that is one its server's `reversible_tools`
+does not name, always waits on the platform, whatever the server's `approval`; the tools that can be
+undone have the server's policy there. The service decides such a call itself. When the work is
+what the user asked for (their conversation, a turn in the background that brings the report of a
+task they asked for, a task they asked for or confirmed) it confirms the call at once, unless the
+server's `approval` is `always_ask`. Otherwise the call becomes an action for the server's
+approver, as any call that needs an approval; in a main agent's own session it is declined, with a
+word to propose it to the user, because that session waits for nobody.
+
 New input on a line withdraws what the line waits for: the waiting turn finishes, and the new input
 comes in the next one. A turn that holds the line's session keeps it until it ends; a later run of
 the line waits for it rather than touching the session, and the waiting costs it no attempt in the

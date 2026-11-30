@@ -515,7 +515,7 @@ class TurnTools {
         // A turn that the user began is the user's word; anything else is the main agent's own initiative.
         boolean userTurn = work instanceof Work.Chat;
         // What comes of work the user asked for is still theirs: a call it leads to is not put before them unasked.
-        boolean forTheUser = userTurn || work instanceof Work.Task background && asked(background);
+        boolean forTheUser = userTurn || work instanceof Work.Task background && askedFor(background);
         int maxActive = coordinator.maxActiveTasks() == null ? Tasks.DEFAULT_MAX_ACTIVE : coordinator.maxActiveTasks();
         // The same call of the same run always names the same task, in whatever session and at whatever attempt it is made.
         Tasks.Delegated done = tx.execute(status -> {
@@ -684,7 +684,8 @@ class TurnTools {
     }
 
     /** Whether the turn brings what came of work that the user asked for, or confirmed, themselves. */
-    private static boolean asked(Work.Task task) {
+    /** Whether a turn in the background follows what the user asked for: it brings the report of a task they asked for. */
+    static boolean askedFor(Work.Task task) {
         return task.reports().stream().anyMatch(report ->
                 (Tasks.REPORT.equals(report.note().kind()) || Tasks.FAILURE.equals(report.note().kind()))
                         && (Tasks.BY_CONVERSATION.equals(report.task().authorizedBy())
@@ -903,7 +904,7 @@ class TurnTools {
             // What a user is sent in a day has a limit, and a lower one for a user who wants it quiet. It is for what
             // the agent sends unasked. What came of work they asked for themselves is what they are waiting for: it
             // is not held back, and does not count towards the limit.
-            boolean asked = asked(task);
+            boolean asked = askedFor(task);
             if (!asked) {
                 // What a main agent asked the user unasked counts as well: it reaches them the same way.
                 Instant since = clock.now().minus(QUOTA_WINDOW);

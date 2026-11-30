@@ -306,6 +306,7 @@ final class CmaWireStub implements AutoCloseable {
                 : model.path("effort").path("type").asString(null);
         AgentSpec.Sandbox sandbox = null;
         Map<String, ToolPolicy> serverPolicies = new LinkedHashMap<>();
+        Map<String, Map<String, ToolPolicy>> toolPolicies = new LinkedHashMap<>();
         List<AgentSpec.CustomTool> customTools = new ArrayList<>();
         for (JsonNode tool : body.path("tools")) {
             switch (tool.path("type").asString("")) {
@@ -321,8 +322,21 @@ final class CmaWireStub implements AutoCloseable {
                     }
                     sandbox = new AgentSpec.Sandbox(policy(tool, ToolPolicy.ALWAYS_ALLOW), webSearch, webFetch);
                 }
-                case "mcp_toolset" ->
-                        serverPolicies.put(tool.path("mcp_server_name").asString(), policy(tool, ToolPolicy.ALWAYS_ASK));
+                case "mcp_toolset" -> {
+                    String server = tool.path("mcp_server_name").asString();
+                    serverPolicies.put(server, policy(tool, ToolPolicy.ALWAYS_ASK));
+                    Map<String, ToolPolicy> own = new LinkedHashMap<>();
+                    for (JsonNode config : tool.path("configs")) {
+                        expect(config.path("name").isString(), "a tool's config names the tool");
+                        own.put(config.path("name").asString(), switch (config.path("permission_policy").path("type").asString("")) {
+                            case "always_allow" -> ToolPolicy.ALWAYS_ALLOW;
+                            case "always_ask" -> ToolPolicy.ALWAYS_ASK;
+                            case "auto" -> ToolPolicy.AUTO;
+                            default -> throw CmaException.invalid("configs: a tool's permission_policy is always_allow, always_ask or auto");
+                        });
+                    }
+                    toolPolicies.put(server, own);
+                }
                 case "custom" -> customTools.add(new AgentSpec.CustomTool(tool.path("name").asString(),
                         tool.path("description").asString(null), tool.path("input_schema")));
                 default -> throw CmaException.invalid("tools: unknown type " + tool.path("type"));
@@ -333,7 +347,7 @@ final class CmaWireStub implements AutoCloseable {
             expect("url".equals(server.path("type").asString("")), "mcp_servers.type must be url");
             String name = server.path("name").asString();
             expect(serverPolicies.containsKey(name), "MCP server " + name + " has no mcp_toolset");
-            servers.add(new AgentSpec.McpServer(name, server.path("url").asString(), serverPolicies.get(name)));
+            servers.add(new AgentSpec.McpServer(name, server.path("url").asString(), serverPolicies.get(name), toolPolicies.get(name)));
         }
         expect(servers.size() == serverPolicies.size(), "an mcp_toolset names a server that is not declared");
         return new AgentSpec(body.path("name").asString(null), body.path("description").asString(null),

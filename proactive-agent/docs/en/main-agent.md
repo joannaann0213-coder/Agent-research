@@ -485,6 +485,11 @@ update, `task.created` or `task.updated`, except for the tasks of calls: see
   and for the main agent that is told of it. Both get it as the result of `read_events`.
 - A worker cannot reach the user. A tool call of a worker that needs an approval still goes to
   whoever approves it, as for any agent.
+- What cannot be undone is done on the agent's own initiative only once somebody agreed: a worker's
+  call waits for the approver, and the main agent's own call is declined, so that it proposes it to
+  the user. For what the user asked, it runs. A web page or an email that the agent reads in a
+  conversation could still ask it, in the user's name, to do something that cannot be undone; an
+  application that does not want that sets `approval` to `always_ask` for the server.
 - The agent of a main agent's calls makes the calls of its one server and reads its task, nothing
   else: it cannot ask the user anything or tell them anything.
 - A user's own client sees a task's title, role and state, and can close it. What the worker

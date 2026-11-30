@@ -2469,6 +2469,19 @@ components:
           description: |
             Who approves. `app` (the default) is the application's back end; `user` is the end user,
             in the application's client.
+        reversible_tools:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+            pattern: '^[A-Za-z0-9_.-]{1,128}$'
+          description: |
+            The server's tools whose effect can be undone, named as the server names them: ones that
+            read, draft or archive, say. Every other tool counts as one that cannot be undone. With
+            `always_allow` or `auto`, such a tool runs for what the user asked: in their
+            conversation, in the work in the background that follows it, and in a task they asked for
+            or confirmed. On the agent's own initiative it first waits for the approver; a main
+            agent's own session declines it, and the agent proposes it to the user instead.
 
     WorkerConfig:
       type: object

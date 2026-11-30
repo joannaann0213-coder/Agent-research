@@ -1210,7 +1210,7 @@ public final class FakeManagedAgents implements ManagedAgents {
             }
             case ModelStep.Mcp call -> platformCall(session, call.server(), call.name(), call.input(),
                     session.agent.mcpServers().stream().filter(server -> server.name().equals(call.server()))
-                            .map(AgentSpec.McpServer::policy).findFirst().orElse(null));
+                            .map(server -> server.policyOf(call.name())).findFirst().orElse(null));
             case ModelStep.Builtin call -> platformCall(session, null, call.name(), call.input(),
                     session.agent.sandbox() == null || !enabled(session.agent.sandbox(), call.name())
                             ? null : session.agent.sandbox().policy());
