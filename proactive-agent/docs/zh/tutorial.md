@@ -527,6 +527,7 @@ scripts/main-agent-live.sh --api http://localhost:8090 --admin-key "$ADMIN"
 - `AGENT_CORS_ALLOWEDORIGINS` 只写你自己网页的源。
 - 备份数据库：Docker 卷 `pgdata`，或者让 `docker-compose.yml` 把服务指向托管的 PostgreSQL。
 - 按你的流量调整限制：每个应用和每个用户的请求数，每个用户每天的通知数（[指南](agent-api.md#限制)）。
+- 设定用户一天最多花多少，总额和每个用户各一个，免得主动工作的 agent 花出一大笔账单；付费更多的用户可以单独给更高的上限（[指南](agent-api.md#用户可以花多少)）。
 - 流量更大时，在负载均衡后面运行多个 `agent-server` 实例（[Agent 服务](agent-service.md#部署)）。
 
 ## 常见问题

@@ -597,6 +597,9 @@ platform keeps the history of every session until it is deleted, and this servic
   `docker-compose.yml` points the services at.
 - The limits for your traffic: requests per application and per user, notifications per user a day
   ([the guide](agent-api.md#limits)).
+- What your users may cost in a day, in all and for each user, so that agents that work on their
+  own initiative cannot run up a bill; give users who pay for more a limit of their own
+  ([the guide](agent-api.md#what-users-may-cost)).
 - For more traffic, several instances of `agent-server` behind a load balancer
   ([Agent service](agent-service.md#deploying)).
 
