@@ -12,6 +12,7 @@ import dev.agentflow.agent.cma.SessionInfo;
 import dev.agentflow.agent.cma.SessionSpec;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.api.AgentException;
+import dev.agentflow.agent.server.app.HeldWork;
 import dev.agentflow.agent.server.app.Preferences;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.Users;
@@ -197,14 +198,13 @@ public class TurnRunner {
     private final Duration workerDeadline;
     private final Duration actionTtl;
     private final Spending spending;
-    /** How long the agents' own work waits, while a limit holds it back, before it is looked at again. */
-    private final Duration spendingRecheck;
+    private final HeldWork heldWork;
 
     TurnRunner(ManagedAgents cma, InboxClient inbox, Turns turns, Threads threads, Messages messages, AppEvents appEvents,
             Schedules schedules, Actions actions, Users users, Outbound outbound, Credentials credentials, Memories memories,
             UserMemory userMemory, Tasks tasks, TurnTools tools, AgentProfiles profiles, Preferences preferences, Lines lines,
             Conversations conversations, TransactionTemplate tx, AgentClock clock, Patience patience, TurnHooks hooks,
-            Spending spending, AgentProperties properties) {
+            Spending spending, HeldWork heldWork, AgentProperties properties) {
         this.cma = cma;
         this.inbox = inbox;
         this.turns = turns;
@@ -233,7 +233,7 @@ public class TurnRunner {
         this.workerDeadline = properties.getTasks().getTurnDeadline();
         this.actionTtl = properties.getActions().getTtl();
         this.spending = spending;
-        this.spendingRecheck = properties.getSpending().getRecheck();
+        this.heldWork = heldWork;
         if (!Set.of(SUPERSEDE_MAIN, SUPERSEDE_ALL, SUPERSEDE_NONE).contains(config.getSupersedeReplies())) {
             throw new IllegalStateException("agent.turn.supersede-replies is one of " + SUPERSEDE_MAIN + ", " + SUPERSEDE_ALL
                     + ", " + SUPERSEDE_NONE + ", not " + config.getSupersedeReplies());
@@ -328,15 +328,25 @@ public class TurnRunner {
             // There is nothing more to do, and no turn was begun for it.
             return new Settlement.Done();
         }
-        if (fresh != null && !askedFor(fresh) && turns.find(run.runId()).isEmpty()) {
+        if (fresh != null && run.mergeKey() != null && !awaited(fresh) && turns.find(run.runId()).isEmpty()) {
             // What an agent would do unasked waits while what the user costs is at a limit. A turn that has begun
-            // goes on, and whatever the user asked for runs.
+            // goes on, and whatever the user asked for or waits for runs.
+            if (heldWork.holds(run.runId())) {
+                // Put aside before, and delivered again all the same: the work is kept, and comes back as events of its own.
+                return new Settlement.Done();
+            }
             Optional<String> limit = spending.reached(run.tenantId(), run.inboxId());
             if (limit.isPresent()) {
-                log.info("run {}: the {} daily limit is reached; the agent's own work waits", run.runId(),
-                        Spending.USER.equals(limit.get()) ? "user's" : "application's");
-                return new Settlement.Retry("the daily limit of the " + (Spending.USER.equals(limit.get()) ? "user" : "application")
-                        + " is reached", spendingRecheck, true);
+                // Kept by this service, and the run acknowledged: a run that waited in the Inbox would be given up
+                // after a while, and would hold up whatever else comes in on its line.
+                tx.executeWithoutResult(status -> {
+                    users.lock(run.tenantId(), run.inboxId());
+                    heldWork.hold(run);
+                });
+                hooks.at(Point.PUT_ASIDE, run);
+                log.info("run {}: the {} daily limit is reached; the agent's own work is put aside until the day lets it go on",
+                        run.runId(), Spending.USER.equals(limit.get()) ? "user's" : "application's");
+                return new Settlement.Done();
             }
         }
         Turn turn = turns.open(run, deadlineOf(run)).orElseThrow(() -> new StaleTurnException(run.runId(), run.epoch()));
@@ -640,7 +650,7 @@ public class TurnRunner {
      */
     private static Work leftOf(Work.Task task) {
         List<Tasks.Report> unread = task.reports().stream().filter(report -> report.note().readAt() == null).toList();
-        Work.Task left = new Work.Task(task.events(), task.due(), unread, task.undos());
+        Work.Task left = new Work.Task(task.events(), task.due(), unread, task.undos(), task.waitedSince());
         return left.isEmpty() ? null : left;
     }
 
@@ -949,7 +959,14 @@ public class TurnRunner {
         List<Tasks.Report> reported = new ArrayList<>();
         List<Tasks.Note> told = new ArrayList<>();
         List<Work.Undo> undos = new ArrayList<>();
+        // When the oldest of what a limit had put aside was put aside; null when nothing of the run waited.
+        Instant waitedSince = null;
         for (ClaimedEvent event : run.events()) {
+            if (event.sourceEventId() != null && event.sourceEventId().startsWith(HeldWork.RELEASED_PREFIX)
+                    && event.occurredAt() != null && (waitedSince == null || event.occurredAt().isBefore(waitedSince))) {
+                // What a limit had put aside comes back as an event that says since when it waited.
+                waitedSince = event.occurredAt();
+            }
             if (Messages.UNDO_EVENT.equals(event.type())) {
                 undoOf(run, event.payload().path("conversation_id").asString(null),
                         event.payload().path("message_id").asString(null)).ifPresent(undos::add);
@@ -980,9 +997,10 @@ public class TurnRunner {
                 if (scheduleId != null) {
                     Instant dueAt = parseInstant(event.payload().path("due_at").asString(null), event.occurredAt());
                     boolean late = event.payload().path("late").asBoolean(false);
+                    boolean waited = event.payload().path("waited").asBoolean(false);
                     schedules.find(run.tenantId(), run.inboxId(), scheduleId)
                             .filter(schedule -> Schedules.ACTIVE.equals(schedule.state()))
-                            .ifPresent(schedule -> due.add(new Work.Due(schedule, dueAt, late)));
+                            .ifPresent(schedule -> due.add(new Work.Due(schedule, dueAt, late, waited)));
                 }
             } else if (Tasks.REPORT_EVENT.equals(event.type()) || Tasks.MESSAGE_EVENT.equals(event.type())) {
                 // A note of a delegated task: for the main agent on its line, for the worker on the task's.
@@ -1003,7 +1021,7 @@ public class TurnRunner {
         Optional<Tasks.Task> delegated = tasks.ofLine(run.tenantId(), run.inboxId(), run.mergeKey());
         if (delegated.isPresent()) {
             // The line of a task: a worker's turn, on what the main agent sent or on its own follow-up.
-            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(delegated.get(), told, due);
+            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(delegated.get(), told, due, waitedSince);
         }
         handOver(run, due);
         // A main agent stands by for the user: whatever its tasks have for it is given to its next turn, whichever
@@ -1017,7 +1035,7 @@ public class TurnRunner {
             return null;
         }
         if (!conversation) {
-            return new Work.Task(happened, due, reported, undos);
+            return new Work.Task(happened, due, reported, undos, waitedSince);
         }
         // In the order in which it came about; what woke this run is among it.
         List<Tasks.Report> news = new ArrayList<>(tasks.news(run.tenantId(), run.inboxId(), run.mergeKey()));
@@ -1027,7 +1045,7 @@ public class TurnRunner {
                 news.add(woke);
             }
         }
-        return new Work.Task(happened, due, news, undos);
+        return new Work.Task(happened, due, news, undos, waitedSince);
     }
 
     /** The user's request to undo something, and the notification it is about; empty when either is gone. */
@@ -1215,15 +1233,25 @@ public class TurnRunner {
         for (Work.Due item : task.scheduled()) {
             text.append(text.charAt(text.length() - 1) == '\n' ? "" : "\n")
                     .append("It is time for \"").append(item.schedule().name()).append("\", which the application scheduled")
-                    .append(item.late() ? " for " + item.dueAt() + "; it comes late, because the service was not running then"
-                            : "")
+                    .append(!item.late() ? "" : " for " + item.dueAt() + "; it comes late, because "
+                            + (item.waited() ? "your work for this user was paused then" : "the service was not running then"))
                     .append(". The application's instructions for it: ").append(item.schedule().instructions());
+        }
+        if (task.waitedSince() != null) {
+            text.append('\n').append(waited(task.waitedSince()));
         }
         if (howForward != null) {
             text.append('\n').append(howForward);
         }
         return text.append("\nIf the user needs to know or to do something, tell them with notify_user. If not, end the turn "
                 + "without it.").toString();
+    }
+
+    /** What a turn is told when some of its work was put aside for a while: by now it may not be worth doing as it stands. */
+    private static String waited(Instant since) {
+        return "Some of this has waited since " + since.truncatedTo(java.time.temporal.ChronoUnit.MINUTES) + ": your work on "
+                + "your own initiative for this user was paused, and goes on now. Check what is still worth doing before "
+                + "you do it, and do not tell the user what is out of date.";
     }
 
     /** For a main agent: what it is told about how much its user wants to hear from it; {@code null} for any other agent. */
@@ -1296,12 +1324,18 @@ public class TurnRunner {
                 ArrayNode undos = stored.putArray("undos");
                 task.undos().forEach(undo -> undos.addObject().put("conversation_id", undo.request().conversationId())
                         .put("message_id", undo.request().messageId()));
+                if (task.waitedSince() != null) {
+                    stored.put("waited_since", task.waitedSince().toString());
+                }
             }
             case Work.Job job -> {
                 stored.put("kind", "job").put("task_id", job.task().taskId());
                 ArrayNode notes = stored.putArray("notes");
                 job.notes().forEach(note -> notes.add(note.seq()));
                 storeDue(stored, job.due());
+                if (job.waitedSince() != null) {
+                    stored.put("waited_since", job.waitedSince().toString());
+                }
             }
         }
         return stored;
@@ -1310,7 +1344,7 @@ public class TurnRunner {
     private static void storeDue(ObjectNode stored, List<Work.Due> items) {
         ArrayNode due = stored.putArray("due");
         items.forEach(item -> due.addObject().put("schedule_id", item.schedule().scheduleId())
-                .put("due_at", item.dueAt().toString()).put("late", item.late()));
+                .put("due_at", item.dueAt().toString()).put("late", item.late()).put("waited", item.waited()));
     }
 
     /** @return {@code null} when what the turn worked on is no longer there */
@@ -1326,8 +1360,10 @@ public class TurnRunner {
         List<Work.Due> due = new ArrayList<>();
         for (JsonNode item : stored.path("due")) {
             schedules.find(run.tenantId(), run.inboxId(), item.path("schedule_id").asString()).ifPresent(schedule ->
-                    due.add(new Work.Due(schedule, Instant.parse(item.path("due_at").asString()), item.path("late").asBoolean())));
+                    due.add(new Work.Due(schedule, Instant.parse(item.path("due_at").asString()), item.path("late").asBoolean(),
+                            item.path("waited").asBoolean(false))));
         }
+        Instant waitedSince = parseInstant(stored.path("waited_since").asString(null), null);
         if ("job".equals(stored.path("kind").asString())) {
             Optional<Tasks.Task> task = tasks.find(run.tenantId(), run.inboxId(), stored.path("task_id").asString());
             if (task.isEmpty()) {
@@ -1337,7 +1373,7 @@ public class TurnRunner {
             for (JsonNode seq : stored.path("notes")) {
                 tasks.note(run.tenantId(), run.inboxId(), task.get().taskId(), seq.asInt()).ifPresent(told::add);
             }
-            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(task.get(), told, due);
+            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(task.get(), told, due, waitedSince);
         }
         List<AppEvent> happened = new ArrayList<>();
         for (JsonNode eventId : stored.path("events")) {
@@ -1347,7 +1383,7 @@ public class TurnRunner {
         for (JsonNode undo : stored.path("undos")) {
             undoOf(run, undo.path("conversation_id").asString(null), undo.path("message_id").asString(null)).ifPresent(undos::add);
         }
-        Work.Task task = new Work.Task(happened, due, reportsOf(run, stored), undos);
+        Work.Task task = new Work.Task(happened, due, reportsOf(run, stored), undos, waitedSince);
         return task.isEmpty() ? null : task;
     }
 
@@ -1426,6 +1462,9 @@ public class TurnRunner {
                             + "main agent is due" : followups + " follow-ups you set for yourself on a task of the user's main "
                             + "agent are due")
                     .append(". Call read_events to see ").append(followups == 1 ? "your note" : "your notes").append(".");
+        }
+        if (job.waitedSince() != null) {
+            text.append('\n').append(waited(job.waitedSince()));
         }
         text.append("\nWhat you write at the end of this turn is your report to the main agent, which decides what the user is "
                 + "told: say what you did and what you found. If you cannot go on without an answer, ask for it in the report "
@@ -1786,8 +1825,16 @@ public class TurnRunner {
         return switch (work) {
             case Work.Chat chat -> true;
             case Work.Task task -> TurnTools.askedFor(task);
-            case Work.Job job -> Tasks.BY_CONVERSATION.equals(job.task().authorizedBy())
-                    || Tasks.BY_USER.equals(job.task().authorizedBy());
+            case Work.Job job -> TurnTools.askedFor(job);
+        };
+    }
+
+    /** Whether the user waits for what the work brings: see {@link TurnTools#awaited(Work.Task)}. */
+    private static boolean awaited(Work work) {
+        return switch (work) {
+            case Work.Chat chat -> true;
+            case Work.Task task -> TurnTools.awaited(task);
+            case Work.Job job -> TurnTools.awaited(job);
         };
     }
 

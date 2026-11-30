@@ -33,7 +33,9 @@ public interface TurnHooks {
         /** The turn waits for people, its actions are on record; the Inbox has not suspended the run yet. */
         PARKING,
         /** The reply is stored and the turn is done; the Inbox has not been told. */
-        RESULT_STORED
+        RESULT_STORED,
+        /** The work of a run is put aside because the user's day has cost what it may; the Inbox has not been told. */
+        PUT_ASIDE
     }
 
     void at(Point point, ClaimedRun run);

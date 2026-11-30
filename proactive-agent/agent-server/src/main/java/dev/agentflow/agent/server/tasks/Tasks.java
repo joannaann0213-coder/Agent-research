@@ -164,9 +164,18 @@ public class Tasks {
         }
     }
 
-    /** @param readAt when a turn of the side the note is for ended having been given it; {@code null} until then */
+    /**
+     * @param readAt when a turn of the side the note is for ended having been given it; {@code null} until then
+     * @param asked for a word of the main agent to the worker: whether it was sent in a turn of the
+     *     user's, and so at the user's word
+     */
     public record Note(String taskId, int seq, String direction, String kind, String text, String runId, Instant createdAt,
-            Instant readAt) {
+            Instant readAt, boolean asked) {
+
+        public Note(String taskId, int seq, String direction, String kind, String text, String runId, Instant createdAt,
+                Instant readAt) {
+            this(taskId, seq, direction, kind, text, runId, createdAt, readAt, false);
+        }
 
         /** Who it is from, for people and for agents: the main agent, the worker, or this service. */
         public String from() {
@@ -698,9 +707,20 @@ public class Tasks {
      *     call of the run sent one before
      */
     public String message(Task task, String runId, int call, String text) {
+        return message(task, runId, call, text, false);
+    }
+
+    /** @param asked whether the main agent sends it in a turn of the user's: the worker's turn on it is then what the user asked for */
+    public String message(Task task, String runId, int call, String text, boolean asked) {
         Written written = write(task, TO_WORKER, MESSAGE, text, "msg:" + runId + ":" + call, runId);
         if (!written.created()) {
             return written.note().text();
+        }
+        if (asked) {
+            jdbc.sql("UPDATE task_note SET asked = true WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq")
+                    .param("appId", task.appId()).param("userId", task.userId()).param("taskId", task.taskId())
+                    .param("seq", written.note().seq())
+                    .update();
         }
         wakeWorker(task, written.note());
         moveTo(task, QUEUED, " AND status = 'idle'");
@@ -820,6 +840,19 @@ public class Tasks {
                     : report.substring(0, config.getMaxReport()) + "… [the report was cut off here]";
             Written written = write(task, TO_MAIN, REPORT, text, "report:" + runId, runId);
             if (written.created()) {
+                if (!given.isEmpty()) {
+                    // What the worker was told at the user's word, it answers to the user: its report is theirs to hear.
+                    jdbc.sql("""
+                            UPDATE task_note SET asked = true
+                             WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq
+                               AND EXISTS (SELECT 1 FROM task_note g
+                                            WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
+                                              AND g.seq IN (:given) AND g.asked)
+                            """)
+                            .param("appId", task.appId()).param("userId", task.userId()).param("taskId", task.taskId())
+                            .param("seq", written.note().seq()).param("given", given)
+                            .update();
+                }
                 wakeMain(task, written.note());
             }
         }
@@ -846,6 +879,16 @@ public class Tasks {
         if (!written.created()) {
             return;
         }
+        // That it failed on what the user's word had it do is the user's to hear as well.
+        jdbc.sql("""
+                UPDATE task_note SET asked = true
+                 WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq
+                   AND EXISTS (SELECT 1 FROM task_note g
+                                WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
+                                  AND g.direction = 'to_worker' AND g.read_at IS NULL AND g.seq < :seq AND g.asked)
+                """)
+                .param("appId", appId).param("userId", userId).param("taskId", task.taskId()).param("seq", written.note().seq())
+                .update();
         // What the failed turn had been given is gone with it.
         jdbc.sql("""
                 UPDATE task_note SET read_at = :now
@@ -1282,7 +1325,7 @@ public class Tasks {
             """;
 
     private static final String NOTES = """
-            SELECT task_id, seq, direction, kind, text, run_id, created_at, read_at FROM task_note
+            SELECT task_id, seq, direction, kind, text, run_id, created_at, read_at, asked FROM task_note
             """;
 
     private static Task task(ResultSet rs, int rowNumber) throws SQLException {
@@ -1295,6 +1338,7 @@ public class Tasks {
 
     private static Note note(ResultSet rs, int rowNumber) throws SQLException {
         return new Note(rs.getString("task_id"), rs.getInt("seq"), rs.getString("direction"), rs.getString("kind"),
-                rs.getString("text"), rs.getString("run_id"), Db.instant(rs, "created_at"), Db.instant(rs, "read_at"));
+                rs.getString("text"), rs.getString("run_id"), Db.instant(rs, "created_at"), Db.instant(rs, "read_at"),
+                rs.getBoolean("asked"));
     }
 }

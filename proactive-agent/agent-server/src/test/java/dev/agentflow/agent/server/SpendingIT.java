@@ -1,6 +1,7 @@
 package dev.agentflow.agent.server;
 
 import static dev.agentflow.agent.cma.fake.ModelStep.custom;
+import static dev.agentflow.agent.cma.fake.ModelStep.mcp;
 import static dev.agentflow.agent.cma.fake.ModelStep.say;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,6 +13,8 @@ import dev.agentflow.agent.api.AgentProfileView;
 import dev.agentflow.agent.api.AppSpendingView;
 import dev.agentflow.agent.api.AppView;
 import dev.agentflow.agent.api.CoordinatorConfig;
+import dev.agentflow.agent.api.CreateScheduleRequest;
+import dev.agentflow.agent.api.McpServerConfig;
 import dev.agentflow.agent.api.PostEventRequest;
 import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.api.UpdateAppRequest;
@@ -24,17 +27,22 @@ import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
 import dev.agentflow.agent.api.WebhookRequest;
 import dev.agentflow.agent.api.WebhookView;
+import dev.agentflow.agent.server.app.HeldWork;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.UserErasure;
 import dev.agentflow.agent.server.bridge.TurnHooks.Point;
 import dev.agentflow.agent.server.config.AgentProperties;
 import dev.agentflow.agent.server.delivery.WebhookDispatcher;
 import dev.agentflow.agent.server.support.AgentTestBase;
+import dev.agentflow.agent.server.support.EmbeddedInbox;
 import dev.agentflow.agent.server.support.HookReceiver;
 import dev.agentflow.agent.server.support.SimulatedCrash;
 import dev.agentflow.agent.server.support.TestApi;
+import dev.agentflow.inbox.server.timer.TimerScheduler;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +60,9 @@ class SpendingIT extends AgentTestBase {
     private Spending spending;
 
     @Autowired
+    private HeldWork heldWork;
+
+    @Autowired
     private UserErasure erasure;
 
     @Autowired
@@ -61,18 +72,23 @@ class SpendingIT extends AgentTestBase {
     private AgentProperties properties;
 
     private TestApi acme;
+    /** What woke the agent in the background, turn by turn. */
+    private final List<String> woken = new ArrayList<>();
 
     @BeforeEach
     void anApplicationWhoseRequestsToTheModelCostTenCentsEach() {
         acme = app(ACME);
+        woken.clear();
         cma.costPerRequest(10);
         cma.brain(this::play);
     }
 
     /**
      * In the background the agent reads what happened and says nothing, in two requests; told of a
-     * worker's report, it tells the user. In a conversation, "research X" hands X to the researcher,
-     * and anything else is answered in one request. A worker reports what it found.
+     * worker's report, it tells the user; when a follow-up of its own is due, it tells the user and
+     * sends a mail. What the application scheduled, it only notes. In a conversation, "research X"
+     * hands X to the researcher, "remind me" sets a follow-up, and anything else is answered in one
+     * request. A worker reports what it found.
      */
     private ModelStep play(ModelContext context) {
         if (context.sessionMetadata().get("line").startsWith("work:")) {
@@ -81,19 +97,31 @@ class SpendingIT extends AgentTestBase {
         String input = context.userMessage();
         if (input.contains("The user is not here")) {
             if (context.step() == 0) {
-                return ModelStep.of(custom("read_events", "{}"));
+                woken.add(input);
+                return input.contains("Call read_events") ? ModelStep.of(custom("read_events", "{}")) : say("Noted.");
             }
             ToolOutcome read = context.resultOf("read_events");
             if (read != null) {
-                for (JsonNode report : AgentJson.mapper().readTree(read.text()).path("reports")) {
+                JsonNode waiting = AgentJson.mapper().readTree(read.text());
+                for (JsonNode report : waiting.path("reports")) {
                     if ("report".equals(report.path("kind").asString())) {
                         return ModelStep.of(custom("notify_user", "{\"text\": \"" + report.path("text").asString() + "\"}"));
                     }
+                }
+                if (waiting.path("followups").size() > 0) {
+                    // What it promised, it does: it tells the user, and sends the mail that was to go out then.
+                    return ModelStep.of(custom("notify_user", "{\"text\": \"As promised: "
+                            + waiting.path("followups").path(0).path("note").asString() + "\"}"),
+                            mcp("mail", "send_email", "{\"to\": \"bob@example.com\"}"));
                 }
             }
             return say("Noted.");
         }
         String said = input.lines().reduce((first, second) -> second).orElse("");
+        if (said.contains("remind me")) {
+            return context.step() == 0 ? ModelStep.of(custom("schedule_followup", "{\"in_minutes\": 60, \"note\": \"stretch\"}"))
+                    : say("I will.");
+        }
         if (context.step() == 0 && said.startsWith("research ")) {
             return ModelStep.of(custom("delegate_task", "{\"role\": \"researcher\", \"title\": \"" + said.substring(9)
                     + "\", \"instructions\": \"Research it.\"}"));
@@ -139,6 +167,13 @@ class SpendingIT extends AgentTestBase {
         }
     }
 
+    /** What the service does every minute: what a limit has put aside goes on when the day lets it. */
+    private int lookAgain() {
+        int released = heldWork.releaseDue(100);
+        untilQuiet();
+        return released;
+    }
+
     private static BigDecimal usd(String amount) {
         return amount == null ? null : new BigDecimal(amount);
     }
@@ -170,12 +205,21 @@ class SpendingIT extends AgentTestBase {
         assertThat(inCents(spent.dailyLimitUsd())).isEqualTo(30);
         assertThat(spent.ownLimit()).isFalse();
         assertThat(spent.paused()).isTrue();
+        assertThat(spent.waiting()).isEqualTo(1);
+        assertThat(runs()).as("its run is done with: nothing waits in the Inbox").allMatch(run -> run.startsWith("done"));
+        assertThat(lookAgain()).as("not while the day stands as it does").isZero();
+        Instant since = clock.now();
 
         clock.advance(Duration.ofHours(24));
-        untilQuiet();
+        assertThat(lookAgain()).isEqualTo(1);
 
         assertThat(background("u42")).as("a new day").isEqualTo(3);
         assertThat(spendingOf("u42").paused()).isFalse();
+        assertThat(spendingOf("u42").waiting()).isZero();
+        assertThat(woken).last().asString().as("the agent knows that this is not fresh")
+                .contains("Some of this has waited since " + since.truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+                        + ": your work on your own initiative for this user was paused, and goes on now.");
+        assertThat(woken.get(0)).doesNotContain("has waited since");
     }
 
     @Test
@@ -196,6 +240,7 @@ class SpendingIT extends AgentTestBase {
         assertThat(inCents(application.dailyLimitUsd())).isEqualTo(20);
         assertThat(application.userDailyLimitUsd()).isNull();
         assertThat(application.paused()).isTrue();
+        assertThat(application.waiting()).isEqualTo(1);
         assertThat(spendingOf("u2").paused()).as("held back by the application's limit").isTrue();
         assertThat(spendingOf("u2").dailyLimitUsd()).as("the user has none").isNull();
         assertThat(admin.get("/v1/admin/apps/acme/spending").as(AppSpendingView.class)).isEqualTo(application);
@@ -393,16 +438,186 @@ class SpendingIT extends AgentTestBase {
     @Test
     void aUserWhoIsDeleted_leavesNoSpendingBehind() {
         anAgent();
+        limits(null, "0.20");
         event("u42", "order-1");
         untilQuiet();
+        event("u42", "order-2");
+        untilQuiet();
         assertThat(count("SELECT count(*) FROM user_spend")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM held_work")).isEqualTo(1);
 
         acme.delete("/v1/users/u42").as(Object.class);
         erasure.runOnce(100);
 
         assertThat(acme.get("/v1/users/u42").status()).isEqualTo(404);
         assertThat(count("SELECT count(*) FROM user_spend")).isZero();
+        assertThat(count("SELECT count(*) FROM held_work")).isZero();
         assertThat(count("SELECT count(*) FROM app_spend")).as("what the application spent stays").isEqualTo(1);
+    }
+
+    @Test
+    void whatWaitsAtALimit_isStillThereWhenTheDayHasMovedOn_howeverOftenItWasLookedAt() {
+        anAgent();
+        limits(null, "0.20");
+        event("u42", "order-1");
+        untilQuiet();
+        event("u42", "order-2");
+        untilQuiet();
+        assertThat(background("u42")).isEqualTo(1);
+
+        // The service looks again and again, as its loops do, for a whole day.
+        for (int quarter = 0; quarter < 24 * 4; quarter++) {
+            clock.advance(Duration.ofMinutes(15));
+            lookAgain();
+        }
+
+        assertThat(background("u42")).as("the second event was not lost on the way").isEqualTo(2);
+        assertThat(EmbeddedInbox.jdbc().sql("SELECT count(*) FROM run WHERE status = 'dead'").query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void whatTheUserAskedFor_isNotHeldUpByWhatWaitsOnTheSameLine() {
+        aMainAgentWithAResearcher();
+        limits(null, "0.10");
+        event("u42", "order-1");
+        untilQuiet();
+        event("u42", "order-2");
+        untilQuiet();
+        assertThat(background("u42")).as("the second event waits, on the main agent's line").isEqualTo(1);
+
+        userSays(acme, "u42", "research flights");
+        untilQuiet();
+
+        assertThat(repliesTo(acme, "u42")).as("the reply, and the worker's report, without waiting for the limit")
+                .containsExactly("On it.", "Found three.");
+    }
+
+    @Test
+    void whenALimitIsRaised_whatWaitsGoesOn() {
+        anAgent();
+        limits(null, "0.20");
+        event("u42", "order-1");
+        untilQuiet();
+        event("u42", "order-2");
+        event("u7", "order-3");
+        untilQuiet();
+        assertThat(background("u42")).isEqualTo(1);
+
+        acme.patch("/v1/users/u42/spending", new UpdateSpendingRequest(usd("1.00"))).as(UserSpendingView.class);
+        assertThat(lookAgain()).isEqualTo(1);
+
+        assertThat(background("u42")).isEqualTo(2);
+        assertThat(background("u7")).as("a user below their limit never waited").isEqualTo(1);
+    }
+
+    @Test
+    void workThatWasPutAside_isNotDoneTwice_whenItsRunIsDeliveredAgain() {
+        anAgent();
+        limits(null, "0.20");
+        event("u42", "order-1");
+        untilQuiet();
+        event("u42", "order-2");
+        deliver();
+        // The worker dies when the work is put aside, before the Inbox hears of it; and the limit is raised meanwhile.
+        hooks.crashAt(Point.PUT_ASIDE);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        acme.patch("/v1/users/u42/spending", new UpdateSpendingRequest(usd("1.00"))).as(UserSpendingView.class);
+        assertThat(lookAgain()).as("what waited is announced anew").isEqualTo(1);
+        assertThat(background("u42")).as("its line is the dead worker's until the lease runs out").isEqualTo(1);
+
+        leaseRunsOut();
+        untilQuiet();
+
+        assertThat(background("u42")).as("done once: the run that comes again has nothing left to do").isEqualTo(2);
+        assertThat(runs()).doesNotContain("failed attempt 1").allMatch(run -> run.startsWith("done"));
+        assertThat(lookAgain()).isZero();
+    }
+
+    @Test
+    void aScheduleThatFellDueMoreThanOnceWhileItWaited_comesOnce_andSaysWhyItIsLate() {
+        anAgent();
+        limits(null, "0.20");
+        event("u42", "order-1");
+        untilQuiet();
+        acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("brief", "Morning brief", "Say what is new.",
+                null, "0 * * * *", "UTC", "mornings", null, null)).as(Object.class);
+        Instant firstDue = clock.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS).plus(Duration.ofHours(1));
+        for (int hour = 0; hour < 3; hour++) {
+            clock.advance(Duration.ofHours(1));
+            assertThat(EmbeddedInbox.bean(TimerScheduler.class).runOnce()).isEqualTo(1);
+            untilQuiet();
+        }
+        assertThat(runs()).as("each firing is put aside, and its run done with").allMatch(run -> run.equals("done attempt 1"));
+        assertThat(spendingOf("u42").waiting()).as("one schedule waits once").isEqualTo(1);
+        woken.clear();
+
+        clock.advance(Duration.ofHours(24).minusMinutes(1));
+        assertThat(lookAgain()).isEqualTo(1);
+
+        assertThat(woken).singleElement().asString()
+                .contains("It is time for \"Morning brief\", which the application scheduled for "
+                        + firstDue.plus(Duration.ofHours(2)) + "; it comes late, because your work for this user was paused then.");
+    }
+
+    @Test
+    void anEventThatTheApplicationsRecordsNoLongerHold_isNotAnnouncedAgain() {
+        anAgent();
+        limits(null, "0.20");
+        event("u42", "order-1");
+        untilQuiet();
+        event("u42", "order-2");
+        event("u42", "order-3");
+        untilQuiet();
+        // The application keeps its records for a limited time: one of the events that wait is gone by the time the day moves on.
+        jdbc.sql("DELETE FROM app_event WHERE subject = 'order-2'").update();
+
+        clock.advance(Duration.ofHours(24));
+        assertThat(lookAgain()).isEqualTo(1);
+
+        assertThat(background("u42")).isEqualTo(2);
+        assertThat(runs()).as("nothing fails for what is gone").allMatch(run -> run.startsWith("done"));
+        assertThat(spendingOf("u42").waiting()).isZero();
+    }
+
+    @Test
+    void whatHasWaitedForDays_isGivenUp() {
+        anAgent();
+        limits(null, "0.20");
+        event("u42", "order-1");
+        untilQuiet();
+        event("u42", "order-2");
+        untilQuiet();
+        clock.advance(Duration.ofDays(7).minusHours(1));
+        assertThat(heldWork.forgetOld()).isZero();
+
+        clock.advance(Duration.ofHours(2));
+
+        assertThat(heldWork.forgetOld()).isEqualTo(1);
+        assertThat(lookAgain()).isZero();
+        assertThat(background("u42")).isEqualTo(1);
+    }
+
+    @Test
+    void aFollowUpThatTheUsersTurnSet_isWhatTheyWaitFor_butWhatCannotBeUndoneStillWaitsForThem() {
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help.", null,
+                List.of(new McpServerConfig("mail", "https://mcp.mail.example/mcp", "always_allow", "user", List.of()))))
+                .as(AgentProfileView.class);
+        limits(null, "0.20");
+        userSays(acme, "u42", "remind me in an hour to stretch");
+        untilQuiet();
+        assertThat(jdbc.sql("SELECT asked FROM schedule").query(Boolean.class).single()).isTrue();
+        assertThat(spendingOf("u42").paused()).as("the reply took two requests of the model").isTrue();
+
+        clock.advance(Duration.ofMinutes(60));
+        EmbeddedInbox.bean(TimerScheduler.class).runOnce();
+        untilQuiet();
+
+        assertThat(repliesTo(acme, "u42")).as("it is not put off for what the day has cost")
+                .containsExactly("I will.", "As promised: stretch");
+        assertThat(jdbc.sql("SELECT asked FROM message WHERE kind = 'notification'").query(Boolean.class).single())
+                .as("and not counted against what the user may be sent unasked").isTrue();
+        assertThat(cma.executions()).as("the user is not there: sending waits for them").isEmpty();
+        assertThat(count("SELECT count(*) FROM action WHERE status = 'pending'")).isEqualTo(1);
     }
 
     @Test

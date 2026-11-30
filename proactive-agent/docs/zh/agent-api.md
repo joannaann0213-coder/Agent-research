@@ -282,7 +282,7 @@ curl -s -X PUT $API/v1/users/u42/credentials/notes -H "Authorization: Bearer $KE
 | `coordinator` | 让这个 agent 成为主 agent。`workers` 列出它可以把工作交给谁：每一项有 `role`、扮演这个角色的 `agent` 的 key、告诉主 agent 这个角色用来做什么的 `description`，需要时还有 `start`，规定这个角色的任务何时可以开始。`proactivity` 规定用户没说过时主 agent 的主动程度：不设就是 `proactive` |
 
 `reversible_tools` 里没有列出的工具，都算作效果不能撤销的工具。在 `always_allow` 或 `auto` 下，用户要求的工作会直接用它：用户的会话里，
-由此而来的后台工作里，以及用户要求过或确认过的任务里。agent 主动去做时，它要先等审批人同意；主 agent 的 session 要随时为用户待命、不等任何人，
+由此而来的后台工作里，用户要求过或确认过的任务里，以及 worker 按主 agent 转达的用户的话去做的事里。agent 主动去做时，它要先等审批人同意；主 agent 的 session 要随时为用户待命、不等任何人，
 所以这样的调用会被拒绝，主 agent 改为向用户提议。可以撤销的工具，不论在哪里调用，都按服务器的 `approval` 来。所以应用把只读、起草、归档之类的工具列出来，agent
 就可以自己先做，再告诉用户。
 
@@ -503,9 +503,12 @@ curl -s $API/v1/spending -H "Authorization: Bearer $KEY"
 curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
 ```
 
-- 到了上限，agent 主动要做的事先等着：不是由用户要求的事引出的后台回合，以及没人要求过的任务上的 worker 回合。每 15 分钟再看一次（`agent.spending.recheck`），
-  等这一天往前走得够远了就继续。什么都不会被丢掉。
-- 用户要求的事照常进行：用户的会话、用户要求过或确认过的任务，以及主 agent 对这些任务汇报的处理。用户永远会得到回答，已经开始的回合也不会被中途打断。
+- 到了上限，agent 主动要做的事先等着：不是由用户要求的事引出的后台回合，以及没人要求过的任务上的 worker 回合。服务把这些工作先放在一边，
+  两个花费接口里的 `waiting` 说明有多少在等。这一天往前走得够远，或者上限被调高之后，它们在一分钟内（`agent.spending.recheck`）继续；
+  agent 会被告知这些工作等过，以及从什么时候开始等的。期间多次到点的定时计划只来一次。等了七天（`agent.spending.hold-for`）的工作会被放弃：
+  到那时它已经过时了。
+- 用户要求的事照常进行：用户的会话、用户要求过或确认过的任务、主 agent 对这些任务汇报的处理、用户让主 agent 转给 worker 的话，以及用户用撤销按钮要求撤销的事。
+  用户在等的事也一样：agent 在回答用户时给自己设的跟进（比如提醒）到点就来。用户永远会得到回答，已经开始的回合也不会被中途打断。
 - 用户的上限是用户自己的；没有的话就用应用给每个用户的上限。应用给全部用户的总上限同时生效。
 - 上限快到时（80%，`agent.spending.near-at`）和已经到达时，应用会收到 `spending.limit` 更新，各一天一次：`scope` 是 `user` 或 `app`，
   `level` 是 `near` 或 `reached`，并带有 `limit_usd` 和 `spent_usd`。应用的总上限，随着让它到达上限的那一轮所属的用户发出。用户自己的客户端永远看不到这些更新，

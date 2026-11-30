@@ -12,7 +12,9 @@ import java.math.BigDecimal;
  * @param ownLimit whether {@code dailyLimitUsd} is the user's own
  * @param paused whether the agents' own work for the user waits, because the user's limit or the
  *     application's is reached
+ * @param waiting how many pieces of the agents' own work for the user wait for a limit to let them
+ *     go on
  */
 public record UserSpendingView(String userId, BigDecimal spentUsd, BigDecimal dailyLimitUsd, boolean ownLimit,
-        boolean paused) {
+        boolean paused, long waiting) {
 }

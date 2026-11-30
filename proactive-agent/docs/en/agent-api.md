@@ -344,7 +344,8 @@ from the next call on. With a refresh token, the platform renews the access toke
 
 A tool that `reversible_tools` does not name counts as one whose effect cannot be undone. With
 `always_allow` or `auto`, it runs for what the user asked for: in their conversation, in the work in
-the background that follows from it, and in a task that they asked for or confirmed. On the agent's
+the background that follows from it, in a task that they asked for or confirmed, and in what a
+worker does at a word that the main agent passed on from them. On the agent's
 own initiative it waits for the approver first; and a main agent, whose session stands by for the
 user and waits for nobody, is declined such a call and proposes it to the user instead. A tool that
 can be undone has the server's `approval`, wherever it is called. So an application names the tools
@@ -624,12 +625,17 @@ curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
 ```
 
 - At a limit, what an agent would do unasked waits: a turn in the background that nothing the user
-  asked for led to, and a worker's turn on a task that nobody asked for. It is looked at again every
-  15 minutes (`agent.spending.recheck`), and goes on once the day has moved on far enough. Nothing
-  is dropped.
+  asked for led to, and a worker's turn on a task that nobody asked for. The service puts that work
+  aside, and `waiting` in the two spending calls says how much of it there is. It goes on within a
+  minute (`agent.spending.recheck`) of the day having moved on far enough, or of a limit being
+  raised; the agent is told that it waited, and since when. A schedule that fell due more than once
+  meanwhile comes once. What has waited for seven days (`agent.spending.hold-for`) is given up: it
+  is stale by then.
 - Whatever the user asked for goes on: their conversations, the tasks they asked for or confirmed,
-  and what the main agent does with the reports of those. A user is never left without an answer,
-  and a turn that has begun is never cut short.
+  what the main agent does with the reports of those, what it passes on to a worker when the user
+  tells it to, and what they have undone with the undo button. So does what they wait for: a
+  follow-up that the agent set while answering them, such as a reminder, comes when it is due. A
+  user is never left without an answer, and a turn that has begun is never cut short.
 - A user's limit is their own, or else the application's for each user. The application's limit for
   all its users holds as well.
 - The application is told with a `spending.limit` update when a limit is near (80 percent,

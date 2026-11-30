@@ -80,11 +80,13 @@ public class Schedules {
      *     another agent, to which the main agent's line hands it as a task each time it is due
      * @param subject for a schedule that a main agent's line hands to another agent: the subject its
      *     task is kept under; {@code null} for every other schedule
+     * @param asked for a follow-up: whether a turn of the user's set it, or one that followed from
+     *     such a turn. The user waits for what it brings
      */
     public record Schedule(String appId, String userId, String scheduleId, String createdBy, String kind, String name,
             String instructions, String note, int chain, String mergeKey, String agentKey, String conversationId,
             Instant fireAt, String cron, String timeZone, String fingerprint, String timerId, String state,
-            Instant lastFiredAt, Instant createdAt, String subject) {
+            Instant lastFiredAt, Instant createdAt, String subject, boolean asked) {
 
         public boolean followup() {
             return BY_AGENT.equals(createdBy);
@@ -98,7 +100,7 @@ public class Schedules {
         /** The same schedule, with the subject that its work is kept under when a main agent hands it to a worker. */
         public Schedule withSubject(String ofLine) {
             return new Schedule(appId, userId, scheduleId, createdBy, kind, name, instructions, note, chain, mergeKey, agentKey,
-                    conversationId, fireAt, cron, timeZone, fingerprint, timerId, state, lastFiredAt, createdAt, ofLine);
+                    conversationId, fireAt, cron, timeZone, fingerprint, timerId, state, lastFiredAt, createdAt, ofLine, asked);
         }
 
         /** The subject of the line it falls due on, when that is a subject's line; {@code null} otherwise. */
@@ -116,9 +118,13 @@ public class Schedules {
     public record Created(ScheduleView schedule, boolean created) {
     }
 
-    /** A follow-up the agent asks for. */
+    /**
+     * A follow-up the agent asks for.
+     *
+     * @param asked whether the turn that sets it is what the user asked for or waits for
+     */
     public record Followup(String scheduleId, String mergeKey, String agentKey, String conversationId, Instant fireAt,
-            String note, int chain) {
+            String note, int chain, boolean asked) {
     }
 
     private final JdbcClient jdbc;
@@ -341,6 +347,11 @@ public class Schedules {
         insert(appId, userId, followup.scheduleId(), BY_AGENT, CreateTimerRequest.ONCE, null, null, followup.note(),
                 followup.chain(), followup.mergeKey(), followup.agentKey(), followup.conversationId(), followup.fireAt(), null,
                 null, followup.scheduleId(), null);
+        if (followup.asked()) {
+            jdbc.sql("UPDATE schedule SET asked = true WHERE app_id = :appId AND user_id = :userId AND schedule_id = :scheduleId")
+                    .param("appId", appId).param("userId", userId).param("scheduleId", followup.scheduleId())
+                    .update();
+        }
         return true;
     }
 
@@ -443,7 +454,8 @@ public class Schedules {
 
     private static final String SELECT = """
             SELECT app_id, user_id, schedule_id, created_by, kind, name, instructions, note, chain, merge_key, agent_key,
-                   conversation_id, fire_at, cron, time_zone, fingerprint, timer_id, state, last_fired_at, created_at, subject
+                   conversation_id, fire_at, cron, time_zone, fingerprint, timer_id, state, last_fired_at, created_at, subject,
+                   asked
               FROM schedule
             """;
 
@@ -453,6 +465,6 @@ public class Schedules {
                 rs.getString("note"), rs.getInt("chain"), rs.getString("merge_key"), rs.getString("agent_key"),
                 rs.getString("conversation_id"), Db.instant(rs, "fire_at"), rs.getString("cron"), rs.getString("time_zone"),
                 rs.getString("fingerprint"), rs.getString("timer_id"), rs.getString("state"), Db.instant(rs, "last_fired_at"),
-                Db.instant(rs, "created_at"), rs.getString("subject"));
+                Db.instant(rs, "created_at"), rs.getString("subject"), rs.getBoolean("asked"));
     }
 }

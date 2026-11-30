@@ -121,7 +121,7 @@ class TurnTools {
             case PlatformTools.SCHEDULE_FOLLOWUP -> scheduleFollowup(run, turn, line, work, call.input(), ordinal);
             case PlatformTools.DELEGATE_TASK -> delegateTask(run, turn, line, work, call.input(), ordinal);
             case PlatformTools.START_TASK -> startTask(turn, line, work, call.input());
-            case PlatformTools.MESSAGE_WORKER -> messageWorker(run, turn, line, call.input(), ordinal);
+            case PlatformTools.MESSAGE_WORKER -> messageWorker(run, turn, line, work, call.input(), ordinal);
             case PlatformTools.LIST_TASKS -> listTasks(line);
             case PlatformTools.CLOSE_TASK -> closeTask(turn, line, call.input());
             case PlatformTools.SET_PROACTIVITY -> setProactivity(turn, line, work, call.input());
@@ -514,7 +514,7 @@ class TurnTools {
         }
         boolean askFirst = input.path("ask_first").asBoolean(false);
         // A turn that the user began is the user's word; anything else is the main agent's own initiative.
-        boolean userTurn = work instanceof Work.Chat;
+        boolean userTurn = usersWord(work);
         // What comes of work the user asked for is still theirs: a call it leads to is not put before them unasked.
         boolean forTheUser = userTurn || work instanceof Work.Task background && askedFor(background);
         int maxActive = coordinator.maxActiveTasks() == null ? Tasks.DEFAULT_MAX_ACTIVE : coordinator.maxActiveTasks();
@@ -611,7 +611,7 @@ class TurnTools {
         });
     }
 
-    private Answer messageWorker(ClaimedRun run, Turn turn, Threads.Thread line, JsonNode input, int ordinal) {
+    private Answer messageWorker(ClaimedRun run, Turn turn, Threads.Thread line, Work work, JsonNode input, int ordinal) {
         String refusal = notAMainAgent(line);
         if (refusal != null) {
             return Answer.failed("Not sent: " + refusal);
@@ -639,7 +639,8 @@ class TurnTools {
                 return Answer.failed("Not sent: the task has not started, because the user has not confirmed it yet. If it "
                         + "should be different, close it and delegate it anew.");
             }
-            String sentBefore = tasks.message(task.get(), run.runId(), ordinal, text);
+            // In a turn of the user's the main agent passes on the user's word, whoever began the worker's task.
+            String sentBefore = tasks.message(task.get(), run.runId(), ordinal, text, usersWord(work));
             if (sentBefore != null && !sentBefore.equals(text)) {
                 return Answer.ok(again("Not sent again", "you had sent the worker this already: \"" + excerptOf(sentBefore) + "\"",
                         "Send what is new in another message."));
@@ -691,7 +692,40 @@ class TurnTools {
         return !task.undos().isEmpty() || task.reports().stream().anyMatch(report ->
                 (Tasks.REPORT.equals(report.note().kind()) || Tasks.FAILURE.equals(report.note().kind()))
                         && (Tasks.BY_CONVERSATION.equals(report.task().authorizedBy())
-                                || Tasks.BY_USER.equals(report.task().authorizedBy())));
+                                || Tasks.BY_USER.equals(report.task().authorizedBy())
+                                // or the worker answers what the main agent passed on to it at the user's word
+                                || report.note().asked()));
+    }
+
+    /**
+     * Whether the turn is the user's own word: they wrote, or they asked with the undo button to have
+     * something undone. What the main agent hands to a worker in such a turn, it hands on at the
+     * user's word.
+     */
+    static boolean usersWord(Work work) {
+        return work instanceof Work.Chat || work instanceof Work.Task task && !task.undos().isEmpty();
+    }
+
+    /**
+     * Whether the user waits for what a turn in the background brings: it follows what they asked
+     * for, or a follow-up is due that a turn of theirs set. Such a turn is not put off for what the
+     * day has cost, and what it tells the user is not counted against what they may be sent unasked.
+     * A tool whose effect cannot be undone is another matter: the user is not there when a follow-up
+     * is due, so for that only {@link #askedFor} counts.
+     */
+    static boolean awaited(Work.Task task) {
+        return askedFor(task) || task.due().stream().anyMatch(item -> item.schedule().asked());
+    }
+
+    /** The same for a worker's turn: its task, or what it is told now, is the user's word, or such a follow-up is due. */
+    static boolean awaited(Work.Job job) {
+        return askedFor(job) || job.due().stream().anyMatch(item -> item.schedule().asked());
+    }
+
+    /** Whether a worker's turn is what the user asked for: they asked for its task, or confirmed it, or what it is told now is their word. */
+    static boolean askedFor(Work.Job job) {
+        return Tasks.BY_CONVERSATION.equals(job.task().authorizedBy()) || Tasks.BY_USER.equals(job.task().authorizedBy())
+                || job.notes().stream().anyMatch(Tasks.Note::asked);
     }
 
     private Answer listTasks(Threads.Thread line) {
@@ -837,8 +871,14 @@ class TurnTools {
         }
         String conversationId = work instanceof Work.Task task ? task.conversationId() : line.conversationId();
         // The same call of the same run always has this id, in whatever session and at whatever attempt it is made.
+        // A follow-up that a turn of the user's sets, or a turn they wait for, is something they wait for in its turn.
+        boolean asked = switch (work) {
+            case Work.Chat chat -> true;
+            case Work.Task task -> awaited(task);
+            case Work.Job job -> awaited(job);
+        };
         Schedules.Followup followup = new Schedules.Followup("fu-" + run.runId() + "-" + ordinal, line.mergeKey(), line.agentKey(),
-                conversationId, fireAt, note, chain);
+                conversationId, fireAt, note, chain, asked);
         Answer instead = tx.execute(status -> {
             users.lock(line.appId(), line.userId());
             turns.stillHeld(turn);
@@ -911,7 +951,7 @@ class TurnTools {
             // What a user is sent in a day has a limit, and a lower one for a user who wants it quiet. It is for what
             // the agent sends unasked. What came of work they asked for themselves is what they are waiting for: it
             // is not held back, and does not count towards the limit.
-            boolean asked = askedFor(task);
+            boolean asked = awaited(task);
             if (!asked) {
                 // What a main agent asked the user unasked counts as well: it reaches them the same way.
                 Instant since = clock.now().minus(QUOTA_WINDOW);

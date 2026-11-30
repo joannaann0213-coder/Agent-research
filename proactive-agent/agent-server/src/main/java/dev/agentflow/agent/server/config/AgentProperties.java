@@ -1023,8 +1023,11 @@ public class AgentProperties {
     /** What happens when what an application's users cost comes to a limit. */
     public static class Spending {
 
-        /** How long the agents' own work waits, while a limit holds it back, before it is looked at again. */
-        private Duration recheck = Duration.ofMinutes(15);
+        /** How often the service looks whether the work that a limit holds back can go on. */
+        private Duration recheck = Duration.ofMinutes(1);
+
+        /** For how long work that a limit holds back waits at most. What has waited longer is given up: it is stale by then. */
+        private Duration holdFor = Duration.ofDays(7);
 
         /** From what part of a limit on the application is told that the limit is near: 0.8 is 80 percent. */
         private double nearAt = 0.8;
@@ -1035,6 +1038,14 @@ public class AgentProperties {
 
         public void setRecheck(Duration recheck) {
             this.recheck = recheck;
+        }
+
+        public Duration getHoldFor() {
+            return holdFor;
+        }
+
+        public void setHoldFor(Duration holdFor) {
+            this.holdFor = holdFor;
         }
 
         public double getNearAt() {

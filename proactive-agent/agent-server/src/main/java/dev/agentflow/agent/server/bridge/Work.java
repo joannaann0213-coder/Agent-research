@@ -33,11 +33,18 @@ sealed interface Work {
      *     it how its tasks stand. Everything that no turn of it has been given yet, not only what woke
      *     this one; empty on any other line
      * @param undos what the user asked, with the undo button of a notification, to have undone
+     * @param waitedSince when some of it was put aside because the user's day had cost what it may;
+     *     {@code null} when none of it waited
      */
-    record Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports, List<Undo> undos) implements Work {
+    record Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports, List<Undo> undos, Instant waitedSince)
+            implements Work {
 
         Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports) {
-            this(events, due, reports, List.of());
+            this(events, due, reports, List.of(), null);
+        }
+
+        Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports, List<Undo> undos) {
+            this(events, due, reports, undos, null);
         }
 
         /**
@@ -78,8 +85,14 @@ sealed interface Work {
      *
      * @param notes what the main agent sent and this turn is given; empty when only a follow-up is due
      * @param due the worker's own follow-ups that are due
+     * @param waitedSince when some of it was put aside because the user's day had cost what it may;
+     *     {@code null} when none of it waited
      */
-    record Job(Tasks.Task task, List<Tasks.Note> notes, List<Due> due) implements Work {
+    record Job(Tasks.Task task, List<Tasks.Note> notes, List<Due> due, Instant waitedSince) implements Work {
+
+        Job(Tasks.Task task, List<Tasks.Note> notes, List<Due> due) {
+            this(task, notes, due, null);
+        }
 
         /** How many follow-ups in a row led to this turn; 0 when the main agent started it. */
         int chain() {
@@ -100,9 +113,15 @@ sealed interface Work {
      * A schedule that is due.
      *
      * @param dueAt when it was due
-     * @param late whether it comes late, because the service was not running when it was due
+     * @param late whether it comes late
+     * @param waited whether it comes late because the user's day had cost what it may, rather than
+     *     because the service was not running when it was due
      */
-    record Due(Schedule schedule, Instant dueAt, boolean late) {
+    record Due(Schedule schedule, Instant dueAt, boolean late, boolean waited) {
+
+        Due(Schedule schedule, Instant dueAt, boolean late) {
+            this(schedule, dueAt, late, false);
+        }
     }
 
     private static int chain(List<Due> due) {

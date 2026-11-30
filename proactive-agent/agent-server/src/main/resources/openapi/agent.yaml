@@ -3589,7 +3589,7 @@ components:
 
     AppSpendingView:
       type: object
-      required: [spent_usd, paused]
+      required: [spent_usd, paused, waiting]
       properties:
         spent_usd:
           type: number
@@ -3603,10 +3603,16 @@ components:
         paused:
           type: boolean
           description: Whether the application's limit is reached, so that its agents' own work waits.
+        waiting:
+          type: integer
+          format: int64
+          description: |
+            How many pieces of the agents' own work wait, over all users, for a limit to let them go
+            on: events, schedules that fell due, and what workers have to say or were told.
 
     UserSpendingView:
       type: object
-      required: [user_id, spent_usd, own_limit, paused]
+      required: [user_id, spent_usd, own_limit, paused, waiting]
       properties:
         user_id:
           type: string
@@ -3626,6 +3632,10 @@ components:
           description: |
             Whether the agents' own work for the user waits, because the user's limit or the
             application's is reached. It goes on as the day moves on, by the hour.
+        waiting:
+          type: integer
+          format: int64
+          description: How many pieces of the agents' own work for the user wait for a limit to let them go on.
 
     UpdateSpendingRequest:
       type: object

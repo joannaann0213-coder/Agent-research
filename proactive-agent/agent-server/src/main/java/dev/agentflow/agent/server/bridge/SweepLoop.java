@@ -1,6 +1,7 @@
 package dev.agentflow.agent.server.bridge;
 
 import dev.agentflow.agent.server.actions.ActionDesk;
+import dev.agentflow.agent.server.app.HeldWork;
 import dev.agentflow.agent.server.app.Retention;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.UserErasure;
@@ -23,15 +24,17 @@ public class SweepLoop {
     private final UserErasure erasure;
     private final Retention retention;
     private final Spending spending;
+    private final HeldWork heldWork;
 
     public SweepLoop(TurnSweeper sweeper, Tasks tasks, ActionDesk actions, UserErasure erasure, Retention retention,
-            Spending spending) {
+            Spending spending, HeldWork heldWork) {
         this.sweeper = sweeper;
         this.tasks = tasks;
         this.actions = actions;
         this.erasure = erasure;
         this.retention = retention;
         this.spending = spending;
+        this.heldWork = heldWork;
     }
 
     @Scheduled(fixedDelayString = "${agent.sweep.interval:30s}")
@@ -58,5 +61,12 @@ public class SweepLoop {
     void oldRecords() {
         retention.runOnce();
         spending.forgetOld();
+        heldWork.forgetOld();
+    }
+
+    /** What a limit on what users cost has put aside goes on when the day lets it. */
+    @Scheduled(fixedDelayString = "${agent.spending.recheck:1m}")
+    void workThatWaits() {
+        heldWork.releaseDue(BATCH);
     }
 }

@@ -183,14 +183,26 @@ does not name, always waits on the platform, whatever the server's `approval`; t
 undone have the server's policy there. The service decides such a call itself. When the work is
 what the user asked for (their conversation, a turn in the background that brings the report of a
 task they asked for, a task they asked for or confirmed) it confirms the call at once, unless the
-server's `approval` is `always_ask`. Otherwise the call becomes an action for the server's
+server's `approval` is `always_ask`. The user's word travels with what is said: a word that the main
+agent sends a worker in a turn of the user's, because they wrote or pressed the undo button, is
+marked as asked for, whoever began the worker's task, and so is the worker's report on it; and a
+task that the main agent begins in a turn of an undo starts at the user's word. Otherwise the call becomes an action for the server's
 approver, as any call that needs an approval; in a main agent's own session it is declined, with a
 word to propose it to the user, because that session waits for nobody.
 
-What a user may cost in a day is checked before a turn begins, and only for work that nobody asked
-for: a turn that no request of the user led to (the rule is the one above, for the tools that cannot
-be undone). At a limit its run goes back to the Inbox deferred, which costs it no attempt, for
-`agent.spending.recheck`; no turn is opened for it. What turns cost is added up by the hour, for
+What a user may cost in a day is checked before a turn begins, and only for work that the user
+neither asked for nor waits for. The rule is the one above, for the tools that cannot be undone,
+and one thing more: a follow-up that the agent set in a turn of the user's, or in one they waited
+for, is something they wait for when it is due. It is not put off, and what it tells them is not
+counted against what they may be sent unasked; a tool that cannot be undone still waits for them
+then, because they are not there. At a limit the work of a run is put aside in the service's own
+table `held_work`, and the run is acknowledged; no turn is opened for it. A run that waited in the
+Inbox would be handed back only so often before the Inbox gave it up, and would hold up whatever
+else comes in on its line, the report of a task that the user asked for among it. Every
+`agent.spending.recheck` the service looks which users' day lets their agents go on, and announces
+what waits for them to the Inbox anew, as events of the same lines; its rows stay as released for
+two days, so that a late delivery of the old run does not do the work a second time. What has
+waited longer than `agent.spending.hold-for` is given up. What turns cost is added up by the hour, for
 each user and for the application, in the transaction that charges the turn, so that a day is a sum
 of 24 rows. The same transaction tells the application, with an update of the user, when a limit is
 near or reached; the user and the application each keep when they were last told, so that they are
@@ -344,7 +356,8 @@ Every setting is under `agent.*` and can be set by environment variable.
 | `agent.tasks.proactivity` | `proactive` | How forward a main agent is with a user who has not said, where the agent's own configuration does not say either: `proactive`, `balanced` or `quiet` |
 | `agent.notify.per-user-per-day` | `20` | Notifications in 24 hours for a user, not counting what came of work they asked for |
 | `agent.notify.quiet-per-user-per-day` | `5` | Notifications in 24 hours for a user who wants their main agent quiet, not counting what came of work they asked for |
-| `agent.spending.recheck` | `15m` | How long the agents' own work waits, while a limit on what users cost holds it back, before it is looked at again |
+| `agent.spending.recheck` | `1m` | How often the service looks whether the work that a limit on what users cost holds back can go on |
+| `agent.spending.hold-for` | `7d` | For how long such work waits at most; what has waited longer is given up |
 | `agent.spending.near-at` | `0.8` | From what part of a limit on what users cost the application is told that the limit is near |
 | `agent.turn.max-yields`, `yield-delay` | `2`, `5s` | How often a turn in the background gives way to a message of the user on its line, and for how long it stays out of the way; `0` turns it off |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`, `5` | Whose reply is ended when the user writes again before it is there, so that one reply answers everything: `main` for the conversations of a main agent, `all`, or `none`; and how many replies in a row are ended before one is finished whatever comes |
