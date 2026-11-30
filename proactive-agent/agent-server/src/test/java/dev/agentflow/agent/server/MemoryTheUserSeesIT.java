@@ -285,21 +285,29 @@ class MemoryTheUserSeesIT extends AgentTestBase {
     }
 
     @Test
-    void whatTheSessionHoldsCountsWhatWasReadFromTheCache_andANewSessionHoldsNothingYet() {
+    void whatTheSessionHoldsCountsWhatWasReadFromTheCache() {
         cma.usagePerRequest(10_000, 20, 140_000, 5_000);
         userSays(alice, "u42", "hello");
         settle();
         userSays(alice, "u42", "still there?");
         settle();
-        assertThat(givenToTheAgent().getLast()).as("155,000 in all").startsWith(ASK_TO_NOTE);
 
+        assertThat(givenToTheAgent().getLast()).as("155,000 in all").startsWith(ASK_TO_NOTE);
+    }
+
+    @Test
+    void aNewSessionHoldsNothingYet_whatEverTheOneItReplacesHeld() {
+        cma.usagePerRequest(160_000, 20, 0, 0);
+        userSays(alice, "u42", "hello");
+        settle();
         acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help more.", SANDBOX, List.of(), null,
                 "per_user")).as(AgentProfileView.class);
+
         userSays(alice, "u42", "in a new session");
         settle();
 
         assertThat(cma.sessionIds()).hasSize(2);
-        assertThat(givenToTheAgent().getLast()).as("which has not been asked, and holds nothing yet").doesNotContain(ASK_TO_NOTE);
+        assertThat(givenToTheAgent().getLast()).doesNotContain(ASK_TO_NOTE);
     }
 
     @Test
