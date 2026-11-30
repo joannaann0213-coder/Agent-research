@@ -45,6 +45,11 @@ public class TurnMetrics {
         }
     }
 
+    /** A turn was charged what its session cost, in cents at list rates. */
+    public void charged(String kind, long cents) {
+        registry.counter("agent.turn.cost.usd", "kind", kind == null ? "none" : kind).increment(cents / 100.0);
+    }
+
     /** A turn in the background has given way to a message of the user. */
     public void gaveWay() {
         registry.counter("agent.turn.yields").increment();

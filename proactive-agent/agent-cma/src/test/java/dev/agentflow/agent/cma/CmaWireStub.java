@@ -463,7 +463,10 @@ final class CmaWireStub implements AutoCloseable {
         spec.vaultIds().forEach(vaults::add);
         session.putArray("resources");
         session.putArray("outcome_evaluations");
-        session.putObject("usage");
+        ObjectNode usage = session.putObject("usage");
+        if (info.listCostCents() != null) {
+            usage.putObject("list_cost").put("amount", info.listCostCents().toString()).put("currency", "USD");
+        }
         session.putObject("stats");
         session.put("created_at", CREATED.toString()).put("updated_at", CREATED.toString());
         session.putNull("archived_at");

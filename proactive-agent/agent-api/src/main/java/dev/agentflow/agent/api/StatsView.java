@@ -1,5 +1,6 @@
 package dev.agentflow.agent.api;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -20,7 +21,11 @@ import java.util.List;
  * @param tasks the tasks that were made in that time, and what became of them
  * @param levels for an application: its users by their setting for {@code proactivity}, and what
  *     each group was sent; absent for one user
+ * @param costUsd what the turns cost together, in US dollars at list rates, see {@link TurnStats}
+ * @param topUsers for an application: the users whose turns cost most, the costliest first, at most
+ *     ten; absent for one user
  */
 public record StatsView(Instant since, Instant until, Long users, String proactivity, List<TurnStats> turns,
-        ReplyStats replies, MessageStats messages, TaskStats tasks, List<LevelStats> levels) {
+        ReplyStats replies, MessageStats messages, TaskStats tasks, List<LevelStats> levels, BigDecimal costUsd,
+        List<UserCost> topUsers) {
 }

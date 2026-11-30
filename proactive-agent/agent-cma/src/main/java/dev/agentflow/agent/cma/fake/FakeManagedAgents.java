@@ -160,6 +160,8 @@ public final class FakeManagedAgents implements ManagedAgents {
     private boolean interruptsHaveIds = true;
     /** What every request to the model is reported to have used: input, output, read from the cache, written to it. */
     private int[] usage = DEFAULT_USAGE.clone();
+    /** What every request to the model adds to the session's list cost, in cents. */
+    private int centsPerRequest;
     private long nextId = 1;
     /** Set in the demo mode of the service: finds the configuration of an agent that a restart made this platform forget. */
     private Function<String, Optional<AgentSpec>> forgotten;
@@ -194,6 +196,7 @@ public final class FakeManagedAgents implements ManagedAgents {
             autoJudge = (server, tool, input) -> Permission.ALLOW;
             interruptsHaveIds = true;
             usage = DEFAULT_USAGE.clone();
+            centsPerRequest = 0;
             forgotten = null;
         }
     }
@@ -264,6 +267,13 @@ public final class FakeManagedAgents implements ManagedAgents {
     public void usagePerRequest(int inputTokens, int outputTokens, int cacheReadTokens, int cacheCreationTokens) {
         synchronized (lock) {
             usage = new int[] {inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens};
+        }
+    }
+
+    /** What every request to the model adds to its session's list cost from now on, in cents. Nothing without this. */
+    public void costPerRequest(int cents) {
+        synchronized (lock) {
+            centsPerRequest = cents;
         }
     }
 
@@ -514,7 +524,8 @@ public final class FakeManagedAgents implements ManagedAgents {
             Fault fault = begin(Operation.GET_SESSION, sessionId, null);
             Session session = session(sessionId);
             end(fault);
-            return new SessionInfo(session.id, session.status, false, session.spec.agent(), session.spec.metadata());
+            return new SessionInfo(session.id, session.status, false, session.spec.agent(), session.spec.metadata(),
+                    session.listCostCents);
         }
     }
 
@@ -1175,6 +1186,7 @@ public final class FakeManagedAgents implements ManagedAgents {
                 perform(session, block);
             }
             emit(session, new CmaEvent.ModelUsage(newEventId(), clock.get(), usage[0], usage[1], usage[2], usage[3]));
+            session.listCostCents += centsPerRequest;
             if (step.stop().isPresent()) {
                 // The turn is over whatever it had begun; calls that wait are not going to be asked about again.
                 session.inTurn = false;
@@ -1442,6 +1454,8 @@ public final class FakeManagedAgents implements ManagedAgents {
         boolean held;
         /** The session's budget is used up: it takes no further message. */
         boolean spent;
+        /** What the session has cost so far, in cents. */
+        long listCostCents;
         int step;
         String turnMessage;
 

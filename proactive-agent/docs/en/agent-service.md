@@ -352,9 +352,13 @@ workers of a main agent run side by side on the lane `batch`, four of one user a
 ### What to watch
 
 Every turn records what it was and what it used: its kind, its agent, how it ended, how often it
-gave way, the requests to the model and their tokens, and for a reply how long the user waited. The
-tokens are read from the session, which reports them after every request to the model, so a run that
-is delivered again counts the same. `GET /v1/stats` and `GET /v1/users/{user_id}/stats` return these
+gave way, the requests to the model and their tokens, what it cost, and for a reply how long the user
+waited. The tokens are read from the session, which reports them after every request to the model,
+so a run that is delivered again counts the same. The cost is the platform's list price of what the
+session used, which the session reports as a running total: right after a turn, before its run is
+acknowledged, the service charges the turn what the total has grown by since the line last looked.
+The line keeps the total it saw, with the session it saw it on, so that a session is never charged
+twice and a new one starts from nothing. `GET /v1/stats` and `GET /v1/users/{user_id}/stats` return these
 numbers for an application and for a user ([Agent API](agent-api.md#statistics)). The meters at
 `/actuator/prometheus` count the same turns, by kind and outcome only:
 
@@ -364,6 +368,7 @@ numbers for an application and for a user ([Agent API](agent-api.md#statistics))
 | `agent_turn_duration_seconds` | `kind` | From the first delivery of a turn's run to its end |
 | `agent_turn_model_requests_total` | `kind` | Requests to the model |
 | `agent_turn_tokens_total` | `kind`, `type` | Tokens: `input`, `output`, `cache_read`, `cache_creation` |
+| `agent_turn_cost_usd_total` | `kind` | What turns cost, in US dollars at list rates |
 | `agent_reply_wait_seconds` | none | From a user's oldest unanswered message to the reply |
 | `agent_turn_yields_total` | none | Turns in the background that gave way to a message of the user |
 

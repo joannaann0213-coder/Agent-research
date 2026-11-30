@@ -178,6 +178,23 @@ public class Turns {
         afterCommit(metrics::gaveWay);
     }
 
+    /**
+     * Adds to what the turn cost. A turn that has ended takes it as well, as long as no other delivery
+     * of its run has taken it over.
+     *
+     * @return whether the turn took it
+     */
+    public boolean charge(Turn turn, long cents) {
+        Optional<String> kind = jdbc.sql("""
+                UPDATE turn SET cost_cents = cost_cents + :cents WHERE run_id = :runId AND epoch = :epoch
+                RETURNING COALESCE(kind, 'none')
+                """)
+                .param("cents", cents).param("runId", turn.runId()).param("epoch", turn.epoch())
+                .query(String.class).optional();
+        kind.ifPresent(of -> afterCommit(() -> metrics.charged(of, cents)));
+        return kind.isPresent();
+    }
+
     /** Notes that the turn waits for people, its run about to be suspended in the Inbox. */
     public void park(Turn turn) {
         update(turn, "UPDATE turn SET parked = true, updated_at = :now WHERE run_id = :runId AND epoch = :epoch AND state = 'open'");

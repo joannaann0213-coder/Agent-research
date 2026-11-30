@@ -6,10 +6,12 @@ import dev.agentflow.agent.api.ReplyStats;
 import dev.agentflow.agent.api.StatsView;
 import dev.agentflow.agent.api.TaskStats;
 import dev.agentflow.agent.api.TurnStats;
+import dev.agentflow.agent.api.UserCost;
 import dev.agentflow.agent.server.api.AgentException;
 import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Names;
 import dev.agentflow.agent.server.time.AgentClock;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -30,6 +32,8 @@ public class Stats {
     static final Duration DEFAULT_SPAN = Duration.ofHours(24);
     /** The longest span that can be asked for. */
     static final Duration LONGEST_SPAN = Duration.ofDays(92);
+    /** How many of the costliest users an application's numbers name. */
+    static final int TOP_USERS = 10;
 
     private final JdbcClient jdbc;
     private final AgentClock clock;
@@ -56,9 +60,12 @@ public class Stats {
         if (Duration.between(from, to).compareTo(LONGEST_SPAN) > 0) {
             throw AgentException.invalid("the span from since to until is at most " + LONGEST_SPAN.toDays() + " days");
         }
+        List<TurnStats> turns = turns(appId, userId, from, to);
+        BigDecimal cost = turns.stream().map(TurnStats::costUsd).reduce(BigDecimal.ZERO.setScale(2), BigDecimal::add);
         return new StatsView(from, to, userId == null ? users(appId, from, to) : null,
-                userId == null ? null : ownSetting(appId, userId), turns(appId, userId, from, to), replies(appId, userId, from, to),
-                messages(appId, userId, from, to), tasks(appId, userId, from, to), userId == null ? levels(appId, from, to) : null);
+                userId == null ? null : ownSetting(appId, userId), turns, replies(appId, userId, from, to),
+                messages(appId, userId, from, to), tasks(appId, userId, from, to), userId == null ? levels(appId, from, to) : null,
+                cost, userId == null ? topUsers(appId, from, to) : null);
     }
 
     private static Instant instant(String name, String value) {
@@ -96,13 +103,33 @@ public class Stats {
                        COALESCE(sum(EXTRACT(EPOCH FROM (finished_at - created_at))), 0) AS seconds,
                        COALESCE(sum(model_requests), 0) AS model_requests, COALESCE(sum(input_tokens), 0) AS input_tokens,
                        COALESCE(sum(output_tokens), 0) AS output_tokens, COALESCE(sum(cache_read_tokens), 0) AS cache_read_tokens,
-                       COALESCE(sum(cache_creation_tokens), 0) AS cache_creation_tokens
+                       COALESCE(sum(cache_creation_tokens), 0) AS cache_creation_tokens, COALESCE(sum(cost_cents), 0) AS cost_cents
                   FROM turn
                 """ + IN_SPAN + " AND state <> 'open' GROUP BY 1, 2 ORDER BY 1, 2", appId, userId, since, until)
                 .query((rs, row) -> new TurnStats(rs.getString("kind"), rs.getString("outcome"), rs.getLong("turns"),
                         rs.getLong("yields"), rs.getDouble("seconds"), rs.getLong("model_requests"), rs.getLong("input_tokens"),
-                        rs.getLong("output_tokens"), rs.getLong("cache_read_tokens"), rs.getLong("cache_creation_tokens")))
+                        rs.getLong("output_tokens"), rs.getLong("cache_read_tokens"), rs.getLong("cache_creation_tokens"),
+                        dollars(rs.getLong("cost_cents"))))
                 .list();
+    }
+
+    /** The users whose turns that have ended cost most, the costliest first. Who cost nothing is left out. */
+    private List<UserCost> topUsers(String appId, Instant since, Instant until) {
+        return inSpan("""
+                SELECT user_id, sum(cost_cents) AS cost_cents, count(*) AS turns FROM turn
+                """ + IN_SPAN + """
+                   AND state <> 'open'
+                 GROUP BY user_id HAVING sum(cost_cents) > 0
+                 ORDER BY 2 DESC, 1
+                 LIMIT :limit
+                """, appId, null, since, until)
+                .param("limit", TOP_USERS)
+                .query((rs, row) -> new UserCost(rs.getString("user_id"), dollars(rs.getLong("cost_cents")), rs.getLong("turns")))
+                .list();
+    }
+
+    static BigDecimal dollars(long cents) {
+        return BigDecimal.valueOf(cents, 2);
     }
 
     private ReplyStats replies(String appId, String userId, Instant since, Instant until) {

@@ -544,15 +544,20 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
   "users": 37,
   "turns": [
     {"kind": "background", "outcome": "notified", "turns": 61, "yields": 3, "seconds": 402.5, "model_requests": 190,
-     "input_tokens": 41200, "output_tokens": 9100, "cache_read_tokens": 611000, "cache_creation_tokens": 28000},
+     "input_tokens": 41200, "output_tokens": 9100, "cache_read_tokens": 611000, "cache_creation_tokens": 28000,
+     "cost_usd": 0.62},
     {"kind": "background", "outcome": "silent", "turns": 148, "yields": 0, "seconds": 655.1, "model_requests": 301,
-     "input_tokens": 60400, "output_tokens": 7200, "cache_read_tokens": 980000, "cache_creation_tokens": 31000},
+     "input_tokens": 60400, "output_tokens": 7200, "cache_read_tokens": 980000, "cache_creation_tokens": 31000,
+     "cost_usd": 0.75},
     {"kind": "chat", "outcome": "replied", "turns": 212, "yields": 0, "seconds": 1190.4, "model_requests": 344,
-     "input_tokens": 90100, "output_tokens": 30800, "cache_read_tokens": 1320000, "cache_creation_tokens": 77000},
+     "input_tokens": 90100, "output_tokens": 30800, "cache_read_tokens": 1320000, "cache_creation_tokens": 77000,
+     "cost_usd": 1.65},
     {"kind": "chat", "outcome": "superseded", "turns": 9, "yields": 0, "seconds": 21.0, "model_requests": 9,
-     "input_tokens": 2100, "output_tokens": 600, "cache_read_tokens": 31000, "cache_creation_tokens": 0},
+     "input_tokens": 2100, "output_tokens": 600, "cache_read_tokens": 31000, "cache_creation_tokens": 0,
+     "cost_usd": 0.03},
     {"kind": "worker", "outcome": "reported", "turns": 58, "yields": 0, "seconds": 2740.9, "model_requests": 410,
-     "input_tokens": 120300, "output_tokens": 51000, "cache_read_tokens": 1500000, "cache_creation_tokens": 90000}
+     "input_tokens": 120300, "output_tokens": 51000, "cache_read_tokens": 1500000, "cache_creation_tokens": 90000,
+     "cost_usd": 2.31}
   ],
   "replies": {"replies": 212, "median_seconds": 6.4, "p95_seconds": 11.9},
   "messages": {"from_user": 233, "replies": 212, "notifications": 74, "questions": 5, "proposals": 12},
@@ -562,6 +567,11 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
     {"proactivity": "balanced", "users": 4, "notifications": 6},
     {"proactivity": "default", "users": 31, "notifications": 66},
     {"proactivity": "quiet", "users": 2, "notifications": 2}
+  ],
+  "cost_usd": 5.36,
+  "top_users": [
+    {"user_id": "u42", "cost_usd": 0.88, "turns": 31},
+    {"user_id": "u7", "cost_usd": 0.61, "turns": 12}
   ]
 }
 ```
@@ -574,6 +584,8 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 | `tasks` | The tasks that were made for workers, who made them, what let them start, and what became of the ones that were offered. The calls that a main agent hands over are not among them: their turns count as `worker` turns, and their approvals are actions |
 | `users`, `levels` | For the application: how many users had a turn, and the users by their setting for `proactivity`, with the notifications each group was sent |
 | `proactivity` | For one user: their own setting; absent when they have none |
+| `cost_usd` | What the turns cost, in US dollars, as the agent platform prices what their sessions used: the model's tokens, web searches and the time the sessions ran. Each group of `turns` has its own |
+| `top_users` | For the application: the users whose turns cost most, at most ten |
 
 - Turns in the `background` that end `silent` are what a main agent was woken for and did nothing
   about. A lower `proactivity` wakes it less; so does an event that your systems do not send.
@@ -582,6 +594,9 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
   then is used, and its wait is counted in the reply that came.
 - The input of a request is the sum of three numbers: `input_tokens`, `cache_read_tokens` and
   `cache_creation_tokens`. A session reads most of its input from the cache, which costs a fraction.
+- A turn's cost is the platform's own figure for its session. Right after the turn, the service
+  charges it what the session has cost more than before; what a turn could not be charged, the next
+  turn of its line is. It is the list price: what you are billed can be less.
 - The service's meters count the same turns, without users and applications; see
   [Agent service](agent-service.md#what-to-watch).
 - In demo mode there is no model: every step of the script counts as one request with 100 tokens of

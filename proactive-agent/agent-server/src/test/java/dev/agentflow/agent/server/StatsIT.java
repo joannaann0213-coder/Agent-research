@@ -17,7 +17,10 @@ import dev.agentflow.agent.api.PreferencesView;
 import dev.agentflow.agent.api.StatsView;
 import dev.agentflow.agent.api.TaskStats;
 import dev.agentflow.agent.api.TurnStats;
+import dev.agentflow.agent.api.UserCost;
 import dev.agentflow.agent.api.WorkerConfig;
+import dev.agentflow.agent.cma.CmaException;
+import dev.agentflow.agent.cma.fake.FakeManagedAgents.Operation;
 import dev.agentflow.agent.cma.fake.ModelContext;
 import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
@@ -27,6 +30,7 @@ import dev.agentflow.agent.server.support.EmbeddedInbox;
 import dev.agentflow.agent.server.support.TestApi;
 import dev.agentflow.inbox.server.sweep.SuspendSweeper;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,8 +62,9 @@ class StatsIT extends AgentTestBase {
         acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You look after the user.", null, null,
                 null, null, new CoordinatorConfig(List.of(new WorkerConfig("researcher", "research",
                         "Looks things up and reports what it found.")), null))).as(AgentProfileView.class);
-        // Every request to the model: 1,000 tokens of input, of which 800 come from the cache, and 50 of output.
+        // Every request to the model: 1,000 tokens of input, of which 800 come from the cache, and 50 of output; 3 cents.
         cma.usagePerRequest(200, 50, 800, 0);
+        cma.costPerRequest(3);
         cma.brain(context -> context.sessionMetadata().get("line").startsWith("work:") ? worker(context)
                 : context.userMessage().contains("The user is not here") ? inTheBackground(context) : inConversation(context));
     }
@@ -107,11 +112,14 @@ class StatsIT extends AgentTestBase {
 
         assertThat(stats.since()).isEqualTo(stats.until().minus(Duration.ofHours(24)));
         assertThat(stats.until()).isEqualTo(clock.now());
-        assertThat(stats.turns()).extracting(TurnStats::kind, TurnStats::outcome, TurnStats::turns, TurnStats::modelRequests)
+        assertThat(stats.turns()).extracting(TurnStats::kind, TurnStats::outcome, TurnStats::turns, TurnStats::modelRequests,
+                        turn -> inCents(turn.costUsd()))
                 .as("the reply to hello took one request, the one that delegated two; the worker read and reported; "
                         + "the main agent read the report, told the user and ended its turn")
-                .containsExactly(tuple("background", "notified", 1L, 3L), tuple("chat", "replied", 2L, 3L),
-                        tuple("worker", "reported", 1L, 2L));
+                .containsExactly(tuple("background", "notified", 1L, 3L, 9L), tuple("chat", "replied", 2L, 3L, 9L),
+                        tuple("worker", "reported", 1L, 2L, 6L));
+        assertThat(inCents(stats.costUsd())).isEqualTo(24);
+        assertThat(stats.topUsers()).as("only for an application").isNull();
         TurnStats chats = stats.turns().get(1);
         assertThat(List.of(chats.inputTokens(), chats.outputTokens(), chats.cacheReadTokens(), chats.cacheCreationTokens()))
                 .as("three requests").containsExactly(600L, 150L, 2400L, 0L);
@@ -138,6 +146,10 @@ class StatsIT extends AgentTestBase {
         assertThat(stats.users()).isEqualTo(2);
         assertThat(stats.turns()).extracting(TurnStats::kind, TurnStats::outcome, TurnStats::turns)
                 .containsExactly(tuple("background", "notified", 1L), tuple("chat", "replied", 2L), tuple("worker", "reported", 1L));
+        assertThat(inCents(stats.costUsd())).isEqualTo(24);
+        assertThat(stats.topUsers()).as("the research took seven requests of the model, the greeting one")
+                .extracting(UserCost::userId, cost -> inCents(cost.costUsd()), UserCost::turns)
+                .containsExactly(tuple(USER, 21L, 3L), tuple("u7", 3L, 1L));
         assertThat(stats.messages().fromUser()).isEqualTo(2);
         assertThat(stats.levels()).as("one user has not said and was told of the result; the other wants it quiet")
                 .containsExactly(new LevelStats("default", 1, 1), new LevelStats("quiet", 1, 0));
@@ -166,12 +178,12 @@ class StatsIT extends AgentTestBase {
         StatsView stats = acme.get("/v1/users/" + USER + "/stats").as(StatsView.class);
 
         assertThat(stats.turns()).extracting(TurnStats::kind, TurnStats::outcome, TurnStats::turns, TurnStats::yields,
-                        TurnStats::modelRequests)
+                        TurnStats::modelRequests, turn -> inCents(turn.costUsd()))
                 .containsExactly(
                         // read the event, said "Noted."; before that, one request that was cut short when it gave way
-                        tuple("background", "silent", 1L, 1L, 3L),
-                        tuple("chat", "replied", 2L, 0L, 2L),
-                        tuple("chat", "superseded", 1L, 0L, 1L));
+                        tuple("background", "silent", 1L, 1L, 3L, 9L),
+                        tuple("chat", "replied", 2L, 0L, 2L, 6L),
+                        tuple("chat", "superseded", 1L, 0L, 1L, 3L));
         assertThat(stats.replies().replies()).as("the user got two replies").isEqualTo(2);
         assertThat(stats.replies().p95Seconds()).as("and waited longer for the one that was written twice")
                 .isGreaterThan(stats.replies().medianSeconds());
@@ -191,9 +203,87 @@ class StatsIT extends AgentTestBase {
 
         StatsView stats = acme.get("/v1/users/" + USER + "/stats").as(StatsView.class);
 
-        assertThat(stats.turns()).extracting(TurnStats::kind, TurnStats::outcome, TurnStats::turns, TurnStats::modelRequests)
-                .containsExactly(tuple("chat", "absorbed", 1L, 0L), tuple("chat", "replied", 1L, 1L), tuple("chat", "stopped", 1L, 0L));
+        assertThat(stats.turns()).extracting(TurnStats::kind, TurnStats::outcome, TurnStats::turns, TurnStats::modelRequests,
+                        turn -> inCents(turn.costUsd()))
+                .containsExactly(tuple("chat", "absorbed", 1L, 0L, 0L), tuple("chat", "replied", 1L, 1L, 3L),
+                        tuple("chat", "stopped", 1L, 0L, 0L));
         assertThat(stats.replies().replies()).isEqualTo(1);
+    }
+
+    @Test
+    void whatATurnCouldNotBeCharged_theNextTurnOfItsLineIs() {
+        userSays(acme, USER, "hello");
+        deliver();
+        // The platform cannot say what the session cost when the reply is out.
+        hooks.once(Point.RESULT_STORED, run -> cma.failNext(Operation.GET_SESSION, CmaException.overloaded()));
+        untilQuiet();
+        assertThat(inCents(acme.get("/v1/users/" + USER + "/stats").as(StatsView.class).costUsd())).isZero();
+
+        userSays(acme, USER, "and again");
+        untilQuiet();
+
+        assertThat(jdbc.sql("SELECT cost_cents FROM turn ORDER BY created_at").query(Long.class).list())
+                .as("the second turn pays for the first").containsExactly(0L, 6L);
+        assertThat(inCents(acme.get("/v1/users/" + USER + "/stats").as(StatsView.class).costUsd())).isEqualTo(6);
+    }
+
+    @Test
+    void aSessionThatReplacesAnother_isChargedFromNothing() {
+        userSays(acme, USER, "hello");
+        untilQuiet();
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You look after the user well.", null, null,
+                null, null, new CoordinatorConfig(List.of(new WorkerConfig("researcher", "research",
+                        "Looks things up and reports what it found.")), null))).as(AgentProfileView.class);
+
+        userSays(acme, USER, "and again");
+        untilQuiet();
+
+        assertThat(cma.sessionIds()).hasSize(2);
+        assertThat(jdbc.sql("SELECT cost_cents FROM turn ORDER BY created_at").query(Long.class).list()).containsExactly(3L, 3L);
+    }
+
+    @Test
+    void aTurnThatRunsOutOfTime_isChargedWhatItUsed() {
+        userSays(acme, USER, "research flights");
+        deliver();
+        // The session takes the task's handing over, and then never goes on.
+        hooks.once(Point.TOOLS_RUN, run -> cma.hold(cma.sessionIds().getFirst()));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(jdbc.sql("SELECT state || ' ' || cost_cents FROM turn WHERE merge_key = 'conv:default'").query(String.class)
+                .single()).as("the request that handed the task over").isEqualTo("failed 3");
+    }
+
+    @Test
+    void whatAWorkerThatLostItsRunCannotCharge_theNextTurnOfTheLineIs() {
+        userSays(acme, USER, "hello");
+        deliver();
+        // The worker stalls after the reply is out, for longer than its lease: another one takes the run, and finds it done.
+        hooks.once(Point.RESULT_STORED, run -> {
+            leaseRunsOut();
+            worker.runOnce();
+        });
+        assertThat(worker.runOnce()).isTrue();
+
+        userSays(acme, USER, "and again");
+        untilQuiet();
+
+        assertThat(jdbc.sql("SELECT cost_cents FROM turn ORDER BY created_at").query(Long.class).list())
+                .as("nothing is lost").containsExactly(0L, 6L);
+    }
+
+    @Test
+    void theCostliestUsersComeFirst_andWhoCostNothingIsLeftOut() {
+        userSays(acme, "z9", "research flights");
+        userSays(acme, "m5", "hello");
+        userSays(acme, "a1", "never mind");
+        acme.post("/v1/users/a1/conversations/default/stop", null).as(Object.class);
+        untilQuiet();
+
+        assertThat(acme.get("/v1/stats").as(StatsView.class).topUsers())
+                .extracting(UserCost::userId, cost -> inCents(cost.costUsd()))
+                .containsExactly(tuple("z9", 21L), tuple("m5", 3L));
     }
 
     @Test
@@ -246,9 +336,16 @@ class StatsIT extends AgentTestBase {
         assertThat(meters.get("agent.turn.tokens").tag("kind", "chat").tag("type", "cache_read").counter().count())
                 .isGreaterThanOrEqualTo(800.0);
         assertThat(meters.get("agent.reply.wait").timer().count()).isPositive();
+        assertThat(meters.get("agent.turn.cost.usd").tag("kind", "chat").counter().count()).as("three cents a request")
+                .isGreaterThanOrEqualTo(0.03);
     }
 
     // ================================================================ helpers
+
+    /** An amount of dollars in cents: what JSON makes of 0.10 is 0.1. */
+    private static long inCents(BigDecimal usd) {
+        return usd.movePointRight(2).longValueExact();
+    }
 
     private double turnsCounted(String kind, String outcome) {
         return meters.find("agent.turns").tag("kind", kind).tag("outcome", outcome).counters().stream()

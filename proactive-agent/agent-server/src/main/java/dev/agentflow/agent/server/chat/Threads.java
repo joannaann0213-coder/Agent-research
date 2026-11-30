@@ -187,6 +187,32 @@ public class Threads {
                 .update();
     }
 
+    /**
+     * How much more the line's session has cost than when it was last looked at, and notes that it
+     * has been looked at now. A session the line did not look at before has cost nothing before. In
+     * the caller's transaction.
+     *
+     * @param cents what the session has cost so far, as the platform says
+     */
+    public long costSince(Thread thread, long cents) {
+        long seen = jdbc.sql("""
+                SELECT CASE WHEN cost_seen_session = :sessionId THEN cost_seen_cents ELSE 0 END FROM thread
+                 WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey
+                 FOR UPDATE
+                """)
+                .param("sessionId", thread.sessionId()).param("appId", thread.appId()).param("userId", thread.userId())
+                .param("mergeKey", thread.mergeKey())
+                .query(Long.class).optional().orElse(cents);
+        jdbc.sql("""
+                UPDATE thread SET cost_seen_session = :sessionId, cost_seen_cents = :cents
+                 WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey
+                """)
+                .param("sessionId", thread.sessionId()).param("cents", Math.max(cents, seen)).param("appId", thread.appId())
+                .param("userId", thread.userId()).param("mergeKey", thread.mergeKey())
+                .update();
+        return Math.max(0, cents - seen);
+    }
+
     /** Notes that the line's session was told of what was said in the agent's other conversations, up to {@code seq}. */
     public void othersSeen(Thread thread, long seq) {
         jdbc.sql("""

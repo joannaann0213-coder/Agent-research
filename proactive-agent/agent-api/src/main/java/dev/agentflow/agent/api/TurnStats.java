@@ -1,5 +1,7 @@
 package dev.agentflow.agent.api;
 
+import java.math.BigDecimal;
+
 /**
  * The turns of one kind that ended one way.
  *
@@ -19,7 +21,10 @@ package dev.agentflow.agent.api;
  * @param outputTokens what the model wrote
  * @param cacheReadTokens input that was read from the cache
  * @param cacheCreationTokens input that was written to the cache
+ * @param costUsd what they cost, in US dollars, as the agent platform prices what their sessions used
+ *     at public list rates: the model's tokens, web searches and the time the sessions ran. What is
+ *     billed can be less
  */
 public record TurnStats(String kind, String outcome, long turns, long yields, double seconds, long modelRequests,
-        long inputTokens, long outputTokens, long cacheReadTokens, long cacheCreationTokens) {
+        long inputTokens, long outputTokens, long cacheReadTokens, long cacheCreationTokens, BigDecimal costUsd) {
 }

@@ -432,15 +432,20 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
   "users": 37,
   "turns": [
     {"kind": "background", "outcome": "notified", "turns": 61, "yields": 3, "seconds": 402.5, "model_requests": 190,
-     "input_tokens": 41200, "output_tokens": 9100, "cache_read_tokens": 611000, "cache_creation_tokens": 28000},
+     "input_tokens": 41200, "output_tokens": 9100, "cache_read_tokens": 611000, "cache_creation_tokens": 28000,
+     "cost_usd": 0.62},
     {"kind": "background", "outcome": "silent", "turns": 148, "yields": 0, "seconds": 655.1, "model_requests": 301,
-     "input_tokens": 60400, "output_tokens": 7200, "cache_read_tokens": 980000, "cache_creation_tokens": 31000},
+     "input_tokens": 60400, "output_tokens": 7200, "cache_read_tokens": 980000, "cache_creation_tokens": 31000,
+     "cost_usd": 0.75},
     {"kind": "chat", "outcome": "replied", "turns": 212, "yields": 0, "seconds": 1190.4, "model_requests": 344,
-     "input_tokens": 90100, "output_tokens": 30800, "cache_read_tokens": 1320000, "cache_creation_tokens": 77000},
+     "input_tokens": 90100, "output_tokens": 30800, "cache_read_tokens": 1320000, "cache_creation_tokens": 77000,
+     "cost_usd": 1.65},
     {"kind": "chat", "outcome": "superseded", "turns": 9, "yields": 0, "seconds": 21.0, "model_requests": 9,
-     "input_tokens": 2100, "output_tokens": 600, "cache_read_tokens": 31000, "cache_creation_tokens": 0},
+     "input_tokens": 2100, "output_tokens": 600, "cache_read_tokens": 31000, "cache_creation_tokens": 0,
+     "cost_usd": 0.03},
     {"kind": "worker", "outcome": "reported", "turns": 58, "yields": 0, "seconds": 2740.9, "model_requests": 410,
-     "input_tokens": 120300, "output_tokens": 51000, "cache_read_tokens": 1500000, "cache_creation_tokens": 90000}
+     "input_tokens": 120300, "output_tokens": 51000, "cache_read_tokens": 1500000, "cache_creation_tokens": 90000,
+     "cost_usd": 2.31}
   ],
   "replies": {"replies": 212, "median_seconds": 6.4, "p95_seconds": 11.9},
   "messages": {"from_user": 233, "replies": 212, "notifications": 74, "questions": 5, "proposals": 12},
@@ -450,6 +455,11 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
     {"proactivity": "balanced", "users": 4, "notifications": 6},
     {"proactivity": "default", "users": 31, "notifications": 66},
     {"proactivity": "quiet", "users": 2, "notifications": 2}
+  ],
+  "cost_usd": 5.36,
+  "top_users": [
+    {"user_id": "u42", "cost_usd": 0.88, "turns": 31},
+    {"user_id": "u7", "cost_usd": 0.61, "turns": 12}
   ]
 }
 ```
@@ -462,11 +472,15 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 | `tasks` | 给 worker 建了哪些任务，谁建的，凭什么开工，提议出去的任务后来怎样了。主 agent 交出去的调用不算在内：它们的回合算作 `worker` 回合，它们的审批是动作 |
 | `users`、`levels` | 针对应用：有多少用户有过回合；以及按 `proactivity` 设置分组的用户数和每组收到的通知数 |
 | `proactivity` | 针对单个用户：用户自己的设置；没设过就没有这个字段 |
+| `cost_usd` | 这些回合花了多少美元，按 agent 平台给它们的 session 所用资源的定价：模型的 token、网页搜索和 session 运行的时长。每组 `turns` 各有一个 |
+| `top_users` | 针对应用：回合花费最多的用户，最多十个 |
 
 - `background` 回合里以 `silent` 结束的，就是主 agent 被叫醒却什么也没做的那部分。把 `proactivity` 调低会少叫醒它；你的系统少发一种事件也一样。
 - 以 `absorbed` 结束的回合发现它的活已经被另一个回合做了，没有向模型发过请求。
 - `superseded` 的 chat 回合是因为用户又发了消息而被结束的回复。它在那之前用掉的 token 照样算，它的等待时间计入后来到达的那条回复。
 - 一次请求的输入是三个数之和：`input_tokens`、`cache_read_tokens` 和 `cache_creation_tokens`。session 的大部分输入是从缓存读的，价格只是一小部分。
+- 一轮的花费用的是平台自己给它的 session 算出的数字。每一轮结束后，服务把 session 比上次多花的部分记到这一轮上；某一轮没能记上的，由同一条线的下一轮记。
+  这是标价，你实际被收的费用可能更低。
 - 服务的指标统计的是同一批回合，但不区分用户和应用；见 [Agent 服务](agent-service.md#该看什么)。
 - 演示模式下没有模型：脚本的每一步算作一次请求，输入 100 个 token，输出 20 个。
 

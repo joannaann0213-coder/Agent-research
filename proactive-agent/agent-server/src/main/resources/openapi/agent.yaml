@@ -3411,7 +3411,7 @@ components:
 
     StatsView:
       type: object
-      required: [since, until, turns, replies, messages, tasks]
+      required: [since, until, turns, replies, messages, tasks, cost_usd]
       properties:
         since:
           type: string
@@ -3449,10 +3449,34 @@ components:
             was sent. Absent for one user.
           items:
             $ref: '#/components/schemas/LevelStats'
+        cost_usd:
+          type: number
+          description: What the turns cost together, in US dollars at list rates (see `TurnStats`).
+        top_users:
+          type: array
+          description: |
+            For an application, the users whose turns cost most in that time, the costliest first,
+            at most ten. Users whose turns cost nothing are left out. Absent for one user.
+          items:
+            $ref: '#/components/schemas/UserCost'
+
+    UserCost:
+      type: object
+      required: [user_id, cost_usd, turns]
+      properties:
+        user_id:
+          type: string
+        cost_usd:
+          type: number
+          description: What the user's turns cost, in US dollars at list rates.
+        turns:
+          type: integer
+          format: int64
+          description: How many turns that was.
 
     TurnStats:
       type: object
-      required: [kind, outcome, turns, yields, seconds, model_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens]
+      required: [kind, outcome, turns, yields, seconds, model_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd]
       properties:
         kind:
           type: string
@@ -3502,6 +3526,14 @@ components:
           type: integer
           format: int64
           description: Input that was written to the cache.
+        cost_usd:
+          type: number
+          description: |
+            What they cost, in US dollars, as the agent platform prices what their sessions used at
+            public list rates: the model's tokens, web searches and the time the sessions ran. What
+            is billed can be less. Each turn is charged what its session cost more than when the
+            service last looked, right after the turn; what a turn could not be charged, the next
+            turn of its line is.
 
     ReplyStats:
       type: object

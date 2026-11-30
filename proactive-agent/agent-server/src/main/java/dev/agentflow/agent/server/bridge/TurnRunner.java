@@ -597,6 +597,9 @@ public class TurnRunner {
             used = usedSince(turn, thread);
         }
         turns.startOver(turn, used);
+        if (begun) {
+            charge(turn, thread);
+        }
         hooks.at(Point.YIELDED, run);
         long seconds = Math.max(1, config.getYieldDelay().toSeconds());
         ApiResult<RunOutcome> suspended = inbox.suspend(run.runId(), new SuspendRequest(run.epoch(),
@@ -720,6 +723,7 @@ public class TurnRunner {
             // The messages wait again, with the new one: the next turn answers all of them.
             conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
+        charge(turn, thread);
         log.info("run {}: the user wrote again on line {} before the reply was there; the next turn answers all of it",
                 run.runId(), thread.mergeKey());
         return new Settlement.Done();
@@ -739,6 +743,36 @@ public class TurnRunner {
             }
         }
         return used;
+    }
+
+    /**
+     * Puts on the turn what its session has cost since the line last looked: the platform's figure,
+     * so that whatever the session did is counted once, whichever turn of the line looks. That is
+     * done for the user's sake as well: it never holds up a turn, and what this turn cannot read now,
+     * the line's next turn counts.
+     */
+    private void charge(Turn turn, Threads.Thread thread) {
+        if (thread.sessionId() == null) {
+            return;
+        }
+        Long cost;
+        try {
+            cost = cma.getSession(thread.sessionId()).listCostCents();
+        } catch (CmaException e) {
+            log.info("run {}: what its session has cost could not be read: {}", turn.runId(), e.getMessage());
+            return;
+        }
+        if (cost == null) {
+            return;
+        }
+        tx.executeWithoutResult(status -> {
+            users.lock(thread.appId(), thread.userId());
+            long cents = threads.costSince(thread, cost);
+            if (cents > 0 && !turns.charge(turn, cents)) {
+                // Another delivery of the run holds the turn now: it counts this when it looks.
+                status.setRollbackOnly();
+            }
+        });
     }
 
     /**
@@ -1975,6 +2009,8 @@ public class TurnRunner {
             conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
         hooks.at(Point.RESULT_STORED, run);
+        // After the reply is out, and before the run is acknowledged: no other turn of the line runs meanwhile.
+        charge(turn, thread);
         if (reading.touchedMemory) {
             // After the reply is out: the user's clients learn of what the agent noted a moment later.
             try {
@@ -2005,6 +2041,7 @@ public class TurnRunner {
             messages.failedWith(thread.appId(), thread.userId(), run.runId());
             conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
+        charge(turn, thread);
         actions.withdrawOfRun(run.runId(), "the turn that waited for this ran out of time");
         log.warn("run {} failed: {}", run.runId(), error);
         return new Settlement.Failed(error);

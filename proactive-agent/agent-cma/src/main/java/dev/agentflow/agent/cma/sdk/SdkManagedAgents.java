@@ -396,9 +396,14 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
                 case "terminated" -> SessionInfo.Status.TERMINATED;
                 default -> SessionInfo.Status.UNKNOWN;
             };
+            // Amounts are in minor units, as a string of digits. The platform has no currency but US dollars yet.
+            Long listCostCents = session.usage().listCost()
+                    .filter(cost -> "USD".equals(cost.currency().asString()) && cost.amount().matches("\\d{1,15}"))
+                    .map(cost -> Long.parseLong(cost.amount()))
+                    .orElse(null);
             return new SessionInfo(session.id(), status, session.archivedAt().isPresent(),
                     new AgentRef(session.agent().id(), session.agent().version()),
-                    SdkEvents.strings(session.metadata()._additionalProperties()));
+                    SdkEvents.strings(session.metadata()._additionalProperties()), listCostCents);
         });
     }
 

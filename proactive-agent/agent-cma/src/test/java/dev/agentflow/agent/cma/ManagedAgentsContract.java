@@ -213,6 +213,23 @@ abstract class ManagedAgentsContract {
     }
 
     @Test
+    void aSessionSaysWhatItHasCostSoFar() {
+        fake.costPerRequest(7);
+        fake.brain(context -> context.step() == 0 ? ModelStep.of(custom("read_events", "{}")) : say("Nothing new."));
+        String session = newSession(toolAgent());
+        EventStream stream = stream(session);
+        assertThat(cma.getSession(session).listCostCents()).as("nothing yet").isZero();
+
+        cma.send(session, List.of(new Outgoing.UserMessage("what is new?")));
+        List<CmaEvent> first = until(stream, ManagedAgentsContract::idle);
+        assertThat(cma.getSession(session).listCostCents()).as("one request to the model").isEqualTo(7);
+        cma.send(session, List.of(new Outgoing.CustomToolResult(lastOf(first, CmaEvent.CustomToolUse.class).id(), "{}", false)));
+        until(stream, ManagedAgentsContract::turnOver);
+
+        assertThat(cma.getSession(session).listCostCents()).isEqualTo(14);
+    }
+
+    @Test
     void theStoredListHasEveryEventOnce_inOrder_andCanBeReadFromAPointInTime() {
         fake.brain(FakeBrains.echo());
         String session = newSession(chatAgent());

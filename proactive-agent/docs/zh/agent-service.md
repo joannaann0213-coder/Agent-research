@@ -228,8 +228,9 @@ session——在截止时间之前就已闲置的工作线的 session（这条�
 
 ### 该看什么
 
-每个回合都记下自己是什么、用了多少：种类、agent、怎么结束的、让过几次路、对模型的请求数及其 token，回复还记下用户等了多久。token 是从 session
-里读的，session 在每次模型请求之后都会报告用量，所以重新投递的 run 数出来的结果一样。`GET /v1/stats` 和 `GET /v1/users/{user_id}/stats`
+每个回合都记下自己是什么、用了多少：种类、agent、怎么结束的、让过几次路、对模型的请求数及其 token、花了多少钱，回复还记下用户等了多久。token 是从 session
+里读的，session 在每次模型请求之后都会报告用量，所以重新投递的 run 数出来的结果一样。花费是平台按标价给 session 所用资源算的累计总数：每一轮结束后、它的 run
+被确认之前，服务把这个总数比这条线上次看到时多出的部分记到这一轮上。线会记住它看到的总数和对应的 session，这样同一个 session 的花费不会被记两次，新的 session 从零算起。`GET /v1/stats` 和 `GET /v1/users/{user_id}/stats`
 分别返回应用和单个用户的这些数字（[Agent API](agent-api.md#统计)）。`/actuator/prometheus` 上的指标统计的是同一批回合，只按种类和结果区分：
 
 | 指标 | 标签 | 含义 |
@@ -238,6 +239,7 @@ session——在截止时间之前就已闲置的工作线的 session（这条�
 | `agent_turn_duration_seconds` | `kind` | 从回合的 run 第一次投递到回合结束 |
 | `agent_turn_model_requests_total` | `kind` | 对模型的请求数 |
 | `agent_turn_tokens_total` | `kind`、`type` | token：`input`、`output`、`cache_read`、`cache_creation` |
+| `agent_turn_cost_usd_total` | `kind` | 回合按标价花了多少美元 |
 | `agent_reply_wait_seconds` | 无 | 从用户最早一条未回答的消息到回复 |
 | `agent_turn_yields_total` | 无 | 给用户消息让路的后台回合数 |
 
