@@ -257,6 +257,13 @@ the versions that the session made since it last asked (`memory_read_at`), recor
 them to the user's clients. A forgotten note is deleted and its versions redacted, whoever removed
 it; where it was is cleared from the records once every session that has the memory knows.
 
+A session that grows long is condensed by the platform near its limit (it says so with
+`agent.thread_context_compacted`), and what is condensed away is gone unless the agent noted it.
+Every turn that ends records how much its session holds, from the input of its last request to the
+model; when that passes `agent.memory.remind-at-tokens` in a session that writes the memory, the
+next turn is asked, once, to make sure the notes hold what the agent should keep knowing about the
+user. Once the platform has condensed the session, it may be asked again when it is long again.
+
 ## Deleting a user
 
 A user whose deletion the application asked for is marked (`deletion_requested_at`), and their
@@ -315,6 +322,8 @@ Every setting is under `agent.*` and can be set by environment variable.
 | `agent.turn.supersede-replies`, `max-superseded` | `main`, `5` | Whose reply is ended when the user writes again before it is there, so that one reply answers everything: `main` for the conversations of a main agent, `all`, or `none`; and how many replies in a row are ended before one is finished whatever comes |
 | `agent.turn.max-messages` | `50` | How many messages of the user one turn answers; what waits beyond that is the next turn's |
 | `agent.turn.max-failures` | `2` | How many turns may fail on a message of the user before it is given up; until then it is answered with the next message, or with a retry |
+| `agent.memory.remind-at-tokens` | `150000` | How much a session that writes the memory may hold before it is asked, once, to note what matters about the user, ahead of the platform condensing it; keep it below that point, `0` never asks |
+| `agent.retention.interval` | `1h` | How often the records that applications keep for a limited time are swept |
 | `AGENT_CORS_ALLOWEDORIGINS` | none | Origins of web pages that may call the API from the browser, comma-separated |
 | `AGENT_WEBHOOKS_ALLOWPRIVATENETWORKS`, `AGENT_WEBHOOKS_ALLOWPLAINHTTP` | `false`, `false` | Webhooks to private addresses and over plain http; only to try them on one machine |
 

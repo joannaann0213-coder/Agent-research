@@ -80,9 +80,11 @@ public class UserMemory {
     private final Users users;
     private final Outbound outbound;
     private final AgentClock clock;
+    private final int remindAtTokens;
 
     public UserMemory(JdbcClient jdbc, TransactionTemplate tx, ManagedAgents cma, Memories memories, AgentProfiles profiles,
-            Users users, Outbound outbound, AgentClock clock) {
+            Users users, Outbound outbound, AgentClock clock, dev.agentflow.agent.server.config.AgentProperties properties) {
+        this.remindAtTokens = properties.getMemory().getRemindAtTokens();
         this.jdbc = jdbc;
         this.tx = tx;
         this.cma = cma;
@@ -289,6 +291,43 @@ public class UserMemory {
                 .param("now", Db.ts(clock.now()))
                 .update();
         clearWhatAllKnow(appId, userId, agentKey);
+    }
+
+    // ================================================================ before the platform condenses a session
+
+    private static final String NOTE_WHAT_MATTERS = "[From the service that runs you, not from the user's message: this "
+            + "session has grown long, and the platform will soon condense what it holds. Before it does, make sure your notes "
+            + "about the user hold what you should keep knowing: their preferences, their situation, what you agreed with them, "
+            + "and what is still open. Then go on as you would.]\n\n";
+
+    /**
+     * The words that ask the line's session, once, to note what matters about the user before the
+     * platform condenses it; empty when it need not be asked. Only a session that writes the memory
+     * is asked, once it holds as much as {@code agent.memory.remind-at-tokens}.
+     */
+    public String noteBeforeCondensing(Threads.Thread thread) {
+        if (!"rw".equals(thread.memory()) || thread.sessionId() == null || remindAtTokens <= 0) {
+            return "";
+        }
+        boolean due = jdbc.sql("""
+                SELECT context_tokens >= :limit AND NOT asked_to_note FROM thread
+                 WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey AND cma_session_id = :sessionId
+                """)
+                .param("limit", remindAtTokens).param("appId", thread.appId()).param("userId", thread.userId())
+                .param("mergeKey", thread.mergeKey()).param("sessionId", thread.sessionId())
+                .query(Boolean.class).optional().orElse(false);
+        return due ? NOTE_WHAT_MATTERS : "";
+    }
+
+    /** Notes that the line's session has been asked. */
+    public void askedToNote(Threads.Thread thread) {
+        jdbc.sql("""
+                UPDATE thread SET asked_to_note = true
+                 WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey AND cma_session_id = :sessionId
+                """)
+                .param("appId", thread.appId()).param("userId", thread.userId()).param("mergeKey", thread.mergeKey())
+                .param("sessionId", thread.sessionId())
+                .update();
     }
 
     // ================================================================ what the agent changed itself

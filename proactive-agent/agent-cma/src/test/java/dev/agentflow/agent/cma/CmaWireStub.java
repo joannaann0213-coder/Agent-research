@@ -540,6 +540,8 @@ final class CmaWireStub implements AutoCloseable {
             }
             case CmaEvent.Terminated terminated -> {
             }
+            case CmaEvent.Compacted compacted -> {
+            }
             case CmaEvent.Error error -> {
                 ObjectNode detail = json.putObject("error");
                 detail.put("type", error.errorType()).put("message", error.message());

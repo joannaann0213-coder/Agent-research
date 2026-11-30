@@ -1197,6 +1197,7 @@ public final class FakeManagedAgents implements ManagedAgents {
             case ModelStep.Text text -> emit(session, new CmaEvent.AgentMessage(newEventId(), now, text.text()));
             case ModelStep.Stop stop -> {
             }
+            case ModelStep.Compact compact -> emit(session, new CmaEvent.Compacted(newEventId(), now));
             case ModelStep.Custom call -> {
                 if (session.agent.customTools().stream().noneMatch(tool -> tool.name().equals(call.name()))) {
                     throw new IllegalStateException("the script calls the custom tool " + call.name()

@@ -157,6 +157,10 @@ agent 自己的改动是用文件工具做的，本服务看不到；如果 agen
 session 自上次查询以来（`memory_read_at`）产生的版本，记录下来，并发给用户的客户端。被忘掉的笔记，不论是谁删的，都会被删除并抹掉各个版本；
 等所有带这份记忆的 session 都知道之后，它原来的路径也从记录里清除。
 
+session 变长后，平台会在接近上限时压缩它（并用 `agent.thread_context_compacted` 告知），被压缩掉的内容如果 agent 没有记下，就没了。
+每个结束的回合都会记录它的 session 现在有多大（取最后一次模型请求的输入）；在可写记忆的 session 里，一旦超过 `agent.memory.remind-at-tokens`，
+下一轮会被提醒一次：确认笔记里记着关于用户应该一直知道的事。平台压缩过之后，等它再次变长，还会再提醒。
+
 ## 删除用户
 
 应用要求删除的用户会被打上标记（`deletion_requested_at`），他们的 token 被吊销。为用户写入的每一处都要经过 `Users.ensure`，它拒绝有标记的用户；
@@ -206,6 +210,8 @@ session——在截止时间之前就已闲置的工作线的 session（这条�
 | `agent.turn.supersede-replies`, `max-superseded` | `main`、`5` | 回答还没到用户又发消息时，谁的回复会被结束，好让一条回复回答全部内容：`main` 指主 agent 的会话，另有 `all` 和 `none`；以及连续结束多少条回复之后，下一条无论如何都写完 |
 | `agent.turn.max-messages` | `50` | 一个回合回答多少条用户消息；超出的留给下一个回合 |
 | `agent.turn.max-failures` | `2` | 回合在一条用户消息上最多失败几次，之后这条消息被放弃；在此之前，它会和下一条消息一起被回答，或者在重试时被回答 |
+| `agent.memory.remind-at-tokens` | `150000` | 可写记忆的 session 内容达到多少时，在平台压缩它之前提醒一次，让它把关于用户该记住的记下来；应低于平台压缩的位置，`0` 表示从不提醒 |
+| `agent.retention.interval` | `1h` | 对限期保留记录的应用，多久清扫一次 |
 | `AGENT_CORS_ALLOWEDORIGINS` | 无 | 可以从浏览器调用 API 的网页的源，用逗号分隔 |
 | `AGENT_WEBHOOKS_ALLOWPRIVATENETWORKS`, `AGENT_WEBHOOKS_ALLOWPLAINHTTP` | `false`、`false` | 允许 webhook 投递到内网地址、使用明文 http；只用于在一台机器上试用 |
 

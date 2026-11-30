@@ -505,11 +505,16 @@ public class TurnRunner {
                     }
                     // What changed in the memory outside the session since it last knew comes first.
                     UserMemory.Told told = userMemory.changesFor(thread);
-                    String inputId = sendInput(turn, thread, (told == null ? "" : told.text()) + input(thread, work, turn));
+                    // A long session is asked, once, to note what matters about the user before the platform condenses it.
+                    String noteFirst = userMemory.noteBeforeCondensing(thread);
+                    String inputId = sendInput(turn, thread, noteFirst + (told == null ? "" : told.text()) + input(thread, work, turn));
                     hooks.at(Point.INPUT_SENT, run);
                     turns.input(turn, inputId);
                     if (told != null) {
                         userMemory.told(thread, told.through());
+                    }
+                    if (!noteFirst.isEmpty()) {
+                        userMemory.askedToNote(thread);
                     }
                     reading.inputId = inputId;
                     begun = true;
@@ -1884,6 +1889,9 @@ public class TurnRunner {
             if (reading.lastEventId != null) {
                 threads.sawUpTo(thread, reading.lastEventId, reading.lastEventAt);
             }
+            if (reading.contextTokens >= 0) {
+                threads.holds(thread, reading.contextTokens, reading.condensed);
+            }
             // Last, and conditional on the lease: if this worker is no longer the run's, what it wrote above is rolled back.
             turns.finish(turn, Turns.DONE, outcome, null, note, reading.used, waitedMs);
             conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
@@ -2066,6 +2074,10 @@ public class TurnRunner {
         private Usage used = Usage.NONE;
         /** The agent used a built-in tool on something under its memory mounts: it may have changed its notes. */
         private boolean touchedMemory;
+        /** The input of the turn's last request to the model, in tokens: how much the session holds. -1 before one. */
+        private int contextTokens = -1;
+        /** The platform condensed what the session holds, in this turn. */
+        private boolean condensed;
 
         Reading(String inputId) {
             this.inputId = inputId;
@@ -2145,7 +2157,11 @@ public class TurnRunner {
                     }
                 }
                 case CmaEvent.Terminated terminated -> end = End.TERMINATED;
-                case CmaEvent.ModelUsage one -> used = used.plus(one);
+                case CmaEvent.ModelUsage one -> {
+                    used = used.plus(one);
+                    contextTokens = one.inputTokens() + one.cacheReadTokens() + one.cacheCreationTokens();
+                }
+                case CmaEvent.Compacted compacted -> condensed = true;
                 default -> {
                 }
             }

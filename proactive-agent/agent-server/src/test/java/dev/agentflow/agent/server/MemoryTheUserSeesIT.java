@@ -78,6 +78,9 @@ class MemoryTheUserSeesIT extends AgentTestBase {
         if (said.startsWith("forget ")) {
             return ModelStep.of(ModelStep.remove(context.memoryDir() + said.substring("forget ".length())));
         }
+        if (said.equals("condense")) {
+            return ModelStep.of(ModelStep.compacted(), ModelStep.text("OK: condense"));
+        }
         if (said.equals("what do you know?")) {
             return say(context.memory().isEmpty() ? "nothing" : context.memory().getFirst().files().toString());
         }
@@ -257,6 +260,65 @@ class MemoryTheUserSeesIT extends AgentTestBase {
         assertThat(givenToTheAgent().getLast()).isEqualTo("what do you know?");
         assertThat(repliesTo(alice, "u42")).containsExactly("{/name.md=Jo.}");
         assertThat(cma.memoryStores()).hasSize(1);
+    }
+
+    // ================================================================ before the platform condenses a session
+
+    private static final String ASK_TO_NOTE = "[From the service that runs you, not from the user's message: this session "
+            + "has grown long, and the platform will soon condense what it holds.";
+
+    @Test
+    void aLongSession_isAskedOnceToNoteWhatMatters_andAgainOnceThePlatformHasCondensedIt() {
+        cma.usagePerRequest(160_000, 20, 0, 0);
+        for (String said : List.of("hello", "still there?", "and now?", "condense", "after that")) {
+            userSays(alice, "u42", said);
+            settle();
+        }
+
+        List<String> given = givenToTheAgent();
+        assertThat(given.get(0)).as("it does not hold much yet").isEqualTo("hello");
+        assertThat(given.get(1)).startsWith(ASK_TO_NOTE).contains("make sure your notes about the user hold what you should "
+                + "keep knowing").endsWith("still there?");
+        assertThat(given.get(2)).as("asked once").isEqualTo("and now?");
+        assertThat(given.get(3)).isEqualTo("condense");
+        assertThat(given.get(4)).as("condensed, and long again").startsWith(ASK_TO_NOTE).endsWith("after that");
+    }
+
+    @Test
+    void whatTheSessionHoldsCountsWhatWasReadFromTheCache_andANewSessionHoldsNothingYet() {
+        cma.usagePerRequest(10_000, 20, 140_000, 5_000);
+        userSays(alice, "u42", "hello");
+        settle();
+        userSays(alice, "u42", "still there?");
+        settle();
+        assertThat(givenToTheAgent().getLast()).as("155,000 in all").startsWith(ASK_TO_NOTE);
+
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help more.", SANDBOX, List.of(), null,
+                "per_user")).as(AgentProfileView.class);
+        userSays(alice, "u42", "in a new session");
+        settle();
+
+        assertThat(cma.sessionIds()).hasSize(2);
+        assertThat(givenToTheAgent().getLast()).as("which has not been asked, and holds nothing yet").doesNotContain(ASK_TO_NOTE);
+    }
+
+    @Test
+    void aSessionThatHoldsLittle_orHasNoNotesToWrite_isNotAsked() {
+        cma.usagePerRequest(140_000, 20, 9_000, 0);
+        userSays(alice, "u42", "hello");
+        settle();
+        userSays(alice, "u42", "still there?");
+        settle();
+        assertThat(givenToTheAgent().getLast()).as("what was read from the cache counts too: 149,000").isEqualTo("still there?");
+
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help.", SANDBOX, List.of(), null,
+                "none")).as(AgentProfileView.class);
+        cma.usagePerRequest(100_000, 20, 60_000, 0);
+        for (String said : List.of("one", "two")) {
+            userSays(alice, "u42", said);
+            settle();
+        }
+        assertThat(givenToTheAgent()).as("without a memory, there is nowhere to note it").noneMatch(given -> given.startsWith(ASK_TO_NOTE));
     }
 
     // ================================================================ whose it is, and what is refused

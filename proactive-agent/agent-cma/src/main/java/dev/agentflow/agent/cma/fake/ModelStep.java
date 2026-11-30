@@ -38,6 +38,10 @@ public record ModelStep(List<Block> blocks) {
     public record Builtin(String name, JsonNode input) implements Block {
     }
 
+    /** Not the model's own doing: before this step, the platform condenses what the session holds, as it does near the limit. */
+    public record Compact() implements Block {
+    }
+
     /**
      * The turn ends here, not because the agent is done: the service gave up after errors, the
      * session's budget is used up, or the model refused.
@@ -71,6 +75,11 @@ public record ModelStep(List<Block> blocks) {
         return new Mcp(server, name, JSON.readTree(inputJson));
     }
 
+    /** The platform condenses the session's context before the step. */
+    public static Compact compacted() {
+        return new Compact();
+    }
+
     public static Builtin builtin(String name, String inputJson) {
         return new Builtin(name, JSON.readTree(inputJson));
     }
@@ -86,7 +95,7 @@ public record ModelStep(List<Block> blocks) {
     }
 
     boolean callsTools() {
-        return blocks.stream().anyMatch(block -> !(block instanceof Text) && !(block instanceof Stop));
+        return blocks.stream().anyMatch(block -> !(block instanceof Text) && !(block instanceof Stop) && !(block instanceof Compact));
     }
 
     Optional<StopReason> stop() {

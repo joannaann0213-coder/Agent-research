@@ -144,7 +144,7 @@ public class Threads {
                 UPDATE thread
                    SET generation = generation + 1, cma_session_id = :sessionId, cma_agent_id = :agentId,
                        cma_agent_version = :agentVersion, cma_vault_ids = :vaultIds, cma_memory = :memory, last_event_id = NULL,
-                       last_event_at = NULL,
+                       last_event_at = NULL, context_tokens = 0, asked_to_note = false,
                        updated_at = :now
                  WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey AND generation = :generation
                    AND cma_session_id IS NULL
@@ -170,6 +170,20 @@ public class Threads {
                 .param("now", Db.ts(clock.now())).param("appId", thread.appId()).param("userId", thread.userId())
                 .param("mergeKey", thread.mergeKey()).param("generation", thread.generation())
                 .param("sessionId", thread.sessionId())
+                .update();
+    }
+
+    /**
+     * Remembers how much the session holds, as a finished turn saw it: the input of its last request
+     * to the model. A session that the platform condensed meanwhile may be asked again to note what matters.
+     */
+    public void holds(Thread thread, int contextTokens, boolean condensed) {
+        jdbc.sql("""
+                UPDATE thread SET context_tokens = :tokens, asked_to_note = asked_to_note AND NOT :condensed
+                 WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey AND cma_session_id = :sessionId
+                """)
+                .param("tokens", contextTokens).param("condensed", condensed).param("appId", thread.appId())
+                .param("userId", thread.userId()).param("mergeKey", thread.mergeKey()).param("sessionId", thread.sessionId())
                 .update();
     }
 

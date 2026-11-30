@@ -908,6 +908,19 @@ abstract class ManagedAgentsContract {
         }
     }
 
+    @Test
+    void whenThePlatformCondensesASession_theStreamAndTheStoredListSaySo() {
+        fake.brain(context -> ModelStep.of(ModelStep.compacted(), text("Still here.")));
+        String session = newSession(chatAgent());
+        EventStream stream = stream(session);
+
+        cma.send(session, List.of(new Outgoing.UserMessage("go")));
+
+        List<CmaEvent> turn = until(stream, ManagedAgentsContract::turnOver);
+        assertThat(types(turn)).containsSubsequence("agent.thread_context_compacted", "agent.message");
+        assertThat(cma.listEvents(session, null)).filteredOn(CmaEvent.Compacted.class::isInstance).hasSize(1);
+    }
+
     // ================================================================ the tail
 
     @Test

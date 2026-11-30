@@ -132,6 +132,17 @@ public sealed interface CmaEvent {
         }
     }
 
+    /**
+     * The session's context neared its limit, and the platform condensed what the session holds of
+     * the conversation so far, so that it can go on.
+     */
+    record Compacted(String id, Instant processedAt) implements CmaEvent {
+        @Override
+        public String type() {
+            return "agent.thread_context_compacted";
+        }
+    }
+
     /** The session has ended for good, by completion or by an error. */
     record Terminated(String id, Instant processedAt) implements CmaEvent {
         @Override

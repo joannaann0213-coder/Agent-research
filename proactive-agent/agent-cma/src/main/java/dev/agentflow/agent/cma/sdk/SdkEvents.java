@@ -84,6 +84,9 @@ final class SdkEvents {
             return of(event.asSessionError());
         } else if (event.isSpanModelRequestEnd()) {
             return of(event.asSpanModelRequestEnd());
+        } else if (event.isAgentThreadContextCompacted()) {
+            return new CmaEvent.Compacted(event.asAgentThreadContextCompacted().id(),
+                    instant(event.asAgentThreadContextCompacted().processedAt()));
         }
         return other(event._json());
     }
@@ -130,6 +133,9 @@ final class SdkEvents {
             return of(event.asSessionError());
         } else if (event.isSpanModelRequestEnd()) {
             return of(event.asSpanModelRequestEnd());
+        } else if (event.isAgentThreadContextCompacted()) {
+            return new CmaEvent.Compacted(event.asAgentThreadContextCompacted().id(),
+                    instant(event.asAgentThreadContextCompacted().processedAt()));
         }
         return other(event._json());
     }

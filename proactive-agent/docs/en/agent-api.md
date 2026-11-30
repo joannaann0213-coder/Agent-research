@@ -370,6 +370,8 @@ curl -s -X DELETE $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization
   that has the memory has been told. A note the agent removes itself is forgotten the same way.
 - A note can be added before the user's first conversation, for example from what they put in when
   they signed up: the agent finds it in its first session.
+- A conversation that grows long is condensed by the agent platform near its limit. Before that,
+  the agent is asked once to make sure its notes hold what it should keep knowing about the user.
 
 ## Deleting a user
 

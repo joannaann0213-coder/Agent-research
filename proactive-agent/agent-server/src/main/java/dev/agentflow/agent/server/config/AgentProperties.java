@@ -17,6 +17,7 @@ public class AgentProperties {
     private final Worker worker = new Worker();
     private final Turn turn = new Turn();
     private final Sweep sweep = new Sweep();
+    private final Memory memory = new Memory();
     private final Notify notify = new Notify();
     private final Actions actions = new Actions();
     private final Followups followups = new Followups();
@@ -57,6 +58,10 @@ public class AgentProperties {
 
     public Sweep getSweep() {
         return sweep;
+    }
+
+    public Memory getMemory() {
+        return memory;
     }
 
     public Notify getNotify() {
@@ -637,6 +642,25 @@ public class AgentProperties {
     }
 
     /** The sweep for turns whose run ended without this service. */
+    /** What an agent remembers about each user. */
+    public static class Memory {
+
+        /**
+         * How much a session that writes the memory may hold, in tokens, before it is asked to keep
+         * what matters about the user in its notes: the platform condenses a session near its limit,
+         * and what it condenses away is gone unless the agent noted it. Set below that limit; 0 never asks.
+         */
+        private int remindAtTokens = 150_000;
+
+        public int getRemindAtTokens() {
+            return remindAtTokens;
+        }
+
+        public void setRemindAtTokens(int remindAtTokens) {
+            this.remindAtTokens = remindAtTokens;
+        }
+    }
+
     public static class Sweep {
 
         private Duration interval = Duration.ofSeconds(30);
