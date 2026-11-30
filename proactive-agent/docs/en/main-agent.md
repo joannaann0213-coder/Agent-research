@@ -147,6 +147,25 @@ An application can have ordinary agents next to a main agent. In a conversation 
 serves, their events go to the line of their subject, as before. In a conversation that a main agent
 serves they become tasks of the main agent, as the next section but one describes.
 
+### One main agent in every conversation
+
+A user may talk with their main agent in several conversations. Each keeps a session of its own, so
+that a reply in one does not wait for another, and each reply goes to its own conversation. But it
+is one agent:
+
+- **Its tasks are the same in each.** `list_tasks` shows the open tasks of every conversation, each
+  with the conversation it belongs to when that is another one; `start_task`, `message_worker` and
+  `close_task` work on any of them. A task's reports still go to the conversation where it began.
+- **What was said in one, it hears of in the others.** When the user and the agent said something in
+  another conversation since a session last looked, the session's next turn in a conversation starts
+  with a line that names those conversations and how much was said there, and `read_events` has the
+  latest of it, at most 30 messages of the last 7 days. The agent reads it if it bears on what the
+  user asks; either way it is told once. A new session hears of the last 7 days.
+- **What it remembers is shared**, and a change made in one conversation is told in the others; see
+  [What an agent remembers](agent-api.md#what-an-agent-remembers).
+
+An agent that is not a main agent keeps its conversations apart.
+
 ## From a request to its result
 
 1. A run of the main agent's line begins: the user wrote, or something happened.
@@ -640,9 +659,6 @@ used, and `GET /v1/stats` returns the numbers for an application or a user
   message ends the wait; see [Calls that wait for an approval](#calls-that-wait-for-an-approval).
 - A follow-up that an agent set for itself on a subject's line, before a main agent served the
   conversation, still runs there. Follow-ups are few and run out by themselves.
-- A main agent hears of the tasks of its conversation. What happens in another conversation of the
-  same user, it does not: an application that wants one agent that knows everything about a user
-  gives each user one conversation.
 - A worker that waits for an approval, and a call that a main agent hands over, have not run against
   the real service: they need an MCP server that the platform can reach. The rest of this document has, with a model; see
   [Testing](testing.md#against-the-real-service).

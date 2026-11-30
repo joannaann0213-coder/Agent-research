@@ -500,6 +500,27 @@ public class Messages {
         return newestFirst.reversed();
     }
 
+    /**
+     * What the user and the agent said in the agent's other conversations with the user, after
+     * {@code afterSeq} and since {@code since}: the latest {@code limit} of it, oldest first.
+     */
+    public List<MessageView> inOtherConversations(String appId, String userId, String agentKey, String conversationId,
+            long afterSeq, Instant since, int limit) {
+        List<MessageView> newestFirst = jdbc.sql(SELECT + """
+                 WHERE app_id = :appId AND user_id = :userId AND conversation_id <> :conversationId AND seq > :afterSeq
+                   AND created_at >= :since
+                   AND EXISTS (SELECT 1 FROM thread t WHERE t.app_id = message.app_id AND t.user_id = message.user_id
+                                  AND t.merge_key = 'conv:' || message.conversation_id AND t.agent_key = :agentKey)
+                 ORDER BY seq DESC
+                 LIMIT :limit
+                """)
+                .param("appId", appId).param("userId", userId).param("conversationId", conversationId)
+                .param("afterSeq", afterSeq).param("since", Db.ts(since)).param("agentKey", agentKey).param("limit", limit)
+                .query(Messages::view)
+                .list();
+        return newestFirst.reversed();
+    }
+
     /** What a run told the user: its reply, notifications, questions and proposals, in order. */
     public List<MessageView> saidBy(String appId, String userId, String runId) {
         return jdbc.sql(SELECT + """

@@ -507,7 +507,10 @@ public class TurnRunner {
                     UserMemory.Told told = userMemory.changesFor(thread);
                     // A long session is asked, once, to note what matters about the user before the platform condenses it.
                     String noteFirst = userMemory.noteBeforeCondensing(thread);
-                    String inputId = sendInput(turn, thread, noteFirst + (told == null ? "" : told.text()) + input(thread, work, turn));
+                    // A main agent is one in all its conversations: it hears of what was said in the others.
+                    TurnTools.Others others = work instanceof Work.Chat ? tools.othersSince(thread) : null;
+                    String inputId = sendInput(turn, thread, noteFirst + (told == null ? "" : told.text())
+                            + (others == null ? "" : others.text()) + input(thread, work, turn));
                     hooks.at(Point.INPUT_SENT, run);
                     turns.input(turn, inputId);
                     if (told != null) {
@@ -515,6 +518,9 @@ public class TurnRunner {
                     }
                     if (!noteFirst.isEmpty()) {
                         userMemory.askedToNote(thread);
+                    }
+                    if (others != null) {
+                        reading.othersThrough = others.through();
                     }
                     reading.inputId = inputId;
                     begun = true;
@@ -1851,6 +1857,10 @@ public class TurnRunner {
                     if (reading.syncedTo != null) {
                         threads.synced(thread, reading.syncedTo);
                     }
+                    if (reading.othersThrough > 0) {
+                        // Told once: whether it read what was said there was its judgement.
+                        threads.othersSeen(thread, reading.othersThrough);
+                    }
                     if (reading.answeredCall(PlatformTools.READ_EVENTS)) {
                         // The main agent has what its tasks had for it. The runs that were to bring it find nothing left.
                         tasks.read(chat.news());
@@ -2078,6 +2088,8 @@ public class TurnRunner {
         private int contextTokens = -1;
         /** The platform condensed what the session holds, in this turn. */
         private boolean condensed;
+        /** The last message of the agent's other conversations that this turn was told of; 0 for none. */
+        private long othersThrough;
 
         Reading(String inputId) {
             this.inputId = inputId;

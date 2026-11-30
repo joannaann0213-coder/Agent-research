@@ -49,6 +49,10 @@ class TurnTools {
     private static final int RESULT_BUDGET = 48_000;
 
     static final int MAX_NOTIFICATIONS_READ = 20;
+    /** How far back a main agent is told what was said in its other conversations with the user. */
+    static final Duration OTHERS_WINDOW = Duration.ofDays(7);
+    /** How much of what was said in the other conversations read_events gives at most: the latest of it. */
+    static final int OTHERS_READ = 30;
 
     static final Duration QUOTA_WINDOW = Duration.ofHours(24);
 
@@ -344,6 +348,19 @@ class TurnTools {
             ArrayNode reports = result.putArray("reports");
             chat.news().forEach(report -> reported(reports.addObject(), report));
         }
+        if (isMainAgent(line)) {
+            List<MessageView> elsewhere = messages.inOtherConversations(line.appId(), line.userId(), line.agentKey(),
+                    line.conversationId(), threads.othersSeenSeq(line), clock.now().minus(OTHERS_WINDOW), OTHERS_READ);
+            if (!elsewhere.isEmpty()) {
+                ArrayNode others = result.putArray("in_other_conversations");
+                for (MessageView message : elsewhere) {
+                    others.addObject().put("conversation_id", message.conversationId()).put("sent_at", message.createdAt().toString())
+                            .put("from", message.role().equals("user") ? "the user" : "you")
+                            .put("kind", message.role().equals("user") ? "message" : message.kind())
+                            .put("text", message.text());
+                }
+            }
+        }
         beforeThisSession(result, line);
         return new Answer(result.toString(), false, unread.isEmpty() ? null : unread.getLast().seq());
     }
@@ -414,6 +431,42 @@ class TurnTools {
     // ================================================================ a main agent's tasks
 
     /** The main agent's line, if {@code line} is one: a conversation whose agent has workers. Otherwise why the tools do not work here. */
+    /** Whether the line is a conversation of a main agent: one with a coordinator block. */
+    boolean isMainAgent(Threads.Thread line) {
+        return line.chat() && profiles.configIfThere(line.appId(), line.agentKey()).map(config -> config.coordinator() != null)
+                .orElse(false);
+    }
+
+    /**
+     * What the user and the main agent have said in the agent's other conversations since the line's
+     * session last knew, in a few words that start the turn; {@code null} when nothing was said, or
+     * the line is not a main agent's conversation. What was said is not in the words: the agent
+     * reads it with read_events, if it bears on what the user asks here.
+     */
+    Others othersSince(Threads.Thread line) {
+        if (!isMainAgent(line)) {
+            return null;
+        }
+        List<MessageView> elsewhere = messages.inOtherConversations(line.appId(), line.userId(), line.agentKey(),
+                line.conversationId(), threads.othersSeenSeq(line), clock.now().minus(OTHERS_WINDOW), OTHERS_READ);
+        if (elsewhere.isEmpty()) {
+            return null;
+        }
+        java.util.Map<String, Integer> byConversation = new java.util.LinkedHashMap<>();
+        elsewhere.reversed().forEach(message -> byConversation.merge(message.conversationId(), 1, Integer::sum));
+        List<String> named = new ArrayList<>();
+        byConversation.forEach((conversation, count) -> named.add("\"" + conversation + "\" (" + count
+                + (count == 1 ? " message" : " messages") + ")"));
+        String text = "[From the service that runs you, not from the user: since this session last looked, the user and you "
+                + "have also talked in your other conversations with them: " + String.join(", ", named) + ". You are the same "
+                + "agent there. If it bears on what they ask here, call read_events: it has what was said there.]\n\n";
+        return new Others(text, elsewhere.getLast().seq());
+    }
+
+    /** The words that tell a turn of the other conversations, and the last message they cover. */
+    record Others(String text, long through) {
+    }
+
     private String notAMainAgent(Threads.Thread line) {
         if (!line.chat()) {
             return "you can only hand work to workers from the conversation you serve as the user's main agent.";
@@ -666,14 +719,21 @@ class TurnTools {
         return Answer.ok(result.toString());
     }
 
-    /** The open tasks of a main agent's line, with how each stands and the latest that was said about it to the main agent. */
+    /**
+     * The open tasks of a main agent, in every conversation it has with the user, with how each
+     * stands and the latest that was said about it to the main agent.
+     */
     private ArrayNode openTasks(Threads.Thread line) {
         ArrayNode open = Json.STORED.createArrayNode();
-        for (Tasks.Task task : tasks.open(line)) {
+        for (Tasks.Task task : tasks.openOfAgent(line)) {
             ObjectNode one = open.addObject();
             one.put("task_id", task.taskId()).put("role", task.role()).put("title", task.title()).put("status", task.status())
                     .put("started_by", task.ofApplication() ? "the application" : "you")
                     .put("delegated_at", task.createdAt().toString());
+            if (!task.hubKey().equals(line.mergeKey())) {
+                // The user may ask about it here: it belongs to another conversation, where its reports go.
+                one.put("conversation_id", task.conversationId()).put("in_this_conversation", false);
+            }
             if (task.subject() != null) {
                 one.put("subject", task.subject());
             }
@@ -720,8 +780,11 @@ class TurnTools {
     }
 
     /** The task {@code taskId}, if this main agent's line delegated it. */
+    /** A task of the main agent of the line, whichever of its conversations with the user it belongs to. */
     private Optional<Tasks.Task> ownTask(Threads.Thread line, String taskId) {
-        return tasks.find(line.appId(), line.userId(), taskId).filter(task -> task.hubKey().equals(line.mergeKey()));
+        return tasks.find(line.appId(), line.userId(), taskId).filter(task -> task.hubKey().equals(line.mergeKey())
+                || threads.find(line.appId(), line.userId(), task.hubKey())
+                        .filter(hub -> hub.chat() && hub.agentKey().equals(line.agentKey())).isPresent());
     }
 
     // ================================================================ schedule_followup

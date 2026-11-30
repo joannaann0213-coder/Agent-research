@@ -144,7 +144,7 @@ public class Threads {
                 UPDATE thread
                    SET generation = generation + 1, cma_session_id = :sessionId, cma_agent_id = :agentId,
                        cma_agent_version = :agentVersion, cma_vault_ids = :vaultIds, cma_memory = :memory, last_event_id = NULL,
-                       last_event_at = NULL, context_tokens = 0, asked_to_note = false,
+                       last_event_at = NULL, context_tokens = 0, asked_to_note = false, others_seen_seq = 0,
                        updated_at = :now
                  WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey AND generation = :generation
                    AND cma_session_id IS NULL
@@ -185,6 +185,24 @@ public class Threads {
                 .param("tokens", contextTokens).param("condensed", condensed).param("appId", thread.appId())
                 .param("userId", thread.userId()).param("mergeKey", thread.mergeKey()).param("sessionId", thread.sessionId())
                 .update();
+    }
+
+    /** Notes that the line's session was told of what was said in the agent's other conversations, up to {@code seq}. */
+    public void othersSeen(Thread thread, long seq) {
+        jdbc.sql("""
+                UPDATE thread SET others_seen_seq = GREATEST(others_seen_seq, :seq)
+                 WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey AND cma_session_id = :sessionId
+                """)
+                .param("seq", seq).param("appId", thread.appId()).param("userId", thread.userId())
+                .param("mergeKey", thread.mergeKey()).param("sessionId", thread.sessionId())
+                .update();
+    }
+
+    /** How far the line's session knows what was said in the agent's other conversations. */
+    public long othersSeenSeq(Thread thread) {
+        return jdbc.sql("SELECT others_seen_seq FROM thread WHERE app_id = :appId AND user_id = :userId AND merge_key = :mergeKey")
+                .param("appId", thread.appId()).param("userId", thread.userId()).param("mergeKey", thread.mergeKey())
+                .query(Long.class).optional().orElse(0L);
     }
 
     /** Remembers how far a finished turn has read the session. */

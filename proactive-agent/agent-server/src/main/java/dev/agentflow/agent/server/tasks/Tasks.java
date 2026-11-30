@@ -720,6 +720,22 @@ public class Tasks {
                 .list();
     }
 
+    /**
+     * The open tasks of every conversation that the main agent of {@code line} has with the user,
+     * oldest first: the main agent is one, whichever conversation it is in.
+     */
+    public List<Task> openOfAgent(Threads.Thread line) {
+        return jdbc.sql(SELECT + """
+                 WHERE app_id = :appId AND user_id = :userId AND status <> 'closed'
+                   AND hub_key IN (SELECT merge_key FROM thread WHERE app_id = :appId AND user_id = :userId
+                                      AND agent_key = :agentKey AND kind = 'chat')
+                 ORDER BY created_at, task_id
+                """)
+                .param("appId", line.appId()).param("userId", line.userId()).param("agentKey", line.agentKey())
+                .query(Tasks::task)
+                .list();
+    }
+
     public List<Task> open(Threads.Thread hub) {
         return jdbc.sql(SELECT + """
                  WHERE app_id = :appId AND user_id = :userId AND hub_key = :hubKey AND status <> 'closed'
