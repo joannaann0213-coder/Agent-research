@@ -278,6 +278,8 @@ class UndoIT extends AgentTestBase {
         untilQuiet();
 
         assertThat(repliesTo(acme, "u42")).containsExactly(ARCHIVED, "You said: hello", MOVED_BACK);
+        assertThat(givenToTheAgent()).as("the reply answers what the user wrote, not their request to undo")
+                .contains("hello").noneMatch(input -> input.startsWith("Undo:") || input.contains("\nUndo:"));
         assertThat(cma.executions()).extracting(FakeManagedAgents.Execution::tool).containsExactly("archive_email", "unarchive_email");
     }
 
