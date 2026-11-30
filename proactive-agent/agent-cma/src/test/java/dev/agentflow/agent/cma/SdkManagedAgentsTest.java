@@ -94,6 +94,31 @@ class SdkManagedAgentsTest {
     }
 
     @Test
+    void whatIsCreated_isCreatedOnce_whatever_theSdkWouldRetry() {
+        long sessions = fake.count(Operation.CREATE_SESSION);
+        fake.failNext(Operation.CREATE_SESSION, CmaException.overloaded());
+        assertThat(ManagedAgentsContract.kindOf(() -> cma.createSession(new SessionSpec(cma.createAgent(ManagedAgentsContract.chatAgent()),
+                cma.createEnvironment(new EnvironmentSpec("env", null, null, false, false, null)), null, null, null))))
+                .isEqualTo(CmaException.Kind.OVERLOADED);
+        assertThat(fake.count(Operation.CREATE_SESSION) - sessions).as("a lost answer would leave a second session behind").isEqualTo(1);
+
+        for (Operation creation : List.of(Operation.CREATE_AGENT, Operation.CREATE_ENVIRONMENT, Operation.CREATE_VAULT,
+                Operation.CREATE_MEMORY_STORE)) {
+            long before = fake.count(creation);
+            fake.failNext(creation, CmaException.overloaded());
+            assertThat(ManagedAgentsContract.kindOf(() -> {
+                switch (creation) {
+                    case CREATE_AGENT -> cma.createAgent(ManagedAgentsContract.chatAgent());
+                    case CREATE_ENVIRONMENT -> cma.createEnvironment(new EnvironmentSpec("env", null, null, false, false, null));
+                    case CREATE_VAULT -> cma.createVault("vault", java.util.Map.of());
+                    default -> cma.createMemoryStore("notes", "what is kept", java.util.Map.of());
+                }
+            })).as(creation.name()).isEqualTo(CmaException.Kind.OVERLOADED);
+            assertThat(fake.count(creation) - before).as(creation.name() + " is asked for once").isEqualTo(1);
+        }
+    }
+
+    @Test
     void aServerThatCannotBeReachedIsAConnectionFailure() {
         try (SdkManagedAgents nowhere = SdkManagedAgents.connect("sk-test-key", "http://127.0.0.1:1", Duration.ofSeconds(5))) {
             CmaException failure = org.assertj.core.api.Assertions.catchThrowableOfType(CmaException.class,

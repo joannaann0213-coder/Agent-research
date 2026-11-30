@@ -693,14 +693,18 @@ public class Tasks {
      *
      * @return whether it was sent by this call, rather than by an earlier delivery of the run
      */
-    public boolean message(Task task, String runId, int call, String text) {
+    /**
+     * @return {@code null} when the message is sent now; what was sent the first time, when the same
+     *     call of the run sent one before
+     */
+    public String message(Task task, String runId, int call, String text) {
         Written written = write(task, TO_WORKER, MESSAGE, text, "msg:" + runId + ":" + call, runId);
         if (!written.created()) {
-            return false;
+            return written.note().text();
         }
         wakeWorker(task, written.note());
         moveTo(task, QUEUED, " AND status = 'idle'");
-        return true;
+        return null;
     }
 
     /** The main agent's open tasks, oldest first. */

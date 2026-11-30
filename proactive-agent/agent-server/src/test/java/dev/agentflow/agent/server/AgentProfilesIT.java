@@ -88,6 +88,19 @@ class AgentProfilesIT extends AgentTestBase {
     }
 
     @Test
+    void whileThePlatformSetsTheAgentUp_theDatabaseDoesNotEndTheTransactionThatWaitsForIt() {
+        java.util.concurrent.atomic.AtomicReference<String> idle = new java.util.concurrent.atomic.AtomicReference<>();
+        cma.duringNext(Operation.CREATE_AGENT,
+                () -> idle.set(jdbc.sql("SHOW idle_in_transaction_session_timeout").query(String.class).single()));
+
+        app(ACME).put("/v1/agents/support", MINIMAL).as(AgentProfileView.class);
+
+        assertThat(idle.get()).as("a call may take as long as the database gives an idle transaction").isEqualTo("10min");
+        assertThat(jdbc.sql("SHOW idle_in_transaction_session_timeout").query(String.class).single())
+                .as("everywhere else it is as before").isEqualTo("1min");
+    }
+
+    @Test
     void sendingTheSameConfigurationAgainChangesNothing() {
         TestApi acme = app(ACME);
         acme.put("/v1/agents/support", MINIMAL).as(AgentProfileView.class);

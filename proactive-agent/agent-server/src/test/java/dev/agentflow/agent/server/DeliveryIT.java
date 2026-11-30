@@ -20,7 +20,9 @@ import dev.agentflow.agent.api.WebhookRequest;
 import dev.agentflow.agent.api.WebhookSignature;
 import dev.agentflow.agent.api.WebhookView;
 import dev.agentflow.agent.cma.fake.ModelStep;
+import dev.agentflow.agent.server.app.Users;
 import dev.agentflow.agent.server.config.AgentProperties;
+import dev.agentflow.agent.server.delivery.Outbound;
 import dev.agentflow.agent.server.delivery.WebhookDispatcher;
 import dev.agentflow.agent.server.support.AgentTestBase;
 import dev.agentflow.agent.server.support.HookReceiver;
@@ -48,6 +50,15 @@ class DeliveryIT extends AgentTestBase {
 
     @Autowired
     private AgentProperties properties;
+
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate tx;
+
+    @Autowired
+    private Users users;
+
+    @Autowired
+    private Outbound outbound;
 
     private TestApi acme;
     private TestApi alice;
@@ -131,6 +142,71 @@ class DeliveryIT extends AgentTestBase {
         assertThat(failed.data().path("error").asString()).isEqualTo("the turn took longer than PT10M");
         assertThat(failed.data().path("run_id").asString())
                 .isEqualTo(jdbc.sql("SELECT run_id FROM turn WHERE state = 'failed'").query(String.class).single());
+    }
+
+    @Test
+    void aUsersOwnClientIsNotShownWhatTheApplicationDecides_norTheFailuresOfWorkInTheBackground() {
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help.", null,
+                List.of(new McpServerConfig("tickets", "https://mcp.acme.example/tickets", "always_ask", "app"),
+                        new McpServerConfig("refunds", "https://mcp.acme.example/refunds", "always_ask", "user"))))
+                .as(AgentProfileView.class);
+        cma.brain(context -> context.step() > 0 ? say("Done.")
+                : context.userMessage().contains("refund") ? ModelStep.of(mcp("refunds", "refund", "{\"order\": \"1\"}"))
+                : ModelStep.of(mcp("tickets", "close_ticket", "{\"id\": \"T-1\"}")));
+        userSays(alice, USER, "close ticket T-1");
+        settle();
+        String forTheApp = acme.get("/v1/users/u42/actions").as(ActionPage.class).actions().getFirst().actionId();
+        acme.post("/v1/users/u42/actions/" + forTheApp + "/resolve", new ResolveActionRequest("approve", null, null))
+                .as(Object.class);
+        settle();
+        userSays(alice, USER, "refund order 1");
+        settle();
+        tx.executeWithoutResult(status -> {
+            users.lock(ACME, USER);
+            outbound.record(ACME, USER, Update.RUN_FAILED, Outbound.failure("run-1", "work:task_1", "it broke"));
+        });
+
+        List<Update> all = acme.get("/v1/users/u42/updates?after=0&limit=500").as(UpdatePage.class).updates();
+        UpdatePage mine = alice.get("/v1/users/u42/updates?after=0&limit=500").as(UpdatePage.class);
+        assertThat(all).filteredOn(update -> update.type().startsWith("action."))
+                .extracting(update -> update.data().path("approver").asString()).containsExactly("app", "app", "user");
+        assertThat(mine.updates()).filteredOn(update -> update.type().startsWith("action."))
+                .extracting(update -> update.data().path("approver").asString()).as("only what is the user's to decide")
+                .containsExactly("user");
+        assertThat(mine.updates()).extracting(Update::type).as("of failures, only those of its conversations")
+                .doesNotContain(Update.RUN_FAILED);
+        assertThat(mine.updates()).filteredOn(DeliveryIT::isMessage).hasSameSizeAs(all.stream().filter(DeliveryIT::isMessage).toList());
+        assertThat(mine.nextAfter()).as("the page goes on past what the user may not see").isEqualTo(all.getLast().seq());
+
+        StreamTicket ticket = alice.post("/v1/users/u42/stream-tickets", null).as(StreamTicket.class);
+        try (SseReader stream = SseReader.open(streamUri("?after=0&ticket=" + ticket.ticket()))) {
+            assertThat(stream.next(mine.updates().size())).extracting(SseReader.Event::id).as("the stream shows the same")
+                    .containsExactlyElementsOf(mine.updates().stream().map(update -> Long.toString(update.seq())).toList());
+        }
+    }
+
+    @Test
+    void aLongRunOfWhatTheUserMayNotSee_doesNotHoldTheirClientBack() {
+        userSays(alice, USER, "hello");
+        settle();
+        long before = acme.get("/v1/users/u42/updates?after=0&limit=500").as(UpdatePage.class).nextAfter();
+        tx.executeWithoutResult(status -> {
+            users.lock(ACME, USER);
+            for (int i = 0; i < 150; i++) {
+                outbound.record(ACME, USER, Update.ACTION_CREATED, java.util.Map.of("action_id", "act_" + i, "approver", "app"));
+            }
+        });
+        userSays(alice, USER, "after all that");
+        settle();
+
+        UpdatePage page = alice.get("/v1/users/u42/updates?after=" + before + "&limit=100").as(UpdatePage.class);
+        assertThat(page.updates()).as("a page of what the user may not see is empty").isEmpty();
+        assertThat(page.nextAfter()).as("and says where to go on").isEqualTo(before + 100);
+        StreamTicket ticket = alice.post("/v1/users/u42/stream-tickets", null).as(StreamTicket.class);
+        try (SseReader stream = SseReader.open(streamUri("?after=" + before + "&ticket=" + ticket.ticket()))) {
+            assertThat(stream.next(1)).extracting(SseReader.Event::name).as("the stream gets past it to what is theirs")
+                    .containsExactly(Update.MESSAGE_CREATED);
+        }
     }
 
     @Test

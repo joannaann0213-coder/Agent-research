@@ -1884,20 +1884,36 @@ public class TurnRunner {
         return new Settlement.Failed(error);
     }
 
-    /** Ends the turn as failed for good. The Inbox does not deliver the run again. */
+    /**
+     * Ends the turn as failed for good. The Inbox does not deliver the run again. A worker whose turn
+     * is no longer its own, because another worker holds the run now or the turn has ended, records
+     * nothing: the messages it would give back may have been answered meanwhile, and the main agent
+     * would be told of a failure that is none.
+     *
+     * @return {@code null} when the run is not this worker's to tell about any more
+     */
     private Settlement fail(ClaimedRun run, String error) {
+        boolean ours = true;
         try {
-            tx.executeWithoutResult(status -> {
+            ours = Boolean.TRUE.equals(tx.execute(status -> {
                 users.lock(run.tenantId(), run.inboxId());
-                turns.find(run.runId()).filter(turn -> turn.epoch() == run.epoch() && Turns.OPEN.equals(turn.state()))
-                        .ifPresent(turn -> turns.finish(turn, Turns.FAILED, null, error));
+                Optional<Turn> turn = turns.find(run.runId());
+                if (turn.isPresent() && (turn.get().epoch() != run.epoch() || !Turns.OPEN.equals(turn.get().state()))) {
+                    return false;
+                }
+                turn.ifPresent(open -> turns.finish(open, Turns.FAILED, null, error));
                 outbound.record(run.tenantId(), run.inboxId(), Update.RUN_FAILED, Outbound.failure(run.runId(), run.mergeKey(), error));
                 tasks.turnFailed(run.tenantId(), run.inboxId(), run.mergeKey(), run.runId(), error);
                 messages.failedWith(run.tenantId(), run.inboxId(), run.runId());
                 conversations.changedOn(run.tenantId(), run.inboxId(), run.mergeKey());
-            });
+                return true;
+            }));
         } catch (RuntimeException e) {
             log.warn("run {}: its failure could not be recorded: {}", run.runId(), e.toString());
+        }
+        if (!ours) {
+            log.info("run {}: it failed here ({}), but its turn is not this worker's any more", run.runId(), error);
+            return null;
         }
         actions.withdrawOfRun(run.runId(), "the turn that waited for this failed");
         log.warn("run {} failed: {}", run.runId(), error);

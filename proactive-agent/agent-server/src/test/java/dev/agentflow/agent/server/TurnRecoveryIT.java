@@ -106,6 +106,30 @@ class TurnRecoveryIT extends AgentTestBase {
     }
 
     @Test
+    void aWorkerThatLostItsLeaseAndThenFails_recordsNothing_forItsSuccessorHasAnswered() {
+        userSays(acme, USER, "hello");
+        deliver();
+        AtomicBoolean successorWorked = new AtomicBoolean();
+        hooks.once(Point.INPUT_RECORDED, run -> {
+            leaseRunsOut();
+            successorWorked.set(worker.runOnce());
+            // Then the first worker, which does not know that it lost the run, trips over something.
+            throw dev.agentflow.agent.server.api.AgentException.invalid("something the first worker trips over");
+        });
+
+        worker.runOnce();
+
+        assertThat(successorWorked).isTrue();
+        assertThat(repliesTo(acme, USER)).containsExactly("Message 1: hello");
+        assertThat(count("SELECT count(*) FROM outbound_event WHERE type = 'run.failed'")).as("no failure that is none").isZero();
+        assertThat(count("SELECT count(*) FROM message WHERE failures > 0 OR (role = 'user' AND taken_by IS NULL)"))
+                .as("and what was answered is not given back to be answered again").isZero();
+        assertThat(runs()).containsExactly("done attempt 2");
+        settle();
+        assertThat(repliesTo(acme, USER)).containsExactly("Message 1: hello");
+    }
+
+    @Test
     void aMessageThatArrivesDuringATurnIsNotPushedIntoIt_itGetsATurnOfItsOwn() {
         userSays(acme, USER, "one");
         deliver();

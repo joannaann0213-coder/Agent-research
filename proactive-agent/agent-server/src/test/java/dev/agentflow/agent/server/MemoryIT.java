@@ -51,6 +51,18 @@ class MemoryIT extends AgentTestBase {
     }
 
     @Test
+    void whileThePlatformMakesTheMemoryStore_theDatabaseDoesNotEndTheTransactionThatWaitsForIt() {
+        java.util.concurrent.atomic.AtomicReference<String> idle = new java.util.concurrent.atomic.AtomicReference<>();
+        cma.duringNext(dev.agentflow.agent.cma.fake.FakeManagedAgents.Operation.CREATE_MEMORY_STORE,
+                () -> idle.set(jdbc.sql("SHOW idle_in_transaction_session_timeout").query(String.class).single()));
+
+        userSays(acme, "u42", "hello");
+        settle();
+
+        assertThat(idle.get()).isEqualTo("10min");
+    }
+
+    @Test
     void everyUserHasAMemoryOfTheirOwn() {
         userSays(acme, "u42", "hello");
         userSays(acme, "u43", "hello");

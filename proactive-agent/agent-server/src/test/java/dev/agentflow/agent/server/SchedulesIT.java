@@ -286,6 +286,26 @@ class SchedulesIT extends AgentTestBase {
     }
 
     @Test
+    void aSuccessorThatSetsAnotherFollowUpAtTheSamePlace_isToldOfTheOneThatStands() {
+        userSays(acme, USER, "remind me in an hour to stretch");
+        deliver();
+        hooks.crashAt(Point.TOOLS_RUN);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        // The session is lost, and the turn starts over in a new one, whose agent notes it otherwise.
+        cma.terminate(cma.sessionIds().getFirst());
+        cma.brain(context -> context.step() == 0
+                ? ModelStep.of(custom("schedule_followup", "{\"in_minutes\": 60, \"note\": \"stretch, and drink water\"}"))
+                : say("I will remind you: " + context.resultOf("schedule_followup").text()));
+        leaseRunsOut();
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(count("SELECT count(*) FROM schedule")).isEqualTo(1);
+        assertThat(repliesTo(acme, USER)).singleElement().asString()
+                .startsWith("I will remind you: Not scheduled again: in an earlier attempt of this turn you had set a follow-up for ")
+                .endsWith(": \"stretch\". Set another if you need one.");
+    }
+
+    @Test
     void aFollowUpThatWasCancelled_doesNotWakeTheAgent_evenWhenItsTimerStillFires() {
         userSays(acme, USER, "remind me in an hour to stretch");
         settle();

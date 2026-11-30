@@ -12,9 +12,10 @@ import java.util.List;
  * official Java SDK. {@code FakeManagedAgents} is an in-process stand-in whose "model" is a script;
  * the tests run on it, and so does the local demo mode. One contract test suite runs against both.
  *
- * <p>Every method may throw {@link CmaException}. A method that changes something is not retried
- * inside the port: after a {@link CmaException#maybeDelivered() failure that may have been
- * delivered} the caller has to find out what happened, and only the caller can.
+ * <p>Every method may throw {@link CmaException}. A method that creates something, or sends into a
+ * session, is not retried inside the port: after a {@link CmaException#maybeDelivered() failure that
+ * may have been delivered} the caller has to find out what happened, and only the caller can. Reads,
+ * and changes that come out the same when they are made again, may be retried inside it.
  */
 public interface ManagedAgents {
 

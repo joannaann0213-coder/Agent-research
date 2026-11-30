@@ -79,6 +79,7 @@ public class Credentials {
         String kind = credential.bearerToken() != null ? BEARER : OAUTH;
         String owner = userId == null ? "" : userId;
         return tx.execute(status -> {
+            Db.forPlatformCalls(jdbc);
             // One change at a time per vault: the platform keeps one credential per server in it.
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:key))").param("key", "vault:" + appId + "/" + owner)
                     .query(Object.class).single();
@@ -136,6 +137,7 @@ public class Credentials {
         }
         String owner = userId == null ? "" : userId;
         return Boolean.TRUE.equals(tx.execute(status -> {
+            Db.forPlatformCalls(jdbc);
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:key))").param("key", "vault:" + appId + "/" + owner)
                     .query(Object.class).single();
             Optional<Row> existing = find(appId, owner, name);

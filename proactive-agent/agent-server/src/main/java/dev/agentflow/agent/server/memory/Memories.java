@@ -66,6 +66,7 @@ public class Memories {
             return existing.get();
         }
         return tx.execute(status -> {
+            Db.forPlatformCalls(jdbc);
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:key))").param("key", "memory:" + appId + "/" + userId + "/" + agentKey)
                     .query(Object.class).single();
             Optional<String> made = find(appId, userId, agentKey);

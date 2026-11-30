@@ -106,7 +106,9 @@ background. When the user writes while a turn in the background holds the line, 
 its session is brought to rest, the turn lets go of the session and its run is suspended in the Inbox
 for `agent.turn.yield-delay`. The user's message, which the Inbox hands out first, gets its turn, and
 the run that comes back starts its turn over in the same session. Side effects are keyed by the run
-and the call's place in the turn, so nothing happens twice.
+and the call's place in the turn, so nothing happens twice. A turn that starts over may write
+something else at a place where it had already done something: it is then told what was done the
+first time, which stands, rather than that its new words went out.
 
 The user's messages are answered the way people write: a sentence, then the rest of it. A message
 that is to get a turn waits until a turn takes it, and says so itself (`message.taken_by`). A
@@ -141,6 +143,9 @@ document the design, the tools and the reasons.
 | The stream breaks | The tail opens it again and reads what is stored in between |
 | A worker's turn on a task fails | Besides `run.failed`, a note tells the task's main agent that the work is not done, and wakes it |
 | A turn that took messages of the user fails, in any of the ways above | The messages are given back without an answer, and the conversation is `failed`. The user's next message is answered with them, and so is a `retry`; the agent is told that an earlier turn failed on them. After two failures (`agent.turn.max-failures`) a message is given up |
+| A worker that lost its run without knowing fails afterwards | It records nothing: its successor's answer stands, and what it answered is not given back |
+| The answer to a call that creates something on the platform is lost | The call is not made again unseen: the SDK does not retry creations, and the service's own retries are counted and logged. What may be left behind on the platform carries the application's and the user's labels |
+| A call to the platform is slow inside a transaction of the database | Transactions that call the platform may stand idle for 10 minutes, where the database ends others after 60 seconds |
 
 Points in the turn where a test can make the worker die (`TurnHooks`) prove each of these; see the
 crash tests in `TurnRecoveryIT`, `ProactiveTurnIT`, `ActionsIT`, `CoordinatorIT` and

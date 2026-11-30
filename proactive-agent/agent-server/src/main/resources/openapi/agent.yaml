@@ -1300,7 +1300,11 @@ paths:
         the background. Every update has a `seq`, which only grows: call again with `after` set to
         the `next_after` of the last page, and nothing is missed.
 
-        An API key may call this for any user of its application, a user token for its own user.
+        An API key may call this for any user of its application, a user token for its own user. A
+        user token is not shown what the application decides (the approvals of `approver: app` and
+        what became of them), nor the failures of a main agent's work in the background; of failures
+        it gets those of its conversations. The page goes on past what it is not shown: `next_after`
+        says where to go on, also when the page has no updates.
       parameters:
         - name: after
           in: query
@@ -1344,7 +1348,8 @@ paths:
       description: |
         The user's updates as server-sent events, as they happen. Each event has the update's `seq`
         as its `id`, its type as its `event`, and the update as JSON in its `data`. A quiet stream
-        sends a comment every 15 seconds.
+        sends a comment every 15 seconds. A user's token, or a ticket, gets the updates that a user
+        token gets from `GET /v1/users/{user_id}/updates`.
 
         The stream starts after the `Last-Event-ID` header, else after `after`, else with what happens
         from now on. A connection ends after 15 minutes; a client that connects again with the id of

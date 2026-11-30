@@ -209,16 +209,22 @@ schedulers.
 
 ## Design work still open
 
-Three layers are described as principles only and need their own design before they are built.
+One layer is described as principles only and needs its own design before it is built. Two are
+built in part, and what is left of them is open.
 
 - **Work agents.** The third tier: how a thread hands steps to several work agents at once and
   aggregates their results. Thread sync, the other open question of the hierarchy, is settled: a
   thread's messages reach the main session as Inbox events, and the main agent routes the user's
   reply back.
-- **Outbox.** Its data model, its throttling policy, and how "one run replies once" survives retries.
-  The Inbox side of that guarantee is in place: a re-delivered run keeps its `run_id`.
-- **Session store.** Where a suspended run's state is kept, and for how long. The Inbox bounds the
-  wait (a suspended run must carry a timeout) but stores no agent state.
+- **Outbox.** Built in the agent service: a log of updates per user, read by polling, a stream and
+  webhooks. A run replies once, and its notifications are keyed by the run and the call, so that a
+  run that is delivered again sends nothing twice; there are limits per run and per day. Still open:
+  channels other than the application's own, and the pace of what is sent, such as merging results
+  into a digest and holding them back at hours when the user does not want them.
+- **Session store.** Built in the agent service: a suspended run's state is its session on the
+  agent platform and its turn's row in the service's database, and the Inbox bounds the wait (a
+  suspended run must carry a timeout). Still open: how long either is kept. Nothing expires yet,
+  and a user's data cannot be deleted.
 
 Memory and governance name their interfaces and controls but not yet their contracts.
 

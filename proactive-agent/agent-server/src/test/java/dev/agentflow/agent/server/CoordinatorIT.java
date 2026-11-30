@@ -340,6 +340,53 @@ class CoordinatorIT extends AgentTestBase {
     }
 
     @Test
+    void aSuccessorThatDelegatesSomethingElseAtTheSamePlace_isToldThatTheFirstTaskStands() {
+        userSays(acme, USER, "research flights to Tokyo");
+        deliver();
+        hooks.crashAt(Point.TOOLS_RUN);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        String first = jdbc.sql("SELECT task_id FROM delegated_task").query(String.class).single();
+        // The session is lost as well, and the turn starts over in a new one, whose agent words it otherwise: it is the
+        // same call of the same turn.
+        cma.terminate(cma.sessionIds().getFirst());
+        cma.brain(context -> context.sessionMetadata().get("line").startsWith("work:") ? researching(context)
+                : context.step() == 0 ? ModelStep.of(custom("delegate_task", args("role", "researcher", "title",
+                        "cheap flights to Tokyo", "instructions", "Research cheap flights to Tokyo")))
+                : inConversation(context));
+        leaseRunsOut();
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(count("SELECT count(*) FROM delegated_task")).isEqualTo(1);
+        JsonNode answer = AgentJson.mapper().readTree(answers.getLast());
+        assertThat(answer.path("task_id").asString()).as("the agent is given the task that stands").isEqualTo(first);
+        assertThat(answer.path("next").asString()).isEqualTo("Not delegated again: in an earlier attempt of this turn you had "
+                + "delegated \"flights to Tokyo\" to researcher: this task, queued now. It stands. If you meant other work, "
+                + "delegate it in another call.");
+        assertThat(repliesTo(acme, USER)).containsExactly("On it: " + first);
+    }
+
+    @Test
+    void aSuccessorThatSendsTheWorkerSomethingElseAtTheSamePlace_isToldWhatTheWorkerHas() {
+        userSays(acme, USER, "research flights to Tokyo");
+        untilQuiet();
+        userSays(acme, USER, "more only direct flights");
+        deliver();
+        hooks.crashAt(Point.TOOLS_RUN);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        cma.terminate(sessionOf("conv:default"));
+        cma.brain(context -> context.sessionMetadata().get("line").startsWith("work:") ? researching(context)
+                : context.step() == 0 && context.userMessage().contains("more ")
+                        ? ModelStep.of(custom("message_worker", args("task_id", lastTask, "text", "only direct flights, in the morning")))
+                : inConversation(context));
+        leaseRunsOut();
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(answers.getLast()).isEqualTo("Not sent again: in an earlier attempt of this turn you had sent the worker this "
+                + "already: \"only direct flights\". Send what is new in another message.");
+        assertThat(count("SELECT count(*) FROM task_note WHERE kind = 'message'")).isEqualTo(1);
+    }
+
+    @Test
     void onlySoManyTasksAreUnderWayAtATime() {
         acme.put("/v1/agents/default", mainAgent("You look after the user.", 1)).as(AgentProfileView.class);
         userSays(acme, USER, "research flights to Tokyo");

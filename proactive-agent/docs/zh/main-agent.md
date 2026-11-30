@@ -342,6 +342,7 @@ agent 一个 `coordinator`，有没有 worker 都可以。本节每一段都在 
 | 有回合在进行时服务被停止 | 它们有 `agent.worker.stop-wait` 的时间做完。其余回合的 run 立即交还收件箱，领到它们的实例接着做这些回合 |
 | 调用的 agent 在审批之后死掉 | run 会被重新投递；调用只执行一次，用户只被告知一次 |
 | 调用在等审批时它的 session 丢了 | 这一轮在新 session 里重新开始。对这次调用的决定对那里的同一次调用依然有效，所以不会问两遍；还没人决定的调用会重新拿去审批 |
+| 重新开始的回合在委派、通知、给 worker 发消息或设跟进时，做的和第一次不一样 | 它会被告知第一次做了什么，那件事有效：任务不会建两次，已经发给用户的也不会丢 |
 
 `CoordinatorIT`、`TaskConfirmationIT`、`AssignedTasksIT`、`YieldToTheUserIT`、`TheUserWritesAgainIT` 和
 `CallRolesIT` 里每一行都有一个测试。

@@ -95,7 +95,12 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
     private static final Duration STREAM_LIFETIME = Duration.ofHours(2);
     private static final int EVENTS_PER_PAGE = 1000;
 
+    /** For reads and for changes that come out the same when made again: the SDK retries them. */
     private final AnthropicClient client;
+    /**
+     * For what is not the same when made again: what is sent into a session, and what is created. An
+     * answer that is lost would make the SDK create a second one; the caller is told instead.
+     */
     private final AnthropicClient once;
     private final AnthropicClient streaming;
 
@@ -145,7 +150,7 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
                 spec.metadata().forEach((key, value) -> metadata.putAdditionalProperty(key, JsonValue.from(value)));
                 params.metadata(metadata.build());
             }
-            return client.beta().environments().create(params.build()).id();
+            return once.beta().environments().create(params.build()).id();
         });
     }
 
@@ -203,7 +208,7 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
                 spec.metadata().forEach((key, value) -> metadata.putAdditionalProperty(key, JsonValue.from(value)));
                 params.metadata(metadata.build());
             }
-            BetaManagedAgentsAgent agent = client.beta().agents().create(params.build());
+            BetaManagedAgentsAgent agent = once.beta().agents().create(params.build());
             return new AgentRef(agent.id(), agent.version());
         });
     }
@@ -348,7 +353,7 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
             if (spec.budgetUsd() != null) {
                 params.limitBudget(BetaMonetaryAmount.builder().amount(spec.budgetUsd().toPlainString()).currency(BetaCurrency.USD).build());
             }
-            return client.beta().sessions().create(params.build()).id();
+            return once.beta().sessions().create(params.build()).id();
         });
     }
 
@@ -438,7 +443,7 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
                 metadata.forEach((key, value) -> tags.putAdditionalProperty(key, JsonValue.from(value)));
                 params.metadata(tags.build());
             }
-            return client.beta().vaults().create(params.build()).id();
+            return once.beta().vaults().create(params.build()).id();
         });
     }
 
@@ -521,7 +526,7 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
                 metadata.forEach((key, value) -> tags.putAdditionalProperty(key, JsonValue.from(value)));
                 params.metadata(tags.build());
             }
-            return client.beta().memoryStores().create(params.build()).id();
+            return once.beta().memoryStores().create(params.build()).id();
         });
     }
 

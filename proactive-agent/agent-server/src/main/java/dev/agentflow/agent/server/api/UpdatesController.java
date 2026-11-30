@@ -51,8 +51,10 @@ public class UpdatesController {
             @RequestParam(name = "limit", defaultValue = "100") int limit) {
         String appId = caller.requireAppOrUser(userId);
         Names.userId(userId);
-        List<Update> updates = outbound.after(appId, userId, Math.max(0, after), Math.max(1, Math.min(limit, 500)));
-        return new UpdatePage(updates, updates.isEmpty() ? Math.max(0, after) : updates.getLast().seq());
+        // A user's own client is not shown what the application decides; the page goes on past it all the same.
+        Outbound.Page page = outbound.after(appId, userId, Math.max(0, after), Math.max(1, Math.min(limit, 500)),
+                caller.kind() == Caller.Kind.USER);
+        return new UpdatePage(page.updates(), page.through());
     }
 
     @PostMapping("/stream-tickets")
@@ -89,11 +91,12 @@ public class UpdatesController {
         emitter.onCompletion(() -> open.set(false));
         emitter.onTimeout(() -> open.set(false));
         emitter.onError(error -> open.set(false));
-        Thread.ofVirtual().name("stream-" + appId + "-" + userId).start(() -> pump(emitter, open, appId, userId, from));
+        boolean forUser = caller.kind() == Caller.Kind.USER;
+        Thread.ofVirtual().name("stream-" + appId + "-" + userId).start(() -> pump(emitter, open, appId, userId, from, forUser));
         return emitter;
     }
 
-    private void pump(SseEmitter emitter, AtomicBoolean open, String appId, String userId, long from) {
+    private void pump(SseEmitter emitter, AtomicBoolean open, String appId, String userId, long from, boolean forUser) {
         long cursor = from;
         long endAt = System.nanoTime() + config.getMaxDuration().toNanos();
         long beatAt = System.nanoTime() + config.getHeartbeat().toNanos();
@@ -101,17 +104,19 @@ public class UpdatesController {
             emitter.send(SseEmitter.event().reconnectTime(3000).comment("stream of " + userId + " after " + from));
             while (open.get() && System.nanoTime() < endAt) {
                 long version = hub.version(appId, userId);
-                List<Update> updates = outbound.after(appId, userId, cursor, 100);
-                for (Update update : updates) {
+                Outbound.Page page = outbound.after(appId, userId, cursor, 100, forUser);
+                for (Update update : page.updates()) {
                     emitter.send(SseEmitter.event().id(Long.toString(update.seq())).name(update.type())
                             .data(AgentJson.mapper().writeValueAsString(update), MediaType.APPLICATION_JSON));
-                    cursor = update.seq();
                 }
+                // What the reader may not see is passed over too, so that a run of it never holds the stream back.
+                boolean read = page.through() > cursor;
+                cursor = page.through();
                 if (System.nanoTime() > beatAt) {
                     emitter.send(SseEmitter.event().comment("keep-alive"));
                     beatAt = System.nanoTime() + config.getHeartbeat().toNanos();
                 }
-                if (updates.isEmpty()) {
+                if (!read) {
                     hub.await(appId, userId, version, LOOK_AGAIN);
                 }
             }

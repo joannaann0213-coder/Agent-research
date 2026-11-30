@@ -68,6 +68,17 @@ class CredentialsIT extends AgentTestBase {
     }
 
     @Test
+    void whileThePlatformMakesTheVault_theDatabaseDoesNotEndTheTransactionThatWaitsForIt() {
+        java.util.concurrent.atomic.AtomicReference<String> idle = new java.util.concurrent.atomic.AtomicReference<>();
+        cma.duringNext(Operation.CREATE_VAULT,
+                () -> idle.set(jdbc.sql("SHOW idle_in_transaction_session_timeout").query(String.class).single()));
+
+        acme.put("/v1/credentials/tickets", new McpCredentialRequest(TICKETS, "app-secret-token", null)).as(McpCredentialView.class);
+
+        assertThat(idle.get()).isEqualTo("10min");
+    }
+
+    @Test
     void aUsersOwnCredentialComesFirst_forThatUserOnly_fromTheirNextTurnOn() {
         acme.put("/v1/credentials/tickets", new McpCredentialRequest(TICKETS, "app-token", null)).as(McpCredentialView.class);
         userSays(acme, "u42", "my tickets?");

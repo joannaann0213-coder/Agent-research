@@ -254,6 +254,11 @@ There are three ways to read them.
 | Stream | `GET /v1/users/{user_id}/stream` | Clients that show replies as they come; server-sent events |
 | Webhook | `PUT /v1/webhook` | The application's back end; every user of the application |
 
+A user's own client gets the updates that are theirs. It is not shown what the application decides
+(the approvals of `approver: app` and what became of them), nor the failures of the work that a main
+agent does in the background, which the main agent is told of; of failures it gets those of its
+conversations. Polling and the stream go on past what it is not shown, and `next_after` says where.
+
 The stream sends each update as an event whose `id` is its `seq`. A client that connects again with
 `Last-Event-ID` gets what it missed; a browser's `EventSource` does that by itself. `EventSource`
 cannot send a header, so a browser first gets a one-time ticket with

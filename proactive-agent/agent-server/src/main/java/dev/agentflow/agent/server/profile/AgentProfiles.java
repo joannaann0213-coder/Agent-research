@@ -95,6 +95,7 @@ public class AgentProfiles {
         AgentProfileRequest config = normalise(request);
         String json = Json.STORED.writeValueAsString(config);
         return tx.execute(status -> {
+            Db.forPlatformCalls(jdbc);
             Instant now = clock.now();
             checkRoster(appId, agentKey, config.coordinator());
             boolean created = jdbc.sql("""
@@ -159,6 +160,7 @@ public class AgentProfiles {
                 .orElseThrow(() -> AgentException.notFound("no agent " + agentKey + " in this application"));
         if (!ProfileSpec.of(appId, agentKey, current.config()).hash().equals(current.provisionedHash())) {
             current = tx.execute(status -> {
+                Db.forPlatformCalls(jdbc);
                 Row provisioned = provision(lock(appId, agentKey).orElseThrow());
                 // The agents of its calls are set up on the platform when they are first needed, by their own turns.
                 syncCallAgents(provisioned, false);

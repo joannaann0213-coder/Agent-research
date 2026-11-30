@@ -138,6 +138,7 @@ public final class FakeManagedAgents implements ManagedAgents {
     private final Map<String, Vault> vaults = new LinkedHashMap<>();
     private final Map<String, String> memoryStores = new LinkedHashMap<>();
     private final Map<Operation, Deque<Fault>> faults = new EnumMap<>(Operation.class);
+    private final Map<Operation, Deque<Runnable>> during = new EnumMap<>(Operation.class);
     private final Map<String, Function<JsonNode, ToolOutcome>> platformTools = new LinkedHashMap<>();
     private final List<Call> calls = new ArrayList<>();
     private final List<Execution> executions = new ArrayList<>();
@@ -171,6 +172,7 @@ public final class FakeManagedAgents implements ManagedAgents {
             vaults.clear();
             memoryStores.clear();
             faults.clear();
+            during.clear();
             platformTools.clear();
             calls.clear();
             executions.clear();
@@ -319,6 +321,16 @@ public final class FakeManagedAgents implements ManagedAgents {
     public void failNextAfterEffect(Operation operation, CmaException error) {
         synchronized (lock) {
             faults.computeIfAbsent(operation, o -> new ArrayDeque<>()).add(new Fault(error, true));
+        }
+    }
+
+    /**
+     * Runs {@code action} in the next call of {@code operation}, before it takes effect, on the
+     * caller's thread: to see what the caller holds while it waits for the platform.
+     */
+    public void duringNext(Operation operation, Runnable action) {
+        synchronized (lock) {
+            during.computeIfAbsent(operation, o -> new ArrayDeque<>()).add(action);
         }
     }
 
@@ -962,6 +974,11 @@ public final class FakeManagedAgents implements ManagedAgents {
 
     private Fault begin(Operation operation, String target, Object argument) {
         calls.add(new Call(operation, target, argument));
+        Deque<Runnable> actions = during.get(operation);
+        Runnable action = actions == null ? null : actions.poll();
+        if (action != null) {
+            action.run();
+        }
         Deque<Fault> pending = faults.get(operation);
         Fault fault = pending == null ? null : pending.poll();
         if (fault != null && !fault.afterEffect) {

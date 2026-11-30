@@ -476,6 +476,13 @@ class TurnTools {
         }
         ObjectNode result = Json.STORED.createObjectNode();
         result.put("task_id", done.task().taskId()).put("role", done.task().role()).put("status", done.task().status());
+        if (!done.created() && (!done.task().role().equals(role) || !done.task().title().equals(title.strip()))) {
+            // The call made a task in an earlier attempt of this turn, and the agent asks for another one now: that one stands.
+            result.put("next", again("Not delegated again", "you had delegated \"" + done.task().title() + "\" to "
+                    + done.task().role() + ": this task, " + done.task().status() + " now. It stands",
+                    "If you meant other work, delegate it in another call."));
+            return Answer.ok(result.toString());
+        }
         Optional<McpServerConfig> held = CallRoles.isCallAgent(worker.get().agent())
                 ? CallRoles.server(profiles.config(line.appId(), line.agentKey()), role) : Optional.empty();
         if (held.isPresent()) {
@@ -578,7 +585,11 @@ class TurnTools {
                 return Answer.failed("Not sent: the task has not started, because the user has not confirmed it yet. If it "
                         + "should be different, close it and delegate it anew.");
             }
-            tasks.message(task.get(), run.runId(), ordinal, text);
+            String sentBefore = tasks.message(task.get(), run.runId(), ordinal, text);
+            if (sentBefore != null && !sentBefore.equals(text)) {
+                return Answer.ok(again("Not sent again", "you had sent the worker this already: \"" + excerptOf(sentBefore) + "\"",
+                        "Send what is new in another message."));
+            }
             return Answer.ok("Sent. The worker's next report wakes you.");
         });
     }
@@ -605,6 +616,18 @@ class TurnTools {
             preferences.setIn(line.appId(), line.userId(), level, Preferences.BY_AGENT);
             return Answer.ok("Set to " + level + ". " + Wording.howForward(level));
         });
+    }
+
+    /**
+     * What a call is told when the same call of an earlier attempt of this turn did something else:
+     * a turn that starts over may write something else at the same place, and what was done stands.
+     */
+    private static String again(String outcome, String before, String next) {
+        return outcome + ": in an earlier attempt of this turn " + before + ". " + next;
+    }
+
+    private static String excerptOf(String text) {
+        return text.length() <= 300 ? text : text.substring(0, 300) + "…";
     }
 
     /** Whether the turn brings what came of work that the user asked for, or confirmed, themselves. */
@@ -750,20 +773,25 @@ class TurnTools {
         // The same call of the same run always has this id, in whatever session and at whatever attempt it is made.
         Schedules.Followup followup = new Schedules.Followup("fu-" + run.runId() + "-" + ordinal, line.mergeKey(), line.agentKey(),
                 conversationId, fireAt, note, chain);
-        String refused = tx.execute(status -> {
+        Answer instead = tx.execute(status -> {
             users.lock(line.appId(), line.userId());
             turns.stillHeld(turn);
-            if (schedules.find(line.appId(), line.userId(), followup.scheduleId()).isPresent()) {
-                return null;
+            Optional<Schedules.Schedule> setBefore = schedules.find(line.appId(), line.userId(), followup.scheduleId());
+            if (setBefore.isPresent()) {
+                // A time "in so many minutes" comes out a little later when the turn starts over: the note says what it is for.
+                return java.util.Objects.equals(setBefore.get().note(), note) ? null
+                        : Answer.ok(again("Not scheduled again", "you had set a follow-up for " + setBefore.get().fireAt()
+                                + ": \"" + excerptOf(String.valueOf(setBefore.get().note())) + "\"", "Set another if you need one."));
             }
             if (schedules.pendingFollowups(line.appId(), line.userId(), line.mergeKey()) >= followupLimits.getMaxPending()) {
-                return "Not scheduled: " + followupLimits.getMaxPending() + " follow-ups already wait here, which is the limit.";
+                return Answer.failed("Not scheduled: " + followupLimits.getMaxPending() + " follow-ups already wait here, which is "
+                        + "the limit.");
             }
             schedules.storeFollowup(line.appId(), line.userId(), followup);
             return null;
         });
-        if (refused != null) {
-            return Answer.failed(refused);
+        if (instead != null) {
+            return instead;
         }
         try {
             Schedules.Schedule stored = schedules.withTimer(schedules.find(line.appId(), line.userId(), followup.scheduleId()).orElseThrow());
@@ -801,8 +829,13 @@ class TurnTools {
         return tx.execute(status -> {
             users.lock(line.appId(), line.userId());
             turns.stillHeld(turn);
-            if (messages.find(line.appId(), line.userId(), conversationId, messageId).isPresent()) {
-                return Answer.ok("Sent.");
+            Optional<MessageView> sentBefore = messages.find(line.appId(), line.userId(), conversationId, messageId);
+            if (sentBefore.isPresent()) {
+                // The call was made in an earlier attempt of this turn. If the agent writes something else now, the user
+                // has the earlier words, and the agent is told what they are rather than that its new ones went out.
+                return sentBefore.get().text().equals(text) ? Answer.ok("Sent.") : Answer.ok(again("Not sent again", "you had "
+                        + "sent the user this already: \"" + excerptOf(sentBefore.get().text()) + "\"",
+                        "If they need to know more than that, send it in another notification."));
             }
             // What a user is sent in a day has a limit, and a lower one for a user who wants it quiet. It is for what
             // the agent sends unasked. What came of work they asked for themselves is what they are waiting for: it

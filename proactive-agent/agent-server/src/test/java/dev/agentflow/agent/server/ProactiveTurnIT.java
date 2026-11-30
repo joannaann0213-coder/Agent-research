@@ -337,6 +337,44 @@ class ProactiveTurnIT extends AgentTestBase {
     }
 
     @Test
+    void aSuccessorThatWritesSomethingElse_isToldWhatTheUserHas_andWhatItAddsReachesThem() {
+        AtomicInteger attempts = new AtomicInteger();
+        java.util.List<String> answers = new java.util.ArrayList<>();
+        cma.brain(context -> {
+            if (context.step() == 0) {
+                attempts.incrementAndGet();
+                return ModelStep.of(custom("read_events", "{}"));
+            }
+            if (context.resultOf("read_events") != null) {
+                return ModelStep.of(custom("notify_user", text(attempts.get() == 1 ? "Order 1234 is late."
+                        : "Order 1234 is late, and I asked the shop why.")));
+            }
+            ToolOutcome sent = context.resultOf("notify_user");
+            answers.add(sent.text());
+            return sent.text().startsWith("Not sent again") ? ModelStep.of(custom("notify_user", text("I asked the shop why.")))
+                    : say("Told the user.");
+        });
+        delayed("order-1234");
+        deliver();
+        hooks.once(Point.TOOLS_RUN, run -> {
+            // the first call, read_events, goes through
+        });
+        hooks.crashAt(Point.TOOLS_RUN);
+
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        // Its session is lost as well: the turn starts over in a new one, whose agent writes afresh.
+        cma.terminate(sessionOf("task:order-1234"));
+        leaseRunsOut();
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(answers.getFirst()).as("the agent is told what the user has, not that its new words went out")
+                .isEqualTo("Not sent again: in an earlier attempt of this turn you had sent the user this already: \"Order 1234 is "
+                        + "late.\". If they need to know more than that, send it in another notification.");
+        assertThat(repliesTo(acme, USER)).as("nothing twice, and nothing lost")
+                .containsExactly("Order 1234 is late.", "I asked the shop why.");
+    }
+
+    @Test
     void aTurnThatStartsOverInANewSessionDoesNotTellTheUserAgain() {
         AtomicInteger notified = new AtomicInteger();
         cma.brain(context -> {

@@ -97,6 +97,38 @@ public class Outbound {
                 .list();
     }
 
+    /**
+     * A page of the user's updates as a reader may see them, and the position it was read through:
+     * what the reader may not see is passed over, so that it never holds the reader back.
+     */
+    public record Page(List<Update> updates, long through) {
+    }
+
+    /**
+     * The user's updates after {@code after}, at most {@code limit} read, as a reader may see them.
+     * The application sees all of them. The user's own client does not see what the application
+     * decides, the approvals that wait for the application's back end and what became of them, nor
+     * the failures of the work that the main agent does in the background, which the main agent is
+     * told of: of failures it sees those of its conversations.
+     */
+    public Page after(String appId, String userId, long after, int limit, boolean forUser) {
+        List<Update> read = after(appId, userId, after, limit);
+        long through = read.isEmpty() ? after : read.getLast().seq();
+        return new Page(forUser ? read.stream().filter(Outbound::forTheUser).toList() : read, through);
+    }
+
+    /** Whether the user's own client may see the update. */
+    static boolean forTheUser(Update update) {
+        if (Update.ACTION_CREATED.equals(update.type()) || Update.ACTION_RESOLVED.equals(update.type())) {
+            return !"app".equals(update.data().path("approver").asString(""));
+        }
+        if (Update.RUN_FAILED.equals(update.type())) {
+            // A failure of a conversation's turn names the conversation; one of a task or a subject does not.
+            return update.data().hasNonNull("conversation_id");
+        }
+        return true;
+    }
+
     /** The position of the user's latest update; 0 when there is none. */
     public long last(String appId, String userId) {
         return jdbc.sql("SELECT next_event_seq - 1 FROM app_user WHERE app_id = :appId AND user_id = :userId")

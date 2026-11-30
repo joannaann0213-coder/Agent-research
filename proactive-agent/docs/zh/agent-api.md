@@ -209,6 +209,9 @@ agent 也会用自己的 `schedule_followup` 工具给自己设跟进：会话�
 | 流 | `GET /v1/users/{user_id}/stream` | 需要实时显示回复的客户端；server-sent events |
 | Webhook | `PUT /v1/webhook` | 应用后端；覆盖应用的所有用户 |
 
+用户自己的客户端只拿到属于用户的更新：应用要决定的东西（`approver: app` 的审批及其结果）不给它看；主 agent 在后台做的工作失败了，由主
+agent 得知，也不给它看；失败的更新它只拿到自己会话的那些。轮询和流都会越过它看不到的部分继续往下读，`next_after` 说明从哪里接着读。
+
 流把每条更新作为一个事件发出，事件的 `id` 就是它的 `seq`。客户端带着 `Last-Event-ID` 重连，就能拿到错过的部分；浏览器的
 `EventSource` 会自动这样做。`EventSource` 不能带请求头，所以浏览器先用 `POST /v1/users/{user_id}/stream-tickets` 拿一张一次性票据，再打开
 `GET /v1/users/{user_id}/stream?ticket=<ticket>`。
