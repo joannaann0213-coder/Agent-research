@@ -29,6 +29,7 @@ import dev.agentflow.agent.server.events.AppEvents;
 import dev.agentflow.agent.server.events.AppEvents.AppEvent;
 import dev.agentflow.agent.server.credentials.Credentials;
 import dev.agentflow.agent.server.memory.Memories;
+import dev.agentflow.agent.server.memory.UserMemory;
 import dev.agentflow.agent.server.profile.AgentProfiles;
 import dev.agentflow.agent.server.schedules.Schedules;
 import dev.agentflow.agent.server.tasks.Tasks;
@@ -179,6 +180,7 @@ public class TurnRunner {
     private final Outbound outbound;
     private final Credentials credentials;
     private final Memories memories;
+    private final UserMemory userMemory;
     private final Tasks tasks;
     private final TurnTools tools;
     private final AgentProfiles profiles;
@@ -196,7 +198,7 @@ public class TurnRunner {
 
     TurnRunner(ManagedAgents cma, InboxClient inbox, Turns turns, Threads threads, Messages messages, AppEvents appEvents,
             Schedules schedules, Actions actions, Users users, Outbound outbound, Credentials credentials, Memories memories,
-            Tasks tasks, TurnTools tools, AgentProfiles profiles, Preferences preferences, Lines lines,
+            UserMemory userMemory, Tasks tasks, TurnTools tools, AgentProfiles profiles, Preferences preferences, Lines lines,
             Conversations conversations, TransactionTemplate tx, AgentClock clock, Patience patience, TurnHooks hooks,
             AgentProperties properties) {
         this.cma = cma;
@@ -211,6 +213,7 @@ public class TurnRunner {
         this.outbound = outbound;
         this.credentials = credentials;
         this.memories = memories;
+        this.userMemory = userMemory;
         this.tasks = tasks;
         this.tools = tools;
         this.profiles = profiles;
@@ -484,9 +487,14 @@ public class TurnRunner {
                         turn = all.get().turn();
                         work = all.get().work();
                     }
-                    String inputId = sendInput(turn, thread, input(thread, work, turn));
+                    // What changed in the memory outside the session since it last knew comes first.
+                    UserMemory.Told told = userMemory.changesFor(thread);
+                    String inputId = sendInput(turn, thread, (told == null ? "" : told.text()) + input(thread, work, turn));
                     hooks.at(Point.INPUT_SENT, run);
                     turns.input(turn, inputId);
+                    if (told != null) {
+                        userMemory.told(thread, told.through());
+                    }
                     reading.inputId = inputId;
                     begun = true;
                 }
@@ -731,7 +739,12 @@ public class TurnRunner {
                         "generation", Integer.toString(thread.generation() + 1)),
                 vaults, profile.config().sessionBudgetUsd(), mounts)));
         hooks.at(Point.SESSION_CREATED, run);
-        return threads.startSession(thread, sessionId, profile.agent(), vaults, memory);
+        Threads.Thread started = threads.startSession(thread, sessionId, profile.agent(), vaults, memory);
+        if (sessionId.equals(started.sessionId())) {
+            // The new session sees the memory as it is: it knows of every change made so far.
+            userMemory.knowsAll(thread.appId(), thread.userId(), thread.mergeKey(), thread.agentKey());
+        }
+        return started;
     }
 
     /**
@@ -1857,6 +1870,14 @@ public class TurnRunner {
             conversations.changedOn(thread.appId(), thread.userId(), thread.mergeKey());
         });
         hooks.at(Point.RESULT_STORED, run);
+        if (reading.touchedMemory) {
+            // After the reply is out: the user's clients learn of what the agent noted a moment later.
+            try {
+                userMemory.readOwnChanges(thread);
+            } catch (RuntimeException e) {
+                log.warn("run {}: what the agent changed in the memory could not be recorded: {}", run.runId(), e.toString());
+            }
+        }
         return new Settlement.Done();
     }
 
@@ -2024,6 +2045,8 @@ public class TurnRunner {
         private boolean stopping;
         /** What the requests to the model have used since the boundary. Read again from the session, it is the same. */
         private Usage used = Usage.NONE;
+        /** The agent used a built-in tool on something under its memory mounts: it may have changed its notes. */
+        private boolean touchedMemory;
 
         Reading(String inputId) {
             this.inputId = inputId;
@@ -2062,6 +2085,10 @@ public class TurnRunner {
             if (stored(event)) {
                 lastEventId = event.id();
                 lastEventAt = event.processedAt();
+            }
+            if (event instanceof CmaEvent.ToolUse use && use.mcpServer() == null && use.input() != null
+                    && use.input().toString().contains(UserMemory.MOUNTS)) {
+                touchedMemory = true;
             }
             switch (event) {
                 case CmaEvent.UserMessage message -> {

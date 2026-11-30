@@ -11,8 +11,9 @@ and on top of it the **agent service**, which opens the proactive agent to appli
 [Agent API](docs/en/agent-api.md) and runs it on Claude Managed Agents. An agent can be a user's
 [main agent](docs/en/main-agent.md): everything about the user comes to it, and it hands longer work
 to worker agents, and calls that wait for an approval to sessions of their own, so that it never
-keeps the user waiting. The third tier of the multi-agent layer and long-term memory are described in
-[the architecture](docs/en/architecture.md) but not built here. For the Inbox on its own, a scripted
+keeps the user waiting. What an agent remembers about a user, it keeps in notes that the user can see,
+correct and have forgotten. The third tier of the multi-agent layer and a fuller long-term memory are
+described in [the architecture](docs/en/architecture.md) but not built here. For the Inbox on its own, a scripted
 worker stands in for the agent, so that its contract can be exercised end to end.
 
 ## What it guarantees

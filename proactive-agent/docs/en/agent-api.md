@@ -66,6 +66,7 @@ An error is `application/problem+json` with a stable `code`.
 | 403 | `forbidden` | The credential may not do this, or the application is suspended |
 | 404 | `not_found` | No such thing, or none that the caller may see |
 | 409 | `conflict` | An id was used for something else, or a decision was taken already |
+| 412 | `precondition_failed` | A note has changed since it was read, and the change was sent with `If-Match` |
 | 413 | `payload_too_large` | A text or data is too long |
 | 429 | `rate_limited` | Too many requests; wait as many seconds as `Retry-After` says |
 | 503 | `unavailable` | The agent platform cannot be reached; nothing was changed, try again |
@@ -243,8 +244,9 @@ told at once, and tells the user what the worker reports if they need to hear it
 
 Everything that happens for a user is recorded as an update: `message.created`,
 `conversation.updated` when how a conversation stands changes, `action.created`, `action.resolved`,
-`run.failed`, for the tasks of a main agent `task.created` and `task.updated`, and
-`preferences.updated` when a user's settings change.
+`run.failed`, for the tasks of a main agent `task.created` and `task.updated`,
+`preferences.updated` when a user's settings change, and `memory.changed` when what an agent
+remembers about the user changes.
 Each has a `seq` that only grows, so a reader that resumes after the last one it got misses nothing.
 There are three ways to read them.
 
@@ -329,6 +331,45 @@ The service gives every agent four tools of its own: `read_events`, `notify_user
 `message_worker`, `list_tasks` and `close_task`, and `set_proactivity`. A conversation that is under way takes a changed
 configuration on at its next turn, in a new session that is told what was said before and is given
 what the service has on record of the agent's work.
+
+## What an agent remembers
+
+An agent with `memory: per_user` keeps notes about each user, and writes them itself in
+conversations. The user can see them, correct them and have them forgotten, in their own client
+with their token, and the application's back end can do the same for them.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /v1/users/{user_id}/memories` | Every note the user's agents keep, with its content, by agent and path; `?agent=` for one agent's |
+| `POST /v1/users/{user_id}/memories` | Adds a note: `path` and `content`, and `agent` unless it is `default` |
+| `GET /v1/users/{user_id}/memories/{memory_id}` | One note. Its `ETag` is the SHA-256 of its content |
+| `PUT /v1/users/{user_id}/memories/{memory_id}` | Corrects a note: new `content`, new `path`, or both. With `If-Match`, only while it says what was read; 412 otherwise |
+| `DELETE /v1/users/{user_id}/memories/{memory_id}` | Has the agent forget the note |
+
+```bash
+# What does the agent remember about u42? The user's own client asks with the user's token.
+curl -s $API/v1/users/u42/memories -H "Authorization: Bearer $USER_TOKEN"
+
+# Correct a note, but only if it still says what the client showed.
+curl -s -X PUT $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization: Bearer $USER_TOKEN" \
+  -H 'If-Match: "<etag>"' -H 'Content-Type: application/json' -d '{"content": "Vegan."}'
+
+# Forget it.
+curl -s -X DELETE $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization: Bearer $USER_TOKEN"
+```
+
+- The agent is told at its next turn what changed outside its session since it last looked: who
+  added, changed or removed which note, and not to go by what a removed note said, even if it read
+  it before. A conversation is also told what the agent noted in another one.
+- Every change is a `memory.changed` update, the agent's own included (`by: agent`, with the
+  conversation). A client can show what the agent has just noted next to its reply, and let the
+  user correct it there and then. What the agent changed is read right after a turn in which it
+  touched its notes, so the update comes a moment after the reply.
+- Forgetting deletes the note and redacts every version of it that the platform kept. The service
+  keeps that a note was forgotten, not what it said, and where it was only until every session
+  that has the memory has been told. A note the agent removes itself is forgotten the same way.
+- A note can be added before the user's first conversation, for example from what they put in when
+  they signed up: the agent finds it in its first session.
 
 ## A main agent and its tasks
 

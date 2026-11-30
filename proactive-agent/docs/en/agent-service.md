@@ -245,6 +245,18 @@ at the next turn of each line, in a new session. A main agent's session is a con
 can write the memory although it also reads events and reports there;
 [Main agent and workers](main-agent.md#trust) says what follows from that.
 
+What the agent remembers, the user can see and change through the Agent API, note by note. A
+session sees every change at once, as its files change, but what it read earlier stays in its
+context. So the service records every change it learns of (`memory_change`), and each line keeps
+how far its session knows them (`memory_known`): before the input of a turn, a session that has the
+memory is told what changed outside it since, in a few words of the service's that name the notes
+and who changed them. A new session knows them all, as it sees the memory as it is. What the agent
+changes itself it does with its file tools, which this service does not see; after a turn in which
+the agent used a built-in tool on something under `/mnt/memory/`, the service asks the platform for
+the versions that the session made since it last asked (`memory_read_at`), records them, and sends
+them to the user's clients. A forgotten note is deleted and its versions redacted, whoever removed
+it; where it was is cleared from the records once every session that has the memory knows.
+
 ## Security
 
 - API keys are stored as SHA-256 hashes. User tokens are signed with a key derived per application,

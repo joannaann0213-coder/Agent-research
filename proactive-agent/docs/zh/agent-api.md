@@ -59,6 +59,7 @@ API key 只在创建时显示一次，存储的是哈希。用户 token 默认 1
 | 403 | `forbidden` | 这个凭证不能做这件事，或者应用已被停用 |
 | 404 | `not_found` | 没有这个东西，或者调用方看不到 |
 | 409 | `conflict` | 某个 id 已经用于别的东西，或者已经有人做了决定 |
+| 412 | `precondition_failed` | 笔记在读取之后被改过了，而这次修改带了 `If-Match` |
 | 413 | `payload_too_large` | 文本或数据太长 |
 | 429 | `rate_limited` | 请求太多；按 `Retry-After` 的秒数等待 |
 | 503 | `unavailable` | 连不上 agent 平台；什么都没有改，稍后重试 |
@@ -200,8 +201,8 @@ agent 也会用自己的 `schedule_followup` 工具给自己设跟进：会话�
 ## 更新
 
 用户身上发生的每件事都记录为一条更新：`message.created`、会话现在怎样发生变化时的 `conversation.updated`、`action.created`、
-`action.resolved`、`run.failed`，以及主 agent 的任务对应的 `task.created` 和 `task.updated`，还有用户的设置变化时的
-`preferences.updated`。每条都有一个只增不减的 `seq`，读取方从拿到的最后一条之后接着读，就什么都不会漏。有三种读法。
+`action.resolved`、`run.failed`，以及主 agent 的任务对应的 `task.created` 和 `task.updated`，用户的设置变化时的
+`preferences.updated`，还有 agent 记住的用户信息变化时的 `memory.changed`。每条都有一个只增不减的 `seq`，读取方从拿到的最后一条之后接着读，就什么都不会漏。有三种读法。
 
 | 方式 | 接口 | 适合 |
 | --- | --- | --- |
@@ -270,6 +271,39 @@ curl -s -X PUT $API/v1/users/u42/credentials/notes -H "Authorization: Bearer $KE
 
 服务给每个 agent 四个自带工具：`read_events`、`notify_user`、`ask_user` 和 `schedule_followup`；主 agent 另有五个用来交出工作的工具：`delegate_task`、`start_task`、`message_worker`、`list_tasks`
 和 `close_task`，另外还有 `set_proactivity`。正在进行的会话在下一轮采用改过的配置，换到一个新的 session，被告知之前说过的内容，并拿到服务记录在案的 agent 的工作内容。
+
+## Agent 记住了什么
+
+配置了 `memory: per_user` 的 agent 会给每个用户记笔记，笔记由它自己在会话里写。用户可以查看、改正笔记，也可以让 agent
+忘掉某条：在自己的客户端里用自己的 token 操作，应用后端也可以替用户做同样的事。
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /v1/users/{user_id}/memories` | 用户的各个 agent 记的全部笔记，带内容，按 agent 和路径排序；`?agent=` 只看一个 agent 的 |
+| `POST /v1/users/{user_id}/memories` | 添加一条笔记：`path` 和 `content`，agent 不是 `default` 时再给 `agent` |
+| `GET /v1/users/{user_id}/memories/{memory_id}` | 一条笔记。它的 `ETag` 是内容的 SHA-256 |
+| `PUT /v1/users/{user_id}/memories/{memory_id}` | 改正一条笔记：新的 `content`、新的 `path`，或两者都改。带 `If-Match` 时，只有笔记还是读到时的内容才改，否则返回 412 |
+| `DELETE /v1/users/{user_id}/memories/{memory_id}` | 让 agent 忘掉这条笔记 |
+
+```bash
+# agent 记得 u42 的哪些事？用户自己的客户端用用户的 token 来问。
+curl -s $API/v1/users/u42/memories -H "Authorization: Bearer $USER_TOKEN"
+
+# 改正一条笔记，但只在它还是客户端显示的内容时才改。
+curl -s -X PUT $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization: Bearer $USER_TOKEN" \
+  -H 'If-Match: "<etag>"' -H 'Content-Type: application/json' -d '{"content": "Vegan."}'
+
+# 忘掉它。
+curl -s -X DELETE $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization: Bearer $USER_TOKEN"
+```
+
+- agent 在下一轮会被告知：从它的 session 上次看过以来，外面改了什么——谁添加、修改或删除了哪条笔记；对被删掉的笔记，即使之前读过也不要再照它说的办。
+  一个会话还会被告知 agent 在另一个会话里记下了什么。
+- 每次改动都是一条 `memory.changed` 更新，agent 自己的改动也算（`by: agent`，并带上所在会话）。客户端可以在回复旁边显示
+  agent 刚记下的内容，让用户当场改正。agent 改了什么，是在它动过笔记的那一轮结束后马上读取的，所以这条更新比回复晚到一点。
+- 忘掉一条笔记，会删除它，并抹掉平台为它保留的每一个版本。服务只记录"有一条笔记被忘掉了"，不记录它说了什么；它原来的路径也只保留到所有带这份记忆的 session
+  都被告知为止。agent 自己删掉的笔记也照此忘掉。
+- 可以在用户第一次对话之前就添加笔记，比如用户注册时填写的信息：agent 在第一个 session 里就能看到。
 
 ## 主 agent 和它的任务
 

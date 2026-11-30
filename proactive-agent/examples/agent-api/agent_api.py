@@ -44,10 +44,12 @@ class AgentApi:
     def as_(self, credential: str) -> "AgentApi":
         return AgentApi(self.base_url, credential, self.timeout)
 
-    def request(self, method: str, path: str, body: Any = None) -> Any:
+    def request(self, method: str, path: str, body: Any = None, headers: dict[str, str] | None = None) -> Any:
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.base_url + path, data=data, method=method)
         request.add_header("Accept", "application/json")
+        for name, value in (headers or {}).items():
+            request.add_header(name, value)
         if data is not None:
             request.add_header("Content-Type", "application/json")
         if self.credential:
@@ -117,6 +119,25 @@ class AgentApi:
 
     def stop(self, user_id: str, conversation_id: str = "default") -> dict:
         return self.request("POST", f"/v1/users/{user_id}/conversations/{conversation_id}/stop")
+
+    def memories(self, user_id: str, agent: str | None = None) -> list[dict]:
+        """What the user's agents remember about them: every note, with its content."""
+        query = f"?agent={agent}" if agent else ""
+        return self.request("GET", f"/v1/users/{user_id}/memories{query}")["memories"]
+
+    def add_memory(self, user_id: str, path: str, content: str, agent: str | None = None) -> dict:
+        body = {"path": path, "content": content} | ({"agent": agent} if agent else {})
+        return self.request("POST", f"/v1/users/{user_id}/memories", body)
+
+    def change_memory(self, user_id: str, note: dict, content: str | None = None, path: str | None = None) -> dict:
+        """Corrects a note as it was read: refused with 412 if the agent changed it since."""
+        body = {key: value for key, value in {"content": content, "path": path}.items() if value is not None}
+        return self.request("PUT", f"/v1/users/{user_id}/memories/{note['memory_id']}", body,
+                            {"If-Match": f'"{note["sha256"]}"'})
+
+    def forget_memory(self, user_id: str, memory_id: str) -> None:
+        """The note is deleted, and every version the platform kept of it redacted."""
+        self.request("DELETE", f"/v1/users/{user_id}/memories/{memory_id}")
 
     def stream(self, user_id: str, after: int | None = None) -> Iterator[dict]:
         """The user's updates as they happen, from server-sent events. Ends when the server ends the connection."""

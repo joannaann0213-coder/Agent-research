@@ -84,7 +84,13 @@ public final class TestApi {
      * @param body an object to send as JSON, a {@code String} to send as it is, or {@code null} for no body
      */
     public Reply send(String method, String path, Object body) {
+        return send(method, path, body, java.util.Map.of());
+    }
+
+    /** The same, with headers of the caller's own, such as {@code If-Match}. */
+    public Reply send(String method, String path, Object body, java.util.Map<String, String> headers) {
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path)).timeout(Duration.ofSeconds(30));
+        headers.forEach(request::header);
         if (body == null) {
             request.method(method, HttpRequest.BodyPublishers.noBody());
         } else {

@@ -49,6 +49,13 @@ tags:
       initiative waits for the user's confirmation, as a task with the status `proposed`, unless
       the application lets the role start unasked (`start` of the worker) or the user has given a
       standing authorisation for the role (a grant).
+  - name: Memory
+    description: |
+      What a user's agents remember about them, note by note. An agent whose `memory` is
+      `per_user` writes its notes itself, in conversations. The user's own client can show them
+      and let the user correct them, and the application's back end can do the same: every change
+      is told to the agent at its next turn, and every change, the agent's own included, is sent
+      as a `memory.changed` update.
   - name: Updates
     description: |
       What happened for a user: a message, an action that waits or was decided, a task that a main
@@ -1240,6 +1247,228 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /v1/users/{user_id}/memories:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Memory]
+      operationId: listMemories
+      summary: What the user's agents remember about them
+      description: |
+        Returns every note that the user's agents keep about the user, with its content, by agent
+        and then by path; or one agent's, with `agent`. It includes the notes of an agent whose
+        memory was turned off since: what is kept is shown. An API key or the user's own token may
+        call this.
+      parameters:
+        - name: agent
+          in: query
+          required: false
+          description: Only this agent's notes.
+          schema:
+            type: string
+            pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+      responses:
+        '200':
+          description: The notes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Memory]
+      operationId: addMemory
+      summary: Add a note to what an agent remembers about the user
+      description: |
+        Adds a note, for example what the user put in when they signed up, or what they want the
+        agent to know. The agent must keep a memory of its users (`memory: per_user`). The agent is
+        told at its next turn. An API key or the user's own token may call this.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemoryRequest'
+            example:
+              path: /preferences/language.md
+              content: Prefers replies in Chinese.
+      responses:
+        '201':
+          description: The note, as it is kept.
+          headers:
+            ETag:
+              description: The SHA-256 of the content, quoted. Send it in `If-Match` to change the note safely.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryView'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`conflict`: the agent keeps no memory of its users, or another note is at the path.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: The note is longer than 100 KB (`payload_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/users/{user_id}/memories/{memory_id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - $ref: '#/components/parameters/MemoryId'
+    get:
+      tags: [Memory]
+      operationId: getMemory
+      summary: One note
+      responses:
+        '200':
+          description: The note.
+          headers:
+            ETag:
+              description: The SHA-256 of the content, quoted.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+    put:
+      tags: [Memory]
+      operationId: changeMemory
+      summary: Correct a note
+      description: |
+        Changes what the note says, where it is, or both; what the request leaves out stays. The
+        agent may change the note too, at any time: with `If-Match` set to the `ETag` that was
+        read, the change is made only while the note still says what was read, and is refused with
+        412 otherwise. The agent is told at its next turn. An API key or the user's own token may
+        call this.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: The note's `ETag`, as it was read.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemoryRequest'
+            example:
+              content: Prefers replies in English, except for recipes.
+      responses:
+        '200':
+          description: The note as it is now.
+          headers:
+            ETag:
+              description: The SHA-256 of the new content, quoted.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryView'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: '`conflict`: another note is at the new path.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '412':
+          description: '`precondition_failed`: the note has changed since it was read. Read it again.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '413':
+          description: The note is longer than 100 KB (`payload_too_large`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      tags: [Memory]
+      operationId: forgetMemory
+      summary: Have the agent forget a note
+      description: |
+        Deletes the note, and redacts every version of it that the agent platform kept: what it
+        said is gone. The service keeps that a note was forgotten, not what it said; the agent is
+        told at its next turn not to go by it, even if it read it before. A note the agent removes
+        itself is forgotten the same way. Forgetting a note again finishes what a failed attempt
+        left, and does nothing more. An API key or the user's own token may call this.
+      responses:
+        '204':
+          description: The note is forgotten.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+        default:
+          $ref: '#/components/responses/Error'
+
   /v1/users/{user_id}/stats:
     parameters:
       - $ref: '#/components/parameters/UserId'
@@ -1987,6 +2216,13 @@ components:
       description: The task, as the service named it.
       schema:
         type: string
+    MemoryId:
+      name: memory_id
+      in: path
+      required: true
+      description: The note, as the service named it.
+      schema:
+        type: string
 
   responses:
     InvalidRequest:
@@ -2074,6 +2310,7 @@ components:
             - forbidden
             - not_found
             - conflict
+            - precondition_failed
             - payload_too_large
             - rate_limited
             - unavailable
@@ -2496,7 +2733,7 @@ components:
           type: string
         type:
           type: string
-          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated]
+          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed]
         created_at:
           type: string
           format: date-time
@@ -2508,8 +2745,11 @@ components:
             conversation stands now (a ConversationView). For `action.created` and
             `action.resolved`, the action (an ActionView). For `task.created` and `task.updated`,
             the task (a TaskView, without its notes). For `preferences.updated`, the user's settings
-            (a PreferencesView). For `run.failed`: `run_id`, then `conversation_id`, `subject` or
-            `task_id`, and `error`.
+            (a PreferencesView). For `memory.changed`, what changed in a note: `memory_id`, `agent`,
+            `path` (absent for a note that is forgotten), `change` (`added`, `changed` or
+            `forgotten`), `by` (`user`, `app`, or `agent` for a note the agent wrote or removed
+            itself) and, for a change the agent made in a conversation, `conversation_id`. For
+            `run.failed`: `run_id`, then `conversation_id`, `subject` or `task_id`, and `error`.
 
     UpdatePage:
       type: object
@@ -2547,7 +2787,7 @@ components:
           type: array
           items:
             type: string
-            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated]
+            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed]
           description: The types to deliver. All when absent.
         enabled:
           type: boolean
@@ -2926,6 +3166,67 @@ components:
           type: string
           format: date-time
           description: When it was set last. Absent when it was never set.
+
+    MemoryView:
+      type: object
+      description: A note of what an agent remembers about the user.
+      required: [memory_id, agent, path, content, sha256, size_bytes, created_at, updated_at]
+      properties:
+        memory_id:
+          type: string
+          description: The note's id. It stays when the note's content or path changes.
+        agent:
+          type: string
+          description: The agent whose memory it is.
+        path:
+          type: string
+          description: |
+            Where the note is in the agent's memory, like the name of a file, such as
+            `/preferences/food.md`. The agent names its notes after what they are about.
+        content:
+          type: string
+        sha256:
+          type: string
+          description: The SHA-256 of the content, in lowercase hex. It is also the note's `ETag`.
+        size_bytes:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MemoryPage:
+      type: object
+      required: [memories]
+      properties:
+        memories:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemoryView'
+
+    MemoryRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        A new note, or a change of one. A new note takes `path` and `content`, and `agent` unless
+        it is for the agent `default`. A change takes what changes, and keeps the rest.
+      properties:
+        agent:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+          description: For a new note, the agent that is to remember it; `default` when absent.
+        path:
+          type: string
+          maxLength: 1000
+          description: |
+            Like the path of a file: up to eight names, each of letters, digits, spaces, dots,
+            dashes and underscores, each after a `/`.
+        content:
+          type: string
+          minLength: 1
+          description: What the note says, up to 100 KB.
 
     StatsView:
       type: object

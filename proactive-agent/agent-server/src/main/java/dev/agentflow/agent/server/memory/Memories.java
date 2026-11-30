@@ -60,7 +60,8 @@ public class Memories {
         return List.of(new SessionSpec.MemoryMount(storeFor(appId, userId, agentKey), readOnly, readOnly ? READ : WRITE));
     }
 
-    private String storeFor(String appId, String userId, String agentKey) {
+    /** The user's store of the agent, made now when there is none yet. */
+    public String storeFor(String appId, String userId, String agentKey) {
         Optional<String> existing = find(appId, userId, agentKey);
         if (existing.isPresent()) {
             return existing.get();
@@ -93,7 +94,8 @@ public class Memories {
         });
     }
 
-    private Optional<String> find(String appId, String userId, String agentKey) {
+    /** The user's store of the agent, if it was made. */
+    public Optional<String> find(String appId, String userId, String agentKey) {
         return jdbc.sql("SELECT cma_memory_store_id FROM memory_store WHERE app_id = :appId AND user_id = :userId AND agent_key = :agentKey")
                 .param("appId", appId).param("userId", userId).param("agentKey", agentKey)
                 .query(String.class).optional();

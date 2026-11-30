@@ -39,6 +39,11 @@ public class AgentException extends RuntimeException {
         return new AgentException(HttpStatus.CONFLICT, ProblemCodes.CONFLICT, message);
     }
 
+    /** What the request was meant for has changed since the caller read it ({@code If-Match}). */
+    public static AgentException preconditionFailed(String message) {
+        return new AgentException(HttpStatus.PRECONDITION_FAILED, ProblemCodes.PRECONDITION_FAILED, message);
+    }
+
     public static AgentException tooLarge(String message) {
         return new AgentException(HttpStatus.CONTENT_TOO_LARGE, ProblemCodes.PAYLOAD_TOO_LARGE, message);
     }

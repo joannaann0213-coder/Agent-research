@@ -259,7 +259,7 @@ real service instead, with an API key. They were last run in November 2026, with
 
 | Script | What it checks | Result |
 | --- | --- | --- |
-| `scripts/cma-live-check.sh` | 22 behaviours of the platform that the agent service depends on and that the documentation leaves open | The 21 that it checked then: all as assumed. The 22nd, that a session says what every request to the model used, was added afterwards |
+| `scripts/cma-live-check.sh` | 29 behaviours of the platform that the agent service depends on and that the documentation leaves open | The 21 that it checked then: all as assumed. The 22nd, that a session says what every request to the model used, and the seven of memory stores were added afterwards |
 | `scripts/agent-live-smoke.sh` | A conversation, an event that becomes a notification, a question that the user answers | All passed |
 | `scripts/main-agent-live.sh` | A main agent and a worker: a task that the user asks for, an event and a schedule that the application hands to the worker, work that the main agent offers and the user confirms, how forward it is, and the user writing while a report is on its way. Three steps were added afterwards: the user writing again before the answer is there, two workers at work at the same time, and what the turns used | The steps it had then: all passed. The three later ones have not been run against the real service |
 
@@ -283,6 +283,10 @@ Not run against the real service: a worker that waits for an approval, nor a cal
 hands over to a session of its own. Both need an MCP server that the platform can reach. Nor the counting of tokens, which came later: the runs showed that a session
 stores an event with the usage after every request to the model, which is what the count reads, and
 the official SDK has the event's type; the numbers themselves have only been checked on the stand-in.
+Nor what the user sees of the memory: the check of memory stores lists, changes and conditionally
+changes memories, sees where a session finds its store and whether what the agent writes there is
+put down to its session, and, with `--memory-deletes`, whether the versions of a deleted memory can
+still be found and redacted. That last part deletes a memory that the check made itself.
 
 ## What is not tested
 
