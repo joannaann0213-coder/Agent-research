@@ -1,5 +1,6 @@
 package dev.agentflow.agent.server.app;
 
+import dev.agentflow.agent.server.api.AgentException;
 import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Names;
 import dev.agentflow.agent.server.time.AgentClock;
@@ -23,16 +24,39 @@ public class Users {
     }
 
     /** The user, created if this is the first mention. The id is checked here, once, for everything that follows. */
+    /**
+     * The user, made now when the service does not know them yet.
+     *
+     * @throws AgentException 409 when the user is being deleted: nothing is written for them any more
+     */
     public User ensure(String appId, String userId) {
         Names.userId(userId);
-        return jdbc.sql("""
+        Object[] row = jdbc.sql("""
                 INSERT INTO app_user (app_id, user_id, created_at) VALUES (:appId, :userId, :now)
                 ON CONFLICT (app_id, user_id) DO UPDATE SET user_id = excluded.user_id
-                RETURNING token_epoch
+                RETURNING token_epoch, deletion_requested_at IS NOT NULL AS deleting
                 """)
                 .param("appId", appId).param("userId", userId).param("now", Db.ts(clock.now()))
-                .query((rs, row) -> new User(appId, userId, rs.getInt("token_epoch")))
+                .query((rs, number) -> new Object[] {rs.getInt("token_epoch"), rs.getBoolean("deleting")})
                 .single();
+        if ((Boolean) row[1]) {
+            throw AgentException.conflict("user " + userId + " is being deleted; once that is done, the id is free for a new user");
+        }
+        return new User(appId, userId, (Integer) row[0]);
+    }
+
+    /** Whether the application has asked for the user to be deleted, and it is not done yet. */
+    public boolean deleting(String appId, String userId) {
+        return jdbc.sql("SELECT deletion_requested_at IS NOT NULL FROM app_user WHERE app_id = :appId AND user_id = :userId")
+                .param("appId", appId).param("userId", userId)
+                .query(Boolean.class).optional().orElse(false);
+    }
+
+    /** Whether the user is deleted, or is being deleted: nothing more is done for them. */
+    public boolean gone(String appId, String userId) {
+        return jdbc.sql("SELECT deletion_requested_at IS NULL FROM app_user WHERE app_id = :appId AND user_id = :userId")
+                .param("appId", appId).param("userId", userId)
+                .query(Boolean.class).optional().map(active -> !active).orElse(true);
     }
 
     public Optional<User> find(String appId, String userId) {

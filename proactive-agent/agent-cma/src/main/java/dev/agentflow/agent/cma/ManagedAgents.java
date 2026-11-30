@@ -64,6 +64,13 @@ public interface ManagedAgents {
     /** The vault's active credentials. */
     List<McpCredential.Stored> listCredentials(String vaultId);
 
+    /**
+     * Deletes a vault with every credential in it.
+     *
+     * @throws CmaException {@link CmaException.Kind#NOT_FOUND} when there is no such vault
+     */
+    void deleteVault(String vaultId);
+
     // ------------------------------------------------------------------ memory
 
     /**
@@ -119,6 +126,13 @@ public interface ManagedAgents {
     /** Scrubs the content and the path of a version. That the change was made, by whom and when, stays. */
     void redactMemoryVersion(String storeId, String versionId);
 
+    /**
+     * Deletes a memory store with every memory and version in it.
+     *
+     * @throws CmaException {@link CmaException.Kind#NOT_FOUND} when there is no such store
+     */
+    void deleteMemoryStore(String storeId);
+
     // ------------------------------------------------------------------ sessions
 
     /**
@@ -128,6 +142,15 @@ public interface ManagedAgents {
     String createSession(SessionSpec spec);
 
     SessionInfo getSession(String sessionId);
+
+    /**
+     * Deletes a session with everything it holds: its events, and so what was said in it. A session
+     * that is running is not deleted: interrupt it, and delete it once it is idle.
+     *
+     * @throws CmaException {@link CmaException.Kind#NOT_FOUND} when there is no such session;
+     *     {@link CmaException.Kind#INVALID_REQUEST} when it is running
+     */
+    void deleteSession(String sessionId);
 
     /**
      * The session's stored events, oldest first.

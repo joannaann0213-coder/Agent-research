@@ -8,6 +8,7 @@ import dev.agentflow.agent.cma.ManagedAgents;
 import dev.agentflow.agent.cma.McpCredential;
 import dev.agentflow.agent.cma.McpUrls;
 import dev.agentflow.agent.server.api.AgentException;
+import dev.agentflow.agent.server.app.Users;
 import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Names;
 import dev.agentflow.agent.server.time.AgentClock;
@@ -56,12 +57,14 @@ public class Credentials {
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final ManagedAgents cma;
+    private final Users users;
     private final AgentClock clock;
 
-    public Credentials(JdbcClient jdbc, TransactionTemplate tx, ManagedAgents cma, AgentClock clock) {
+    public Credentials(JdbcClient jdbc, TransactionTemplate tx, ManagedAgents cma, Users users, AgentClock clock) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.cma = cma;
+        this.users = users;
         this.clock = clock;
     }
 
@@ -74,6 +77,9 @@ public class Credentials {
         Names.localId(name, "the credential's name");
         if (userId != null) {
             Names.userId(userId);
+            if (users.deleting(appId, userId)) {
+                throw AgentException.conflict("user " + userId + " is being deleted; once that is done, the id is free for a new user");
+            }
         }
         McpCredential credential = credential(name, request);
         String kind = credential.bearerToken() != null ? BEARER : OAUTH;

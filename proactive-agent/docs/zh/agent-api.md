@@ -305,6 +305,25 @@ curl -s -X DELETE $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization
   都被告知为止。agent 自己删掉的笔记也照此忘掉。
 - 可以在用户第一次对话之前就添加笔记，比如用户注册时填写的信息：agent 在第一个 session 里就能看到。
 
+## 删除一个用户
+
+用应用的 API key 调用 `DELETE /v1/users/{user_id}`，会删除本服务和 agent 平台为这个用户保存的一切：他们的会话以及平台上的每一个
+session，连同其中说过的话；他们的 agent 记住的关于他们的内容；他们的事件、动作、定时计划、任务和更新；他们自己的凭据，连同他们的
+vault。删除无法撤销。
+
+```bash
+# 202：用户正在被删除。
+curl -s -X DELETE $API/v1/users/u42 -H "Authorization: Bearer $KEY"
+
+# 删完之后是 404。
+curl -s $API/v1/users/u42 -H "Authorization: Bearer $KEY"
+```
+
+- 请求只给用户做标记，并立即返回 `202`。从这时起，用户的 token 被吊销，不再为他们写入任何东西（`409`），他们的 run 不经过回合就结束。
+- 删除在后台进行，通常一分钟之内完成。平台拒绝的操作会重试；在平台上的一切删完之前，本服务里不会删掉这个用户的任何东西。
+- 当 `GET /v1/users/{user_id}` 返回 `404` 时，一切都已删除，这个 id 也空出来了：再有这个 id 的消息，就会建一个新用户，它的更新从头开始编号。
+- 事件收件箱保留这个用户的事件。这些事件只含 id，不含任何人说的话。
+
 ## 主 agent 和它的任务
 
 带有 `coordinator` 的 agent 就是主 agent：关于一个用户的一切都由它得知，并由它决定怎么办。它回答用户；你的事件和定时计划在同一个 session

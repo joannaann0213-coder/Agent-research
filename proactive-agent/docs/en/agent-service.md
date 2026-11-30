@@ -257,6 +257,17 @@ the versions that the session made since it last asked (`memory_read_at`), recor
 them to the user's clients. A forgotten note is deleted and its versions redacted, whoever removed
 it; where it was is cleared from the records once every session that has the memory knows.
 
+## Deleting a user
+
+A user whose deletion the application asked for is marked (`deletion_requested_at`), and their
+tokens are revoked. `Users.ensure`, which every write for a user goes through, refuses a marked user,
+and a worker that claims a run of theirs ends it without a turn and makes no session for them. A
+sweep then deletes one marked user at a time, under the user's lock: first, on the platform, every
+session the user's lines ever had (the threads, turns and actions name them; one that still runs is
+interrupted first), their memory stores and their vault; then every row of theirs here, the user's
+row last. What the platform refuses rolls the pass back, and the next pass tries again; a session or
+store that is gone already counts as deleted.
+
 ## Security
 
 - API keys are stored as SHA-256 hashes. User tokens are signed with a key derived per application,

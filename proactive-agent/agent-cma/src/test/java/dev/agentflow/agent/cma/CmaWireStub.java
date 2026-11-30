@@ -100,6 +100,8 @@ final class CmaWireStub implements AutoCloseable {
     private static final Pattern MEMORY = Pattern.compile("/v1/memory_stores/([^/]+)/memories/([^/]+)");
     private static final Pattern VERSIONS = Pattern.compile("/v1/memory_stores/([^/]+)/memory_versions");
     private static final Pattern REDACT = Pattern.compile("/v1/memory_stores/([^/]+)/memory_versions/([^/]+)/redact");
+    private static final Pattern STORE = Pattern.compile("/v1/memory_stores/([^/]+)");
+    private static final Pattern VAULT = Pattern.compile("/v1/vaults/([^/]+)");
 
     private void handle(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
@@ -166,6 +168,15 @@ final class CmaWireStub implements AutoCloseable {
                     store.put("description", body.path("description").asString());
                 }
                 respond(exchange, 200, store);
+            } else if (method.equals("DELETE") && (match = SESSION.matcher(path)).matches()) {
+                fake.deleteSession(match.group(1));
+                respond(exchange, 200, JSON.createObjectNode().put("id", match.group(1)).put("type", "session_deleted"));
+            } else if (method.equals("DELETE") && (match = STORE.matcher(path)).matches()) {
+                fake.deleteMemoryStore(match.group(1));
+                respond(exchange, 200, JSON.createObjectNode().put("id", match.group(1)).put("type", "memory_store_deleted"));
+            } else if (method.equals("DELETE") && (match = VAULT.matcher(path)).matches()) {
+                fake.deleteVault(match.group(1));
+                respond(exchange, 200, JSON.createObjectNode().put("id", match.group(1)).put("type", "vault_deleted"));
             } else if (method.equals("GET") && (match = MEMORIES.matcher(path)).matches()) {
                 respond(exchange, 200, memoryPage(match.group(1), query(exchange)));
             } else if (method.equals("POST") && (match = MEMORIES.matcher(path)).matches()) {

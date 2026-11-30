@@ -858,6 +858,47 @@ abstract class ManagedAgentsContract {
         assertThat(cma.listMemoryVersions(store, null, writes, Instant.parse("2026-11-21T10:00:00Z"))).as("nothing since").isEmpty();
     }
 
+    @Test
+    void whatIsDeletedIsGone_aRunningSessionOnlyOnceItHasStopped() {
+        fake.brain(context -> ModelStep.of(custom("probe", "{}")));
+        String store = cma.createMemoryStore("acme / u42", null, Map.of());
+        cma.createMemory(store, "/a.md", "One.");
+        String vault = cma.createVault("u42", Map.of());
+        AgentRef agent = cma.createAgent(new AgentSpec("Tools", null, "claude-opus-5-5", null, null, null, List.of(),
+                List.of(new AgentSpec.CustomTool("probe", "Probes.", schema("{\"type\": \"object\"}"))), null));
+        String environment = cma.createEnvironment(new EnvironmentSpec("env", null, null, false, false, null));
+        String session = cma.createSession(new SessionSpec(agent, environment, null, null, List.of(vault), null,
+                List.of(new SessionSpec.MemoryMount(store, false, null))));
+        EventStream stream = stream(session);
+        cma.send(session, List.of(new Outgoing.UserMessage("go")));
+        until(stream, ManagedAgentsContract::idle);
+
+        cma.deleteMemoryStore(store);
+        cma.deleteVault(vault);
+        cma.send(session, List.of(new Outgoing.Interrupt()));
+        until(stream, ManagedAgentsContract::turnOver);
+        cma.deleteSession(session);
+
+        assertThat(kindOf(() -> cma.listMemories(store))).isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(kindOf(() -> cma.listCredentials(vault))).isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(kindOf(() -> cma.getSession(session))).isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(kindOf(() -> cma.listEvents(session, null))).isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(kindOf(() -> cma.deleteSession(session))).as("deleting again finds nothing").isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(kindOf(() -> cma.deleteMemoryStore(store))).isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(kindOf(() -> cma.deleteVault(vault))).isEqualTo(CmaException.Kind.NOT_FOUND);
+    }
+
+    @Test
+    void aSessionThatRunsIsNotDeleted() {
+        fake.brain(context -> say("done"));
+        String session = newSession(chatAgent());
+        fake.hold(session);
+        cma.send(session, List.of(new Outgoing.UserMessage("go")));
+
+        assertThat(kindOf(() -> cma.deleteSession(session))).isEqualTo(CmaException.Kind.INVALID_REQUEST);
+        assertThat(cma.getSession(session).status()).isEqualTo(SessionInfo.Status.RUNNING);
+    }
+
     private static String sha256(String content) {
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")

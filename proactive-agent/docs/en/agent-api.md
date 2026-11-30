@@ -371,6 +371,29 @@ curl -s -X DELETE $API/v1/users/u42/memories/default.mem_01JDX -H "Authorization
 - A note can be added before the user's first conversation, for example from what they put in when
   they signed up: the agent finds it in its first session.
 
+## Deleting a user
+
+`DELETE /v1/users/{user_id}`, with the application's API key, deletes everything this service and
+the agent platform keep about the user: their conversations and every session on the platform,
+with what was said in them; what their agents remember about them; their events, actions,
+schedules, tasks and updates; their own credentials, with their vault. It cannot be undone.
+
+```bash
+# 202: the user is being deleted.
+curl -s -X DELETE $API/v1/users/u42 -H "Authorization: Bearer $KEY"
+
+# 404 once it is done.
+curl -s $API/v1/users/u42 -H "Authorization: Bearer $KEY"
+```
+
+- The request marks the user and answers at once with `202`. From then on the user's tokens are
+  revoked, nothing is written for them (`409`), and a run of theirs ends without a turn.
+- The deletion happens in the background, usually within a minute. What the platform refuses is
+  tried again; nothing of the user is deleted from this service before everything on the platform is.
+- When `GET /v1/users/{user_id}` answers `404`, everything is deleted and the id is free: a message
+  for it makes a new user, whose updates start again from the beginning.
+- The Event Inbox keeps the user's events. They hold ids, not what anybody said.
+
 ## A main agent and its tasks
 
 An agent with a `coordinator` is a main agent: the one agent that hears of everything about a user

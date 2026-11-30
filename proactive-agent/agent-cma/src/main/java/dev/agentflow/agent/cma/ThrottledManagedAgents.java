@@ -208,6 +208,24 @@ public final class ThrottledManagedAgents implements ManagedAgents {
     }
 
     @Override
+    public void deleteMemoryStore(String storeId) {
+        request();
+        platform.deleteMemoryStore(storeId);
+    }
+
+    @Override
+    public void deleteVault(String vaultId) {
+        request();
+        platform.deleteVault(vaultId);
+    }
+
+    @Override
+    public void deleteSession(String sessionId) {
+        request();
+        platform.deleteSession(sessionId);
+    }
+
+    @Override
     public String createSession(SessionSpec spec) {
         creation();
         return platform.createSession(spec);

@@ -651,6 +651,21 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
     }
 
     @Override
+    public void deleteMemoryStore(String storeId) {
+        call(() -> client.beta().memoryStores().delete(storeId));
+    }
+
+    @Override
+    public void deleteVault(String vaultId) {
+        call(() -> client.beta().vaults().delete(vaultId));
+    }
+
+    @Override
+    public void deleteSession(String sessionId) {
+        call(() -> client.beta().sessions().delete(sessionId));
+    }
+
+    @Override
     public void redactMemoryVersion(String storeId, String versionId) {
         call(() -> client.beta().memoryStores().memoryVersions()
                 .redact(MemoryVersionRedactParams.builder().memoryStoreId(storeId).memoryVersionId(versionId).build()));

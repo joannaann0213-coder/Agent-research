@@ -96,7 +96,10 @@ public final class FakeManagedAgents implements ManagedAgents {
         UPDATE_MEMORY,
         DELETE_MEMORY,
         LIST_MEMORY_VERSIONS,
-        REDACT_MEMORY_VERSION
+        REDACT_MEMORY_VERSION,
+        DELETE_MEMORY_STORE,
+        DELETE_VAULT,
+        DELETE_SESSION
     }
 
     /**
@@ -151,6 +154,7 @@ public final class FakeManagedAgents implements ManagedAgents {
     private final Map<String, Function<JsonNode, ToolOutcome>> platformTools = new LinkedHashMap<>();
     private final List<Call> calls = new ArrayList<>();
     private final List<Execution> executions = new ArrayList<>();
+    private final List<String> deleted = new ArrayList<>();
     private FakeBrain brain = FakeBrains.echo();
     private AutoJudge autoJudge = (server, tool, input) -> Permission.ALLOW;
     private boolean interruptsHaveIds = true;
@@ -185,6 +189,7 @@ public final class FakeManagedAgents implements ManagedAgents {
             platformTools.clear();
             calls.clear();
             executions.clear();
+            deleted.clear();
             brain = FakeBrains.echo();
             autoJudge = (server, tool, input) -> Permission.ALLOW;
             interruptsHaveIds = true;
@@ -855,6 +860,53 @@ public final class FakeManagedAgents implements ManagedAgents {
             versions.set(at, new StoredVersion(new MemoryVersion(version.id(), version.memoryId(), version.operation(), null,
                     version.sessionId(), version.createdAt(), true), null));
             end(fault);
+        }
+    }
+
+    @Override
+    public void deleteMemoryStore(String storeId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.DELETE_MEMORY_STORE, storeId, null);
+            if (memoryStores.remove(storeId) == null) {
+                throw CmaException.notFound("no memory store " + storeId);
+            }
+            end(fault);
+        }
+    }
+
+    @Override
+    public void deleteVault(String vaultId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.DELETE_VAULT, vaultId, null);
+            if (vaults.remove(vaultId) == null) {
+                throw CmaException.notFound("no vault " + vaultId);
+            }
+            end(fault);
+        }
+    }
+
+    @Override
+    public void deleteSession(String sessionId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.DELETE_SESSION, sessionId, null);
+            Session session = sessions.get(sessionId);
+            if (session == null) {
+                throw CmaException.notFound("no session " + sessionId);
+            }
+            if (session.status == SessionInfo.Status.RUNNING) {
+                throw CmaException.invalid("session " + sessionId + " is running: interrupt it first");
+            }
+            session.streams.forEach(FakeStream::drop);
+            sessions.remove(sessionId);
+            deleted.add(sessionId);
+            end(fault);
+        }
+    }
+
+    /** The sessions that were deleted, in the order they were. For tests. */
+    public List<String> deletedSessions() {
+        synchronized (lock) {
+            return List.copyOf(deleted);
         }
     }
 

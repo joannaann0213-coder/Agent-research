@@ -241,6 +241,13 @@ public class TurnRunner {
      */
     private final Set<String> handedBack = ConcurrentHashMap.newKeySet();
 
+    /** The user of the run is being deleted: no session is made for them, and the run ends. */
+    private static final class UserGone extends RuntimeException {
+        UserGone() {
+            super("the user is being deleted", null, false, false);
+        }
+    }
+
     /** Notes that the run went back to the Inbox with its turn under way here. */
     void handedBack(String runId) {
         handedBack.add(runId);
@@ -266,6 +273,10 @@ public class TurnRunner {
             // Another worker holds the run now. Whatever is left to do is its to do.
             log.info("{}", stale.getMessage());
             return null;
+        } catch (UserGone gone) {
+            // The user is being deleted, with everything of theirs: the run ends here, and its turn with them.
+            log.info("run {}: its user is being deleted", run.runId());
+            return new Settlement.Done();
         } catch (RuntimeException e) {
             if (handedBack.contains(run.runId())) {
                 // This instance stops, and gave the run back with its turn under way. A turn that is cut short fails
@@ -294,6 +305,11 @@ public class TurnRunner {
     }
 
     private Settlement work(ClaimedRun run, RunLease lease) {
+        if (users.gone(run.tenantId(), run.inboxId())) {
+            // The application asked for everything about the user to be deleted. Nothing more is done for them.
+            log.info("run {}: its user is deleted, or is being deleted", run.runId());
+            return new Settlement.Done();
+        }
         boolean resumed = ClaimedRun.KIND_RESUME.equals(run.kind());
         Work fresh = resumed ? null : workOf(run);
         // Rings that came after the turn they were to wake had ended, a schedule that was cancelled after it fell
@@ -728,6 +744,9 @@ public class TurnRunner {
     private Threads.Thread withSession(ClaimedRun run, Threads.Thread thread) {
         if (thread.sessionId() != null) {
             return thread;
+        }
+        if (users.gone(thread.appId(), thread.userId())) {
+            throw new UserGone();
         }
         AgentProfiles.Ready profile = profiles.ready(thread.appId(), thread.agentKey());
         List<String> vaults = credentials.vaultsFor(thread.appId(), thread.userId());
