@@ -3768,6 +3768,16 @@ components:
         status:
           type: string
           enum: [active, suspended]
+        retention_days:
+          type: integer
+          minimum: 0
+          maximum: 3650
+          description: |
+            How many days the application's records of its users are kept: what was said, the
+            turns, the updates, the events, the actions that were decided, the tasks that were
+            closed, the schedules that ended, and the sessions on the agent platform that hold what
+            was said. `0` keeps them for good, as they are at first. What an agent remembers about
+            a user is kept whatever this says: the user sees it and decides about it.
 
     AppView:
       type: object
@@ -3783,6 +3793,9 @@ components:
         created_at:
           type: string
           format: date-time
+        retention_days:
+          type: integer
+          description: How many days the records of the users are kept. Absent when they are kept for good.
 
     CreateKeyRequest:
       type: object

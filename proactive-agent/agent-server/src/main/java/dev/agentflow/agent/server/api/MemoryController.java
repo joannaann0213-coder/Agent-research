@@ -82,9 +82,6 @@ public class MemoryController {
             return null;
         }
         String tag = ifMatch.trim();
-        if (tag.startsWith("W/")) {
-            throw AgentException.invalid("If-Match takes the note's ETag as it was given, not a weak one");
-        }
         if (tag.length() >= 2 && tag.startsWith("\"") && tag.endsWith("\"")) {
             tag = tag.substring(1, tag.length() - 1);
         }

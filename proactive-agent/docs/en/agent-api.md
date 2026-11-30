@@ -394,6 +394,19 @@ curl -s $API/v1/users/u42 -H "Authorization: Bearer $KEY"
   for it makes a new user, whose updates start again from the beginning.
 - The Event Inbox keeps the user's events. They hold ids, not what anybody said.
 
+## How long records are kept
+
+The operator sets for each application how many days its records of its users are kept, with
+`PATCH /v1/admin/apps/{app_id}` and `retention_days` (1 to 3650; `0` keeps them for good, which is
+how an application starts). Once an hour, what is older goes: what was said, the turns, the updates,
+the events, the actions that were decided, the tasks that were closed and the schedules that ended,
+and the sessions on the agent platform that hold what was said. A conversation that was idle that
+long goes on in a new session, which is told nothing of what is gone.
+
+What still matters stays, whatever its age: a schedule that will fire, an event that is still to
+come, an action that waits, a task that is open. So does what an agent remembers about a user: the
+user sees it and decides about it.
+
 ## A main agent and its tasks
 
 An agent with a `coordinator` is a main agent: the one agent that hears of everything about a user

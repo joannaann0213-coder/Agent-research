@@ -268,6 +268,13 @@ interrupted first), their memory stores and their vault; then every row of their
 row last. What the platform refuses rolls the pass back, and the next pass tries again; a session or
 store that is gone already counts as deleted.
 
+An application can keep its records of its users for a limited time (`retention_days`). A sweep,
+once an hour, deletes for each such application what ended before the cut-off, table by table and
+in batches, after deleting on the platform the sessions that hold what was said: the session of a
+line that has been idle since before the cut-off, which the line's next turn replaces, and every
+earlier session of a line once its last turn is that old. A session that still runs, or that the
+platform refuses to delete now, is tried again at the next pass, and the rows wait for it.
+
 ## Security
 
 - API keys are stored as SHA-256 hashes. User tokens are signed with a key derived per application,

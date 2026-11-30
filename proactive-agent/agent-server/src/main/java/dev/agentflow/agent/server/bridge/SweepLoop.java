@@ -1,6 +1,7 @@
 package dev.agentflow.agent.server.bridge;
 
 import dev.agentflow.agent.server.actions.ActionDesk;
+import dev.agentflow.agent.server.app.Retention;
 import dev.agentflow.agent.server.app.UserErasure;
 import dev.agentflow.agent.server.tasks.Tasks;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,12 +20,14 @@ public class SweepLoop {
     private final Tasks tasks;
     private final ActionDesk actions;
     private final UserErasure erasure;
+    private final Retention retention;
 
-    public SweepLoop(TurnSweeper sweeper, Tasks tasks, ActionDesk actions, UserErasure erasure) {
+    public SweepLoop(TurnSweeper sweeper, Tasks tasks, ActionDesk actions, UserErasure erasure, Retention retention) {
         this.sweeper = sweeper;
         this.tasks = tasks;
         this.actions = actions;
         this.erasure = erasure;
+        this.retention = retention;
     }
 
     @Scheduled(fixedDelayString = "${agent.sweep.interval:30s}")
@@ -45,5 +48,10 @@ public class SweepLoop {
     @Scheduled(fixedDelayString = "${agent.sweep.interval:30s}")
     void deletedUsers() {
         erasure.runOnce(BATCH);
+    }
+
+    @Scheduled(fixedDelayString = "${agent.retention.interval:1h}")
+    void oldRecords() {
+        retention.runOnce();
     }
 }

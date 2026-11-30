@@ -19,6 +19,7 @@ import dev.agentflow.agent.cma.CmaException;
 import dev.agentflow.agent.cma.Outgoing;
 import dev.agentflow.agent.cma.fake.FakeManagedAgents.Operation;
 import dev.agentflow.agent.server.app.UserErasure;
+import dev.agentflow.agent.server.bridge.TurnHooks.Point;
 import dev.agentflow.agent.server.support.AgentTestBase;
 import dev.agentflow.agent.server.support.TestApi;
 import java.time.Duration;
@@ -137,11 +138,26 @@ class UserDeletionIT extends AgentTestBase {
     }
 
     @Test
+    void aUserWhoIsDeletedWhileTheirRunGetsUnderWay_getsNoSessionMadeForThem() {
+        userSays(alice, "u42", "hello");
+        deliver();
+        hooks.once(Point.WORK_RECORDED, run -> acme.delete("/v1/users/u42").as(UserView.class));
+
+        assertThat(worker.runOnce()).isTrue();
+
+        assertThat(runs()).containsExactly("done attempt 1");
+        assertThat(cma.sessionIds()).isEmpty();
+        assertThat(erasure.runOnce(10)).isEqualTo(1);
+        assertThat(acme.get("/v1/users/u42").status()).isEqualTo(404);
+    }
+
+    @Test
     void whatThePlatformRefusesNow_isDeletedAtTheNextPass_andNothingIsDeletedHereBefore() {
         userSays(alice, "u42", "hello");
         settle();
         acme.delete("/v1/users/u42");
-        cma.failNext(Operation.DELETE_SESSION, CmaException.overloaded());
+        // The session is deleted, but the answer is lost: the next pass finds it gone, which is as good.
+        cma.failNextAfterEffect(Operation.DELETE_SESSION, CmaException.connection("connection reset", null));
 
         assertThat(erasure.runOnce(10)).isZero();
         assertThat(acme.get("/v1/users/u42").as(UserView.class).status()).isEqualTo(UserErasure.DELETING);
