@@ -26,7 +26,7 @@ import org.junit.jupiter.api.Test;
 class LiveCheckTest {
 
     private static final LiveCheck.Options FAST =
-            new LiveCheck.Options("claude-opus-5-5", true, Duration.ofSeconds(10), Duration.ofMillis(300));
+            new LiveCheck.Options("claude-opus-5-5", true, Duration.ofSeconds(10), Duration.ofMillis(300), true);
 
     /** Plays the model the way the prompts of the live check ask it to behave. */
     private static ModelStep fixture(dev.agentflow.agent.cma.fake.ModelContext context) {
@@ -35,6 +35,12 @@ class LiveCheckTest {
             return context.step() == 0
                     ? ModelStep.of(custom("probe_echo", message.contains("ping") ? "{\"text\": \"ping\"}" : "{\"text\": \"wait\"}"))
                     : say("It returned " + context.resultOf("probe_echo").text() + ".");
+        }
+        if (message.contains("/mnt/memory")) {
+            String dir = context.memoryDir();
+            return context.step() == 0
+                    ? ModelStep.of(builtin("bash", "{\"command\": \"ls /mnt/memory\"}"), ModelStep.write(dir + "/live-check-agent.md", "NOTED"))
+                    : say("ls printed " + dir.substring("/mnt/memory/".length()) + ".");
         }
         if (message.contains("bash")) {
             return context.step() == 0
@@ -56,7 +62,8 @@ class LiveCheckTest {
                 .allSatisfy(finding -> assertThat(finding.verdict()).as(finding.check() + ": " + finding.detail())
                         .isEqualTo(Verdict.AS_ASSUMED));
         assertThat(printed.toString(StandardCharsets.UTF_8)).contains("Summary", "Sessions left in place");
-        assertThat(fake.sessionIds()).as("the sessions are left for inspection").hasSize(2);
+        assertThat(fake.sessionIds()).as("the sessions are left for inspection").hasSize(3);
+        assertThat(fake.memoryStores()).as("and so is the memory store").hasSize(1);
     }
 
     @Test

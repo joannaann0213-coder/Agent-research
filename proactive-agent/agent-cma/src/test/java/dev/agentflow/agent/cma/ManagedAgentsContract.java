@@ -768,6 +768,105 @@ abstract class ManagedAgentsContract {
                 List.of(new SessionSpec.MemoryMount("memstore_nothing", false, null)))))).isEqualTo(CmaException.Kind.NOT_FOUND);
     }
 
+    @Test
+    void memoriesAreCreatedReadChangedAndDeleted_andEveryChangeKeepsAVersion_untilItIsRedacted() {
+        String store = cma.createMemoryStore("acme / u42", null, Map.of());
+        Memory food = cma.createMemory(store, "/preferences/food.md", "Vegetarian.");
+        Memory name = cma.createMemory(store, "/name.md", "Jo.");
+        Memory trip = cma.createMemory(store, "/trips/2026/kyoto.md", "In April.");
+
+        assertThat(cma.listMemories(store)).as("everything, however deep, in the order of the paths")
+                .extracting(Memory::path, Memory::content)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("/name.md", "Jo."),
+                        org.assertj.core.groups.Tuple.tuple("/preferences/food.md", "Vegetarian."),
+                        org.assertj.core.groups.Tuple.tuple("/trips/2026/kyoto.md", "In April."));
+        assertThat(cma.getMemory(store, food.id())).isEqualTo(food);
+        assertThat(food.sha256()).isEqualTo(sha256("Vegetarian.")).isNotEqualTo(name.sha256());
+        assertThat(food.sizeBytes()).isEqualTo(11);
+
+        CmaException taken = catchThrowableOfType(CmaException.class, () -> cma.createMemory(store, "/name.md", "Joanna."));
+        assertThat(taken.kind()).isEqualTo(CmaException.Kind.CONFLICT);
+        assertThat(taken.type()).isEqualTo(CmaException.PATH_TAKEN);
+        CmaException meanwhile = catchThrowableOfType(CmaException.class,
+                () -> cma.updateMemory(store, food.id(), null, "Vegan.", sha256("something else")));
+        assertThat(meanwhile.kind()).isEqualTo(CmaException.Kind.CONFLICT);
+        assertThat(meanwhile.type()).isEqualTo(CmaException.CHANGED_MEANWHILE);
+        assertThat(cma.getMemory(store, food.id()).content()).as("nothing changed").isEqualTo("Vegetarian.");
+        assertThat(catchThrowableOfType(CmaException.class, () -> cma.updateMemory(store, food.id(), "/name.md", null, null)).type())
+                .isEqualTo(CmaException.PATH_TAKEN);
+
+        Memory vegan = cma.updateMemory(store, food.id(), null, "Vegan.", food.sha256());
+        assertThat(vegan.content()).isEqualTo("Vegan.");
+        assertThat(vegan.path()).isEqualTo("/preferences/food.md");
+        assertThat(vegan.sha256()).isEqualTo(sha256("Vegan."));
+        Memory moved = cma.updateMemory(store, trip.id(), "/trips/kyoto.md", null, null);
+        assertThat(moved.content()).isEqualTo("In April.");
+        cma.deleteMemory(store, food.id());
+
+        assertThat(kindOf(() -> cma.getMemory(store, food.id()))).isEqualTo(CmaException.Kind.NOT_FOUND);
+        assertThat(cma.listMemories(store)).extracting(Memory::path).containsExactly("/name.md", "/trips/kyoto.md");
+        List<MemoryVersion> versions = cma.listMemoryVersions(store, food.id(), null, null);
+        assertThat(versions).as("newest first").extracting(MemoryVersion::operation).containsExactly(
+                MemoryVersion.Operation.DELETED, MemoryVersion.Operation.MODIFIED, MemoryVersion.Operation.CREATED);
+        assertThat(versions).extracting(MemoryVersion::sessionId).as("made through the API").containsOnlyNulls();
+        assertThat(versions).extracting(MemoryVersion::redacted).containsOnly(false);
+
+        versions.forEach(version -> cma.redactMemoryVersion(store, version.id()));
+
+        assertThat(cma.listMemoryVersions(store, food.id(), null, null)).extracting(MemoryVersion::redacted, MemoryVersion::path)
+                .containsOnly(org.assertj.core.groups.Tuple.tuple(true, null));
+        assertThat(fake.versionsIn(store)).filteredOn(stored -> stored.version().memoryId().equals(food.id()))
+                .extracting(FakeManagedAgents.StoredVersion::content).as("what it held is gone").containsOnlyNulls();
+        assertThat(cma.listMemoryVersions(store, null, null, null)).as("every memory's").hasSize(6);
+        assertThat(kindOf(() -> cma.listMemories("memstore_nothing"))).isEqualTo(CmaException.Kind.NOT_FOUND);
+    }
+
+    @Test
+    void whatTheAgentWritesUnderItsMountIsInTheStore_asItsSessionsChange_andAMountThatIsReadOnlyRefusesIt() {
+        String store = cma.createMemoryStore("acme / u42", null, Map.of());
+        cma.createMemory(store, "/name.md", "Jo.");
+        fake.brain(context -> context.step() == 0
+                ? ModelStep.of(ModelStep.write(context.memoryDir() + "/food.md", "Vegetarian, since " + context.remembered("/name.md")),
+                        ModelStep.remove(context.memoryDir() + "/name.md"))
+                : say(context.toolResults().stream().map(ToolOutcome::text).toList().toString()));
+        AgentRef agent = cma.createAgent(new AgentSpec("Notes", null, "claude-opus-5-5", null, null,
+                new AgentSpec.Sandbox(ToolPolicy.ALWAYS_ALLOW, false, false), List.of(), null, null));
+        String environment = cma.createEnvironment(new EnvironmentSpec("env", null, null, false, false, null));
+        String writes = cma.createSession(new SessionSpec(agent, environment, null, null, List.of(), null,
+                List.of(new SessionSpec.MemoryMount(store, false, null))));
+        String reads = cma.createSession(new SessionSpec(agent, environment, null, null, List.of(), null,
+                List.of(new SessionSpec.MemoryMount(store, true, null))));
+        Instant before = Instant.parse("2026-11-20T10:00:00Z");
+
+        EventStream reading = stream(reads);
+        cma.send(reads, List.of(new Outgoing.UserMessage("note it")));
+        assertThat(lastOf(until(reading, ManagedAgentsContract::turnOver), CmaEvent.AgentMessage.class).text())
+                .contains("Read-only file system");
+        assertThat(cma.listMemories(store)).extracting(Memory::path).containsExactly("/name.md");
+
+        EventStream writing = stream(writes);
+        cma.send(writes, List.of(new Outgoing.UserMessage("note it")));
+        until(writing, ManagedAgentsContract::turnOver);
+
+        assertThat(cma.listMemories(store)).extracting(Memory::path, Memory::content)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("/food.md", "Vegetarian, since Jo."));
+        assertThat(cma.listMemoryVersions(store, null, writes, before)).as("what the agent of the session changed")
+                .extracting(MemoryVersion::operation, MemoryVersion::path)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(MemoryVersion.Operation.DELETED, "/name.md"),
+                        org.assertj.core.groups.Tuple.tuple(MemoryVersion.Operation.CREATED, "/food.md"));
+        assertThat(cma.listMemoryVersions(store, null, reads, null)).isEmpty();
+        assertThat(cma.listMemoryVersions(store, null, writes, Instant.parse("2026-11-21T10:00:00Z"))).as("nothing since").isEmpty();
+    }
+
+    private static String sha256(String content) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     // ================================================================ the tail
 
     @Test

@@ -166,6 +166,48 @@ public final class ThrottledManagedAgents implements ManagedAgents {
     }
 
     @Override
+    public List<Memory> listMemories(String storeId) {
+        request();
+        return platform.listMemories(storeId);
+    }
+
+    @Override
+    public Memory getMemory(String storeId, String memoryId) {
+        request();
+        return platform.getMemory(storeId, memoryId);
+    }
+
+    @Override
+    public Memory createMemory(String storeId, String path, String content) {
+        creation();
+        return platform.createMemory(storeId, path, content);
+    }
+
+    @Override
+    public Memory updateMemory(String storeId, String memoryId, String path, String content, String expectedSha256) {
+        request();
+        return platform.updateMemory(storeId, memoryId, path, content, expectedSha256);
+    }
+
+    @Override
+    public void deleteMemory(String storeId, String memoryId) {
+        request();
+        platform.deleteMemory(storeId, memoryId);
+    }
+
+    @Override
+    public List<MemoryVersion> listMemoryVersions(String storeId, String memoryId, String sessionId, Instant createdSince) {
+        request();
+        return platform.listMemoryVersions(storeId, memoryId, sessionId, createdSince);
+    }
+
+    @Override
+    public void redactMemoryVersion(String storeId, String versionId) {
+        request();
+        platform.redactMemoryVersion(storeId, versionId);
+    }
+
+    @Override
     public String createSession(SessionSpec spec) {
         creation();
         return platform.createSession(spec);

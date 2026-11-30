@@ -12,6 +12,7 @@ import java.util.Map;
  * @param step 0 when the turn starts, then one more for every time the model is asked again
  * @param toolResults the results that came in since the previous step; empty at step 0
  * @param history every stored event of the session so far, oldest first
+ * @param memory the memory stores the session has mounted, as they are now
  */
 public record ModelContext(
         String sessionId,
@@ -20,7 +21,27 @@ public record ModelContext(
         String userMessage,
         int step,
         List<ToolOutcome> toolResults,
-        List<CmaEvent> history) {
+        List<CmaEvent> history,
+        List<Mounted> memory) {
+
+    /**
+     * A memory store as the agent finds it in its sandbox.
+     *
+     * @param dir where it is mounted, such as {@code /mnt/memory/notes}
+     * @param files the content of each memory, by its path in the store
+     */
+    public record Mounted(String dir, boolean readOnly, Map<String, String> files) {
+    }
+
+    /** Where the session's first memory store is mounted; {@code null} when it has none. */
+    public String memoryDir() {
+        return memory.isEmpty() ? null : memory.getFirst().dir();
+    }
+
+    /** What the first memory store holds at {@code path}; {@code null} when it holds nothing there or there is none. */
+    public String remembered(String path) {
+        return memory.isEmpty() ? null : memory.getFirst().files().get(path);
+    }
 
     /** The result of the call of {@code tool} since the previous step, or {@code null}. */
     public ToolOutcome resultOf(String tool) {

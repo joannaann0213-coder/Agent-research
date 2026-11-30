@@ -24,14 +24,26 @@ public class CmaException extends RuntimeException {
         CONNECTION
     }
 
+    /** The type of a conflict where a memory is created or moved to a path that another memory has. */
+    public static final String PATH_TAKEN = "memory_path_conflict_error";
+    /** The type of a conflict where a memory was to be changed from content that it no longer holds. */
+    public static final String CHANGED_MEANWHILE = "memory_precondition_failed_error";
+
     private final Kind kind;
     private final int status;
     private final Duration retryAfter;
+    private final String type;
 
     public CmaException(Kind kind, int status, String message, Duration retryAfter, Throwable cause) {
+        this(kind, status, null, message, retryAfter, cause);
+    }
+
+    /** @param type the platform's own name for the error, such as {@link #PATH_TAKEN}; {@code null} when it gave none */
+    public CmaException(Kind kind, int status, String type, String message, Duration retryAfter, Throwable cause) {
         super(message, cause);
         this.kind = kind;
         this.status = status;
+        this.type = type;
         this.retryAfter = retryAfter;
     }
 
@@ -51,6 +63,11 @@ public class CmaException extends RuntimeException {
         return new CmaException(Kind.CONFLICT, message);
     }
 
+    /** A conflict of the given type, such as {@link #PATH_TAKEN}. */
+    public static CmaException conflict(String type, String message) {
+        return new CmaException(Kind.CONFLICT, 409, type, message, null, null);
+    }
+
     public static CmaException rateLimited(Duration retryAfter) {
         return new CmaException(Kind.RATE_LIMITED, 429, "rate limited", retryAfter, null);
     }
@@ -65,6 +82,11 @@ public class CmaException extends RuntimeException {
 
     public Kind kind() {
         return kind;
+    }
+
+    /** The platform's own name for the error, such as {@link #PATH_TAKEN}; {@code null} when it gave none. */
+    public String type() {
+        return type;
     }
 
     /** The HTTP status, or 0 when there was no response. */

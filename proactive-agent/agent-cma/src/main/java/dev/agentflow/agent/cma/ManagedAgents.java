@@ -72,6 +72,53 @@ public interface ManagedAgents {
      */
     String createMemoryStore(String name, String description, Map<String, String> metadata);
 
+    /** Every memory of the store, with its content, in the order of their paths. */
+    List<Memory> listMemories(String storeId);
+
+    /**
+     * A memory with its content.
+     *
+     * @throws CmaException {@link CmaException.Kind#NOT_FOUND} when the store has no such memory
+     */
+    Memory getMemory(String storeId, String memoryId);
+
+    /**
+     * Creates a memory at {@code path}.
+     *
+     * @throws CmaException {@link CmaException.Kind#CONFLICT}, of type {@link CmaException#PATH_TAKEN}, when
+     *     another memory is at the path
+     */
+    Memory createMemory(String storeId, String path, String content);
+
+    /**
+     * Changes a memory's content, its path, or both.
+     *
+     * @param path where it goes; {@code null} where it is
+     * @param content what it holds from now on; {@code null} for what it holds
+     * @param expectedSha256 the content the change is meant for: when the memory holds other content
+     *     now, nothing is changed and {@link CmaException.Kind#CONFLICT} of type
+     *     {@link CmaException#CHANGED_MEANWHILE} is thrown. {@code null} to change it whatever it holds
+     * @throws CmaException {@link CmaException.Kind#CONFLICT}, of type {@link CmaException#PATH_TAKEN}, when
+     *     another memory is at the new path
+     */
+    Memory updateMemory(String storeId, String memoryId, String path, String content, String expectedSha256);
+
+    /** Deletes a memory. The versions of what it held stay until they are redacted. */
+    void deleteMemory(String storeId, String memoryId);
+
+    /**
+     * The versions of the store's memories, newest first: of one memory, of what one session made,
+     * or of all of them.
+     *
+     * @param memoryId only the versions of this memory; {@code null} for every memory's
+     * @param sessionId only the changes that the agent of this session made; {@code null} for everybody's
+     * @param createdSince only versions made at or after this instant; {@code null} for all of them
+     */
+    List<MemoryVersion> listMemoryVersions(String storeId, String memoryId, String sessionId, Instant createdSince);
+
+    /** Scrubs the content and the path of a version. That the change was made, by whom and when, stays. */
+    void redactMemoryVersion(String storeId, String versionId);
+
     // ------------------------------------------------------------------ sessions
 
     /**

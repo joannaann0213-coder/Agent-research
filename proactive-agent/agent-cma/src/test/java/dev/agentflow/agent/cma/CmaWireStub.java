@@ -96,6 +96,10 @@ final class CmaWireStub implements AutoCloseable {
     private static final Pattern CREDENTIALS = Pattern.compile("/v1/vaults/([^/]+)/credentials");
     private static final Pattern CREDENTIAL = Pattern.compile("/v1/vaults/([^/]+)/credentials/([^/]+)");
     private static final Pattern ARCHIVE = Pattern.compile("/v1/vaults/([^/]+)/credentials/([^/]+)/archive");
+    private static final Pattern MEMORIES = Pattern.compile("/v1/memory_stores/([^/]+)/memories");
+    private static final Pattern MEMORY = Pattern.compile("/v1/memory_stores/([^/]+)/memories/([^/]+)");
+    private static final Pattern VERSIONS = Pattern.compile("/v1/memory_stores/([^/]+)/memory_versions");
+    private static final Pattern REDACT = Pattern.compile("/v1/memory_stores/([^/]+)/memory_versions/([^/]+)/redact");
 
     private void handle(HttpExchange exchange) throws IOException {
         String method = exchange.getRequestMethod();
@@ -162,6 +166,46 @@ final class CmaWireStub implements AutoCloseable {
                     store.put("description", body.path("description").asString());
                 }
                 respond(exchange, 200, store);
+            } else if (method.equals("GET") && (match = MEMORIES.matcher(path)).matches()) {
+                respond(exchange, 200, memoryPage(match.group(1), query(exchange)));
+            } else if (method.equals("POST") && (match = MEMORIES.matcher(path)).matches()) {
+                JsonNode body = body(exchange);
+                expect(body.path("path").isString() && body.path("content").isString(), "path and content are required");
+                respond(exchange, 200, memoryJson(fake.createMemory(match.group(1), body.path("path").asString(),
+                        body.path("content").asString()), match.group(1), full(query(exchange), true)));
+            } else if (method.equals("GET") && (match = MEMORY.matcher(path)).matches()) {
+                respond(exchange, 200, memoryJson(fake.getMemory(match.group(1), match.group(2)), match.group(1),
+                        full(query(exchange), true)));
+            } else if (method.equals("POST") && (match = MEMORY.matcher(path)).matches()) {
+                JsonNode body = body(exchange);
+                JsonNode precondition = body.path("precondition");
+                expect(precondition.isMissingNode() || "content_sha256".equals(precondition.path("type").asString("")),
+                        "the only precondition is content_sha256");
+                respond(exchange, 200, memoryJson(fake.updateMemory(match.group(1), match.group(2), body.path("path").asString(null),
+                        body.path("content").asString(null), precondition.path("content_sha256").asString(null)), match.group(1),
+                        full(query(exchange), true)));
+            } else if (method.equals("DELETE") && (match = MEMORY.matcher(path)).matches()) {
+                fake.deleteMemory(match.group(1), match.group(2));
+                ObjectNode deleted = JSON.createObjectNode();
+                deleted.put("id", match.group(2)).put("type", "memory_deleted");
+                respond(exchange, 200, deleted);
+            } else if (method.equals("GET") && (match = VERSIONS.matcher(path)).matches()) {
+                Map<String, String> query = query(exchange);
+                String since = query.get("created_at[gte]");
+                String storeId = match.group(1);
+                ObjectNode page = JSON.createObjectNode();
+                ArrayNode data = page.putArray("data");
+                fake.listMemoryVersions(storeId, query.get("memory_id"), query.get("session_id"),
+                        since == null ? null : Instant.parse(since)).forEach(version -> data.add(versionJson(version, storeId)));
+                page.putNull("next_page");
+                respond(exchange, 200, page);
+            } else if (method.equals("POST") && (match = REDACT.matcher(path)).matches()) {
+                String storeId = match.group(1);
+                String versionId = match.group(2);
+                fake.redactMemoryVersion(storeId, versionId);
+                MemoryVersion redacted = fake.listMemoryVersions(storeId, null, null, null).stream()
+                        .filter(version -> version.id().equals(versionId)).findFirst().orElseThrow();
+                respond(exchange, 200, versionJson(redacted, storeId));
             } else if (method.equals("POST") && path.equals("/v1/vaults")) {
                 JsonNode body = body(exchange);
                 String id = fake.createVault(body.path("display_name").asString(null), strings(body.path("metadata")));
@@ -210,7 +254,7 @@ final class CmaWireStub implements AutoCloseable {
                 error(exchange, 404, "not_found_error", "no such endpoint: " + method + " " + path, null);
             }
         } catch (CmaException e) {
-            error(exchange, e.status() == 0 ? 500 : e.status(), switch (e.kind()) {
+            error(exchange, e.status() == 0 ? 500 : e.status(), e.type() != null ? e.type() : switch (e.kind()) {
                 case INVALID_REQUEST -> "invalid_request_error";
                 case UNAUTHORIZED -> "authentication_error";
                 case NOT_FOUND -> "not_found_error";
@@ -564,6 +608,72 @@ final class CmaWireStub implements AutoCloseable {
     private static JsonNode body(HttpExchange exchange) throws IOException {
         byte[] bytes = exchange.getRequestBody().readAllBytes();
         return bytes.length == 0 ? JSON.createObjectNode() : JSON.readTree(bytes);
+    }
+
+    // ================================================================ memories, as the API renders them
+
+    /**
+     * One level of the store's tree, as the API lists it: the memories directly under the prefix,
+     * and a prefix entry for each directory below, which the caller lists in turn.
+     */
+    private ObjectNode memoryPage(String storeId, Map<String, String> query) {
+        String prefix = query.getOrDefault("path_prefix", "/");
+        expect(prefix.startsWith("/") && prefix.endsWith("/"), "path_prefix starts and ends with /");
+        ObjectNode page = JSON.createObjectNode();
+        ArrayNode data = page.putArray("data");
+        java.util.Set<String> directories = new java.util.TreeSet<>();
+        for (Memory memory : fake.listMemories(storeId)) {
+            if (!memory.path().startsWith(prefix)) {
+                continue;
+            }
+            String rest = memory.path().substring(prefix.length());
+            int slash = rest.indexOf('/');
+            if (slash < 0) {
+                data.add(memoryJson(memory, storeId, full(query, false)));
+            } else {
+                directories.add(prefix + rest.substring(0, slash));
+            }
+        }
+        directories.forEach(directory -> data.add(JSON.createObjectNode().put("type", "memory_prefix").put("path", directory)));
+        page.putNull("next_page");
+        return page;
+    }
+
+    private static boolean full(Map<String, String> query, boolean byDefault) {
+        return query.containsKey("view") ? "full".equals(query.get("view")) : byDefault;
+    }
+
+    private static ObjectNode memoryJson(Memory memory, String storeId, boolean full) {
+        ObjectNode json = JSON.createObjectNode();
+        json.put("id", memory.id()).put("type", "memory").put("memory_store_id", storeId).put("path", memory.path())
+                .put("content_sha256", memory.sha256()).put("content_size_bytes", memory.sizeBytes())
+                .put("memory_version_id", "memver_head_" + memory.id())
+                .put("created_at", memory.createdAt().toString()).put("updated_at", memory.updatedAt().toString());
+        if (full) {
+            json.put("content", memory.content());
+        }
+        return json;
+    }
+
+    private static ObjectNode versionJson(MemoryVersion version, String storeId) {
+        ObjectNode json = JSON.createObjectNode();
+        json.put("id", version.id()).put("type", "memory_version").put("memory_store_id", storeId)
+                .put("memory_id", version.memoryId()).put("operation", version.operation().name().toLowerCase(java.util.Locale.ROOT))
+                .put("created_at", version.createdAt().toString());
+        if (version.path() != null) {
+            json.put("path", version.path());
+        }
+        ObjectNode actor = json.putObject("created_by");
+        if (version.sessionId() != null) {
+            actor.put("type", "session_actor").put("session_id", version.sessionId());
+        } else {
+            actor.put("type", "api_actor").put("api_key_id", "apikey_stub");
+        }
+        if (version.redacted()) {
+            json.put("redacted_at", "2026-11-20T10:00:00Z");
+            json.putObject("redacted_by").put("type", "api_actor").put("api_key_id", "apikey_stub");
+        }
+        return json;
     }
 
     private static Map<String, String> query(HttpExchange exchange) {

@@ -11,6 +11,8 @@ import dev.agentflow.agent.cma.EnvironmentSpec;
 import dev.agentflow.agent.cma.EventStream;
 import dev.agentflow.agent.cma.ManagedAgents;
 import dev.agentflow.agent.cma.McpCredential;
+import dev.agentflow.agent.cma.Memory;
+import dev.agentflow.agent.cma.MemoryVersion;
 import dev.agentflow.agent.cma.Outgoing;
 import dev.agentflow.agent.cma.SessionInfo;
 import dev.agentflow.agent.cma.SessionSpec;
@@ -87,7 +89,14 @@ public final class FakeManagedAgents implements ManagedAgents {
         UPDATE_CREDENTIAL,
         ARCHIVE_CREDENTIAL,
         LIST_CREDENTIALS,
-        CREATE_MEMORY_STORE
+        CREATE_MEMORY_STORE,
+        LIST_MEMORIES,
+        GET_MEMORY,
+        CREATE_MEMORY,
+        UPDATE_MEMORY,
+        DELETE_MEMORY,
+        LIST_MEMORY_VERSIONS,
+        REDACT_MEMORY_VERSION
     }
 
     /**
@@ -136,7 +145,7 @@ public final class FakeManagedAgents implements ManagedAgents {
     private final Map<String, List<AgentSpec>> agents = new LinkedHashMap<>();
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final Map<String, Vault> vaults = new LinkedHashMap<>();
-    private final Map<String, String> memoryStores = new LinkedHashMap<>();
+    private final Map<String, Store> memoryStores = new LinkedHashMap<>();
     private final Map<Operation, Deque<Fault>> faults = new EnumMap<>(Operation.class);
     private final Map<Operation, Deque<Runnable>> during = new EnumMap<>(Operation.class);
     private final Map<String, Function<JsonNode, ToolOutcome>> platformTools = new LinkedHashMap<>();
@@ -485,12 +494,7 @@ public final class FakeManagedAgents implements ManagedAgents {
             require(spec.budgetUsd() == null || spec.budgetUsd().signum() > 0, "a budget is more than nothing");
             require(spec.memory().size() <= 8, "a session takes at most 8 memory stores");
             for (SessionSpec.MemoryMount mount : spec.memory()) {
-                if (!memoryStores.containsKey(mount.storeId()) && forgotten != null) {
-                    memoryStores.put(mount.storeId(), "made before a restart");
-                }
-                if (!memoryStores.containsKey(mount.storeId())) {
-                    throw CmaException.notFound("no memory store " + mount.storeId());
-                }
+                store(mount.storeId());
             }
             String id = "sesn_" + sequence();
             sessions.put(id, new Session(id, spec, agent));
@@ -747,16 +751,280 @@ public final class FakeManagedAgents implements ManagedAgents {
             Fault fault = begin(Operation.CREATE_MEMORY_STORE, null, name);
             require(name != null && !name.isBlank(), "a memory store needs a name");
             String id = "memstore_" + sequence();
-            memoryStores.put(id, name);
+            memoryStores.put(id, new Store(name));
             end(fault);
             return id;
+        }
+    }
+
+    @Override
+    public List<Memory> listMemories(String storeId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.LIST_MEMORIES, storeId, null);
+            List<Memory> list = store(storeId).memories.values().stream()
+                    .sorted(java.util.Comparator.comparing(Memory::path)).toList();
+            end(fault);
+            return list;
+        }
+    }
+
+    @Override
+    public Memory getMemory(String storeId, String memoryId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.GET_MEMORY, storeId, memoryId);
+            Memory memory = memory(store(storeId), memoryId);
+            end(fault);
+            return memory;
+        }
+    }
+
+    @Override
+    public Memory createMemory(String storeId, String path, String content) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.CREATE_MEMORY, storeId, path);
+            Store store = store(storeId);
+            requireMemory(path, content);
+            Memory memory = write(store, null, path, content, null);
+            end(fault);
+            return memory;
+        }
+    }
+
+    @Override
+    public Memory updateMemory(String storeId, String memoryId, String path, String content, String expectedSha256) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.UPDATE_MEMORY, storeId, memoryId);
+            Store store = store(storeId);
+            Memory memory = memory(store, memoryId);
+            if (expectedSha256 != null && !expectedSha256.equals(memory.sha256())) {
+                throw CmaException.conflict(CmaException.CHANGED_MEANWHILE,
+                        "the memory's content is not the one the change was meant for");
+            }
+            String to = path == null ? memory.path() : path;
+            String holding = content == null ? memory.content() : content;
+            requireMemory(to, holding);
+            Memory changed = write(store, memory, to, holding, null);
+            end(fault);
+            return changed;
+        }
+    }
+
+    @Override
+    public void deleteMemory(String storeId, String memoryId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.DELETE_MEMORY, storeId, memoryId);
+            Store store = store(storeId);
+            delete(store, memory(store, memoryId), null);
+            end(fault);
+        }
+    }
+
+    @Override
+    public List<MemoryVersion> listMemoryVersions(String storeId, String memoryId, String sessionId, Instant createdSince) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.LIST_MEMORY_VERSIONS, storeId, memoryId);
+            List<MemoryVersion> list = new ArrayList<>();
+            for (StoredVersion stored : store(storeId).versions.reversed()) {
+                MemoryVersion version = stored.version();
+                if ((memoryId == null || memoryId.equals(version.memoryId()))
+                        && (sessionId == null || sessionId.equals(version.sessionId()))
+                        && (createdSince == null || !version.createdAt().isBefore(createdSince))) {
+                    list.add(version);
+                }
+            }
+            end(fault);
+            return list;
+        }
+    }
+
+    @Override
+    public void redactMemoryVersion(String storeId, String versionId) {
+        synchronized (lock) {
+            Fault fault = begin(Operation.REDACT_MEMORY_VERSION, storeId, versionId);
+            List<StoredVersion> versions = store(storeId).versions;
+            int at = -1;
+            for (int i = 0; i < versions.size(); i++) {
+                if (versions.get(i).version().id().equals(versionId)) {
+                    at = i;
+                }
+            }
+            if (at < 0) {
+                throw CmaException.notFound("no memory version " + versionId);
+            }
+            MemoryVersion version = versions.get(at).version();
+            versions.set(at, new StoredVersion(new MemoryVersion(version.id(), version.memoryId(), version.operation(), null,
+                    version.sessionId(), version.createdAt(), true), null));
+            end(fault);
         }
     }
 
     /** The name of every memory store, by id, in the order they were made. For tests. */
     public Map<String, String> memoryStores() {
         synchronized (lock) {
-            return Map.copyOf(memoryStores);
+            Map<String, String> names = new LinkedHashMap<>();
+            memoryStores.forEach((id, store) -> names.put(id, store.name));
+            return names;
+        }
+    }
+
+    /** What a memory store holds now, in the order of the paths. For tests. */
+    public List<Memory> memoriesIn(String storeId) {
+        synchronized (lock) {
+            return store(storeId).memories.values().stream().sorted(java.util.Comparator.comparing(Memory::path)).toList();
+        }
+    }
+
+    /** Every version a memory store has kept, oldest first, with what each held; {@code null} where there is nothing. For tests. */
+    public List<StoredVersion> versionsIn(String storeId) {
+        synchronized (lock) {
+            return List.copyOf(store(storeId).versions);
+        }
+    }
+
+    /**
+     * Where a session finds a memory store in its sandbox: {@code /mnt/memory/} and a directory
+     * named after the store.
+     */
+    public static String mountOf(String storeName) {
+        String dir = storeName.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
+        return MOUNTS + (dir.isEmpty() ? "store" : dir);
+    }
+
+    /** A version of a memory, with the content it held; {@code null} for a deletion or once redacted. */
+    public record StoredVersion(MemoryVersion version, String content) {
+    }
+
+    /** Where the memory stores of a session are, in its sandbox. */
+    public static final String MOUNTS = "/mnt/memory/";
+
+    private static final int MEMORY_BYTES = 100 * 1024;
+
+    private Store store(String id) {
+        Store store = memoryStores.get(id);
+        if (store == null && forgotten != null) {
+            store = new Store("made before a restart");
+            memoryStores.put(id, store);
+        }
+        if (store == null) {
+            throw CmaException.notFound("no memory store " + id);
+        }
+        return store;
+    }
+
+    private static Memory memory(Store store, String memoryId) {
+        Memory memory = store.memories.get(memoryId);
+        if (memory == null) {
+            throw CmaException.notFound("no memory " + memoryId);
+        }
+        return memory;
+    }
+
+    private void requireMemory(String path, String content) {
+        require(path != null && path.startsWith("/") && !path.endsWith("/") && !path.contains("//"),
+                "a memory's path starts with / and names a file: " + path);
+        require(content != null && content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= MEMORY_BYTES,
+                "a memory holds at most 100KB");
+    }
+
+    /** Puts content at a path, as a new memory or a change of {@code existing}, and keeps the version. */
+    private Memory write(Store store, Memory existing, String path, String content, String sessionId) {
+        for (Memory other : store.memories.values()) {
+            if (other.path().equals(path) && (existing == null || !other.id().equals(existing.id()))) {
+                throw CmaException.conflict(CmaException.PATH_TAKEN, "memory " + other.id() + " is at " + path);
+            }
+        }
+        Instant now = clock.get();
+        String id = existing == null ? "mem_" + sequence() : existing.id();
+        Memory memory = new Memory(id, path, content, sha256(content),
+                content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length, existing == null ? now : existing.createdAt(), now);
+        store.memories.put(id, memory);
+        store.versions.add(new StoredVersion(new MemoryVersion("memver_" + sequence(), id,
+                existing == null ? MemoryVersion.Operation.CREATED : MemoryVersion.Operation.MODIFIED, path, sessionId, now, false),
+                content));
+        return memory;
+    }
+
+    private void delete(Store store, Memory memory, String sessionId) {
+        store.memories.remove(memory.id());
+        store.versions.add(new StoredVersion(new MemoryVersion("memver_" + sequence(), memory.id(),
+                MemoryVersion.Operation.DELETED, memory.path(), sessionId, clock.get(), false), null));
+    }
+
+    static String sha256(String content) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * A built-in tool call on a file of a mounted memory store, done as the platform does it: the
+     * store changes with what the agent writes there. {@code null} when the call is not about a
+     * memory: {@code read}, {@code write} and {@code edit} of a file under {@link #MOUNTS}, and
+     * {@code bash} with nothing but {@code rm} of one.
+     */
+    private ToolOutcome onMemory(Session session, String tool, JsonNode input) {
+        String file = switch (tool) {
+            case "read", "write", "edit" -> input.path("file_path").asString(null);
+            case "bash" -> {
+                java.util.regex.Matcher rm = java.util.regex.Pattern.compile("rm (?:-f )?(\\S+)").matcher(input.path("command").asString("").trim());
+                yield rm.matches() ? rm.group(1) : null;
+            }
+            default -> null;
+        };
+        if (file == null || !file.startsWith(MOUNTS)) {
+            return null;
+        }
+        SessionSpec.MemoryMount mount = null;
+        String path = null;
+        for (SessionSpec.MemoryMount candidate : session.spec.memory()) {
+            String dir = mountOf(store(candidate.storeId()).name);
+            if (file.startsWith(dir + "/")) {
+                mount = candidate;
+                path = file.substring(dir.length());
+            }
+        }
+        if (mount == null) {
+            return ToolOutcome.failed("No such file or directory: " + file);
+        }
+        Store store = store(mount.storeId());
+        String at = path;
+        Memory existing = store.memories.values().stream().filter(memory -> memory.path().equals(at)).findFirst().orElse(null);
+        if (tool.equals("read")) {
+            return existing == null ? ToolOutcome.failed("No such file or directory: " + file) : ToolOutcome.ok(existing.content());
+        }
+        if (mount.readOnly()) {
+            return ToolOutcome.failed("Read-only file system: " + file);
+        }
+        switch (tool) {
+            case "write" -> write(store, existing, path, input.path("content").asString(""), session.id);
+            case "edit" -> {
+                String old = input.path("old_string").asString("");
+                if (existing == null || old.isEmpty() || !existing.content().contains(old)) {
+                    return ToolOutcome.failed("The text to replace was not found in " + file);
+                }
+                write(store, existing, path, existing.content().replace(old, input.path("new_string").asString("")), session.id);
+            }
+            default -> {
+                if (existing == null) {
+                    return ToolOutcome.failed("No such file or directory: " + file);
+                }
+                delete(store, existing, session.id);
+            }
+        }
+        return ToolOutcome.ok("ok");
+    }
+
+    /** A memory store of this platform: its memories by id, and every version of them, oldest first. */
+    private static final class Store {
+        final String name;
+        final Map<String, Memory> memories = new LinkedHashMap<>();
+        final List<StoredVersion> versions = new ArrayList<>();
+
+        Store(String name) {
+            this.name = name;
         }
     }
 
@@ -844,7 +1112,7 @@ public final class FakeManagedAgents implements ManagedAgents {
                         + " steps in one turn of session " + session.id + " without ending it");
             }
             ModelStep step = brain.next(new ModelContext(session.id, session.agent, session.spec.metadata(),
-                    session.turnMessage, session.step, List.copyOf(session.results), List.copyOf(session.log)));
+                    session.turnMessage, session.step, List.copyOf(session.results), List.copyOf(session.log), mounted(session)));
             session.step++;
             session.results.clear();
             if (session.status == SessionInfo.Status.TERMINATED) {
@@ -896,6 +1164,18 @@ public final class FakeManagedAgents implements ManagedAgents {
         }
     }
 
+    /** The memory stores of the session, as its agent finds them in its sandbox now. */
+    private List<ModelContext.Mounted> mounted(Session session) {
+        List<ModelContext.Mounted> mounted = new ArrayList<>();
+        for (SessionSpec.MemoryMount mount : session.spec.memory()) {
+            Store store = store(mount.storeId());
+            Map<String, String> files = new java.util.TreeMap<>();
+            store.memories.values().forEach(memory -> files.put(memory.path(), memory.content()));
+            mounted.add(new ModelContext.Mounted(mountOf(store.name), mount.readOnly(), files));
+        }
+        return mounted;
+    }
+
     private static boolean enabled(AgentSpec.Sandbox sandbox, String tool) {
         return switch (tool) {
             case "web_search" -> sandbox.webSearch();
@@ -926,8 +1206,10 @@ public final class FakeManagedAgents implements ManagedAgents {
 
     private void run(Session session, String eventId, String server, String tool, JsonNode input) {
         executions.add(new Execution(session.id, server, tool, input, server == null ? null : credentialFor(session, server)));
+        ToolOutcome onMemory = server == null ? onMemory(session, tool, input) : null;
         Function<JsonNode, ToolOutcome> behaviour = platformTools.get(toolKey(server, tool));
-        result(session, eventId, server, tool, behaviour == null ? ToolOutcome.ok("ok") : behaviour.apply(input));
+        result(session, eventId, server, tool,
+                onMemory != null ? onMemory : behaviour == null ? ToolOutcome.ok("ok") : behaviour.apply(input));
     }
 
     private void result(Session session, String eventId, String server, String tool, ToolOutcome outcome) {

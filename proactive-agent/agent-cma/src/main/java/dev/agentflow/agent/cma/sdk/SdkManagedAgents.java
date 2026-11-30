@@ -31,6 +31,21 @@ import com.anthropic.models.beta.environments.EnvironmentUpdateParams;
 import com.anthropic.models.beta.BetaCurrency;
 import com.anthropic.models.beta.BetaMonetaryAmount;
 import com.anthropic.models.beta.memorystores.MemoryStoreCreateParams;
+import com.anthropic.models.beta.memorystores.memories.BetaManagedAgentsMemory;
+import com.anthropic.models.beta.memorystores.memories.BetaManagedAgentsMemoryListItem;
+import com.anthropic.models.beta.memorystores.memories.BetaManagedAgentsMemoryView;
+import com.anthropic.models.beta.memorystores.memories.BetaManagedAgentsPrecondition;
+import com.anthropic.models.beta.memorystores.memories.MemoryCreateParams;
+import com.anthropic.models.beta.memorystores.memories.MemoryDeleteParams;
+import com.anthropic.models.beta.memorystores.memories.MemoryListParams;
+import com.anthropic.models.beta.memorystores.memories.MemoryRetrieveParams;
+import com.anthropic.models.beta.memorystores.memories.MemoryUpdateParams;
+import com.anthropic.models.beta.memorystores.memoryversions.BetaManagedAgentsActor;
+import com.anthropic.models.beta.memorystores.memoryversions.BetaManagedAgentsMemoryVersion;
+import com.anthropic.models.beta.memorystores.memoryversions.BetaManagedAgentsMemoryVersionOperation;
+import com.anthropic.models.beta.memorystores.memoryversions.BetaManagedAgentsSessionActor;
+import com.anthropic.models.beta.memorystores.memoryversions.MemoryVersionListParams;
+import com.anthropic.models.beta.memorystores.memoryversions.MemoryVersionRedactParams;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsAgentParams;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsMemoryStoreResourceParam;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsSession;
@@ -54,6 +69,8 @@ import dev.agentflow.agent.cma.EnvironmentSpec;
 import dev.agentflow.agent.cma.EventStream;
 import dev.agentflow.agent.cma.ManagedAgents;
 import dev.agentflow.agent.cma.McpCredential;
+import dev.agentflow.agent.cma.Memory;
+import dev.agentflow.agent.cma.MemoryVersion;
 import dev.agentflow.agent.cma.Outgoing;
 import dev.agentflow.agent.cma.SessionInfo;
 import dev.agentflow.agent.cma.SessionSpec;
@@ -530,6 +547,120 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
         });
     }
 
+    @Override
+    public List<Memory> listMemories(String storeId) {
+        return call(() -> {
+            List<Memory> memories = new ArrayList<>();
+            listUnder(storeId, null, memories, new java.util.HashSet<>());
+            memories.sort(java.util.Comparator.comparing(Memory::path));
+            return memories;
+        });
+    }
+
+    /**
+     * Lists the memories under a path. Where the platform answers with a prefix, a directory of
+     * memories that it did not walk into, the memories under it are listed in turn.
+     */
+    private void listUnder(String storeId, String prefix, List<Memory> into, java.util.Set<String> walked) {
+        MemoryListParams.Builder params = MemoryListParams.builder().memoryStoreId(storeId).view(BetaManagedAgentsMemoryView.FULL);
+        if (prefix != null) {
+            params.pathPrefix(prefix);
+        }
+        for (BetaManagedAgentsMemoryListItem item : client.beta().memoryStores().memories().list(params.build()).autoPager()) {
+            item.memory().ifPresent(memory -> into.add(memoryOf(memory)));
+            item.memoryPrefix().ifPresent(directory -> {
+                String under = directory.path().endsWith("/") ? directory.path() : directory.path() + "/";
+                if ((prefix == null || under.length() > prefix.length()) && walked.add(under)) {
+                    listUnder(storeId, under, into, walked);
+                }
+            });
+        }
+    }
+
+    @Override
+    public Memory getMemory(String storeId, String memoryId) {
+        return call(() -> memoryOf(client.beta().memoryStores().memories().retrieve(MemoryRetrieveParams.builder()
+                .memoryStoreId(storeId).memoryId(memoryId).view(BetaManagedAgentsMemoryView.FULL).build())));
+    }
+
+    @Override
+    public Memory createMemory(String storeId, String path, String content) {
+        return call(() -> memoryOf(once.beta().memoryStores().memories().create(MemoryCreateParams.builder()
+                .memoryStoreId(storeId).path(path).content(content).view(BetaManagedAgentsMemoryView.FULL).build())));
+    }
+
+    @Override
+    public Memory updateMemory(String storeId, String memoryId, String path, String content, String expectedSha256) {
+        return call(() -> {
+            MemoryUpdateParams.Builder params = MemoryUpdateParams.builder().memoryStoreId(storeId).memoryId(memoryId)
+                    .view(BetaManagedAgentsMemoryView.FULL);
+            if (path != null) {
+                params.path(path);
+            }
+            if (content != null) {
+                params.content(content);
+            }
+            if (expectedSha256 != null) {
+                params.precondition(BetaManagedAgentsPrecondition.builder().type(JsonValue.from("content_sha256"))
+                        .contentSha256(expectedSha256).build());
+            }
+            // A change that depends on the content is not made again: made twice, the second would find the content
+            // it made itself, and fail.
+            return memoryOf((expectedSha256 == null ? client : once).beta().memoryStores().memories().update(params.build()));
+        });
+    }
+
+    @Override
+    public void deleteMemory(String storeId, String memoryId) {
+        call(() -> client.beta().memoryStores().memories()
+                .delete(MemoryDeleteParams.builder().memoryStoreId(storeId).memoryId(memoryId).build()));
+    }
+
+    @Override
+    public List<MemoryVersion> listMemoryVersions(String storeId, String memoryId, String sessionId, Instant createdSince) {
+        return call(() -> {
+            MemoryVersionListParams.Builder params = MemoryVersionListParams.builder().memoryStoreId(storeId);
+            if (memoryId != null) {
+                params.memoryId(memoryId);
+            }
+            if (sessionId != null) {
+                params.sessionId(sessionId);
+            }
+            if (createdSince != null) {
+                params.createdAtGte(createdSince.atOffset(ZoneOffset.UTC));
+            }
+            List<MemoryVersion> versions = new ArrayList<>();
+            for (BetaManagedAgentsMemoryVersion version : client.beta().memoryStores().memoryVersions().list(params.build())
+                    .autoPager()) {
+                versions.add(new MemoryVersion(version.id(), version.memoryId(), operationOf(version.operation()),
+                        version.path().orElse(null),
+                        version.createdBy().flatMap(BetaManagedAgentsActor::session).map(BetaManagedAgentsSessionActor::sessionId)
+                                .orElse(null),
+                        version.createdAt().toInstant(), version.redactedAt().isPresent()));
+            }
+            return versions;
+        });
+    }
+
+    private static MemoryVersion.Operation operationOf(BetaManagedAgentsMemoryVersionOperation operation) {
+        return switch (operation.value()) {
+            case CREATED -> MemoryVersion.Operation.CREATED;
+            case DELETED -> MemoryVersion.Operation.DELETED;
+            default -> MemoryVersion.Operation.MODIFIED;
+        };
+    }
+
+    @Override
+    public void redactMemoryVersion(String storeId, String versionId) {
+        call(() -> client.beta().memoryStores().memoryVersions()
+                .redact(MemoryVersionRedactParams.builder().memoryStoreId(storeId).memoryVersionId(versionId).build()));
+    }
+
+    private static Memory memoryOf(BetaManagedAgentsMemory memory) {
+        return new Memory(memory.id(), memory.path(), memory.content().orElse(null), memory.contentSha256(),
+                memory.contentSizeBytes(), memory.createdAt().toInstant(), memory.updatedAt().toInstant());
+    }
+
     // ================================================================ errors
 
     private static <T> T call(Supplier<T> request) {
@@ -552,8 +683,8 @@ public final class SdkManagedAgents implements ManagedAgents, AutoCloseable {
                 case 429 -> Kind.RATE_LIMITED;
                 default -> status >= 500 ? Kind.SERVER : Kind.INVALID_REQUEST;
             };
-            return new CmaException(kind, status, response.apiMessage().orElse(String.valueOf(response.getMessage())),
-                    retryAfter(response), error);
+            return new CmaException(kind, status, response.errorType().map(type -> type.asString()).orElse(null),
+                    response.apiMessage().orElse(String.valueOf(response.getMessage())), retryAfter(response), error);
         }
         // No response at all: a refused or broken connection, a timeout, or an answer that could not be read.
         return CmaException.connection(String.valueOf(error.getMessage()), error);

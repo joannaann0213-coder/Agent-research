@@ -75,6 +75,16 @@ public record ModelStep(List<Block> blocks) {
         return new Builtin(name, JSON.readTree(inputJson));
     }
 
+    /** A call of the built-in {@code write} tool, which puts {@code content} into the file. */
+    public static Builtin write(String file, String content) {
+        return new Builtin("write", JSON.createObjectNode().put("file_path", file).put("content", content));
+    }
+
+    /** A call of the built-in {@code bash} tool that removes the file. */
+    public static Builtin remove(String file) {
+        return new Builtin("bash", JSON.createObjectNode().put("command", "rm " + file));
+    }
+
     boolean callsTools() {
         return blocks.stream().anyMatch(block -> !(block instanceof Text) && !(block instanceof Stop));
     }

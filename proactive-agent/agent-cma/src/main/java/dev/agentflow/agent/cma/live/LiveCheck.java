@@ -10,6 +10,8 @@ import dev.agentflow.agent.cma.CmaException;
 import dev.agentflow.agent.cma.EnvironmentSpec;
 import dev.agentflow.agent.cma.EventStream;
 import dev.agentflow.agent.cma.ManagedAgents;
+import dev.agentflow.agent.cma.Memory;
+import dev.agentflow.agent.cma.MemoryVersion;
 import dev.agentflow.agent.cma.Outgoing;
 import dev.agentflow.agent.cma.SessionSpec;
 import dev.agentflow.agent.cma.sdk.SdkManagedAgents;
@@ -29,11 +31,13 @@ import tools.jackson.databind.json.JsonMapper;
  * verdict: as assumed, different, or not observed.
  *
  * <p>It needs an API key with access to Managed Agents in {@code ANTHROPIC_API_KEY} and makes a
- * handful of small model requests. It creates one environment, up to two agents and up to two
- * sessions, and leaves them in place so that the run can be looked at in the Console afterwards.
+ * handful of small model requests. It creates one environment, up to three agents, up to three
+ * sessions and one memory store, and leaves them in place so that the run can be looked at in the
+ * Console afterwards. It deletes nothing, unless it is run with {@code --memory-deletes}: then it
+ * deletes one memory that it made itself, and redacts its versions, to see how forgetting works.
  *
  * <pre>
- * scripts/cma-live-check.sh [--model claude-opus-5-5] [--no-sandbox] [--timeout-seconds 180]
+ * scripts/cma-live-check.sh [--model claude-opus-5-5] [--no-sandbox] [--memory-deletes] [--timeout-seconds 180]
  * </pre>
  *
  * <p>The same class runs in the unit tests against the fake, which is how the fake and this check
@@ -58,8 +62,13 @@ public final class LiveCheck {
      * @param sandbox whether to run the check of tool confirmations, which starts a container
      * @param turnTimeout how long to wait for the model in one turn
      * @param quiet how long to listen before concluding that nothing more comes
+     * @param memoryDeletes whether the check may delete a memory that it made itself, and redact its versions
      */
-    public record Options(String model, boolean sandbox, Duration turnTimeout, Duration quiet) {
+    public record Options(String model, boolean sandbox, Duration turnTimeout, Duration quiet, boolean memoryDeletes) {
+
+        public Options(String model, boolean sandbox, Duration turnTimeout, Duration quiet) {
+            this(model, sandbox, turnTimeout, quiet, false);
+        }
 
         public static Options defaults() {
             return new Options("claude-opus-5-5", true, Duration.ofSeconds(180), Duration.ofSeconds(4));
@@ -69,10 +78,14 @@ public final class LiveCheck {
             Options options = defaults();
             for (int i = 0; i < args.length; i++) {
                 switch (args[i]) {
-                    case "--model" -> options = new Options(args[++i], options.sandbox, options.turnTimeout, options.quiet);
-                    case "--no-sandbox" -> options = new Options(options.model, false, options.turnTimeout, options.quiet);
+                    case "--model" -> options = new Options(args[++i], options.sandbox, options.turnTimeout, options.quiet,
+                            options.memoryDeletes);
+                    case "--no-sandbox" -> options = new Options(options.model, false, options.turnTimeout, options.quiet,
+                            options.memoryDeletes);
+                    case "--memory-deletes" -> options = new Options(options.model, options.sandbox, options.turnTimeout,
+                            options.quiet, true);
                     case "--timeout-seconds" -> options = new Options(options.model, options.sandbox,
-                            Duration.ofSeconds(Long.parseLong(args[++i])), options.quiet);
+                            Duration.ofSeconds(Long.parseLong(args[++i])), options.quiet, options.memoryDeletes);
                     default -> throw new IllegalArgumentException("unknown option: " + args[i]);
                 }
             }
@@ -135,6 +148,18 @@ public final class LiveCheck {
         guarded("an interrupt while a call waits", () -> interruptWhileWaiting(session));
         guarded("an interrupt of an idle session", () -> interruptWhenIdle(session));
 
+        // Named as the agent service names a user's store, so that the check shows where the agent finds such a store.
+        String store = cma.createMemoryStore("agentflow-live-check / u42 / default", "Created by the live check of the agent "
+                + "service.", Map.of("purpose", "live-check"));
+        out.println("memory store " + store);
+        guarded("memories", () -> memories(store));
+        if (options.memoryDeletes()) {
+            guarded("forgetting a memory", () -> forgetting(store));
+        } else {
+            note("forgetting a memory", Verdict.NOT_OBSERVED, "skipped: with --memory-deletes, the check deletes a memory it "
+                    + "made itself and redacts its versions");
+        }
+
         if (options.sandbox()) {
             AgentRef sandboxed = cma.createAgent(new AgentSpec("agentflow-live-check-sandbox",
                     "Fixture of the live check, with a shell that asks before every call.", options.model(), "low",
@@ -142,8 +167,19 @@ public final class LiveCheck {
                     Map.of("purpose", "live-check")));
             String asking = newSession(sandboxed, environment, "live check: tool confirmations");
             guarded("tool confirmations", () -> confirmations(asking));
+            AgentRef noting = cma.createAgent(new AgentSpec("agentflow-live-check-memory",
+                    "Fixture of the live check, with a shell and a memory store.", options.model(), "low",
+                    INSTRUCTIONS, new AgentSpec.Sandbox(ToolPolicy.ALWAYS_ALLOW, false, false), null, null,
+                    Map.of("purpose", "live-check")));
+            String writes = cma.createSession(new SessionSpec(noting, environment, "live check: the agent's notes",
+                    Map.of("purpose", "live-check"), List.of(), null, List.of(new SessionSpec.MemoryMount(store, false,
+                    "Notes of the live check."))));
+            sessions.add(writes);
+            out.println("session " + writes + " (live check: the agent's notes)");
+            guarded("the agent's own notes", () -> agentNotes(writes, store));
         } else {
             note("tool confirmations", Verdict.NOT_OBSERVED, "skipped with --no-sandbox");
+            note("the agent's own notes", Verdict.NOT_OBSERVED, "skipped with --no-sandbox");
         }
 
         out.println();
@@ -371,6 +407,88 @@ public final class LiveCheck {
 
             Late late = late(stream, () -> cma.send(session, List.of(new Outgoing.ToolConfirmation(asked.get(0).id(), true, null))));
             note("a confirmation for a call that no longer waits changes nothing", late.verdict(), late.detail());
+        }
+    }
+
+    /** What the service of a user's memory relies on: listing, conditional changes, and conflicts over a path. */
+    private void memories(String store) {
+        Memory top = cma.createMemory(store, "/live-check.md", "First.");
+        cma.createMemory(store, "/live-check/nested/deep.md", "Deep.");
+        List<Memory> listed = cma.listMemories(store);
+        boolean all = listed.stream().map(Memory::path).toList().containsAll(List.of("/live-check.md", "/live-check/nested/deep.md"))
+                && listed.stream().allMatch(memory -> memory.content() != null);
+        note("a store lists every memory with its content, however deep", all ? Verdict.AS_ASSUMED : Verdict.DIFFERENT,
+                "listed " + listed.stream().map(memory -> memory.path() + (memory.content() == null ? " (without content)" : ""))
+                        .toList());
+
+        CmaException stale = conflict(() -> cma.updateMemory(store, top.id(), null, "Second.", "0".repeat(64)));
+        note("a change meant for other content is refused, as a failed precondition",
+                stale != null && CmaException.CHANGED_MEANWHILE.equals(stale.type()) ? Verdict.AS_ASSUMED : Verdict.DIFFERENT,
+                stale == null ? "the change went through" : "refused with HTTP " + stale.status() + " " + stale.type());
+        Memory second = cma.updateMemory(store, top.id(), null, "Second.", top.sha256());
+        note("a change meant for the content the memory holds goes through",
+                "Second.".equals(second.content()) && !second.sha256().equals(top.sha256()) ? Verdict.AS_ASSUMED : Verdict.DIFFERENT,
+                "it holds " + second.content() + " now");
+        CmaException taken = conflict(() -> cma.createMemory(store, "/live-check.md", "Another."));
+        note("a memory at a path that is taken is refused, as a conflict of paths",
+                taken != null && CmaException.PATH_TAKEN.equals(taken.type()) ? Verdict.AS_ASSUMED : Verdict.DIFFERENT,
+                taken == null ? "it was created" : "refused with HTTP " + taken.status() + " " + taken.type());
+    }
+
+    /** What forgetting relies on: the versions of a deleted memory can still be found, and every one of them redacted. */
+    private void forgetting(String store) {
+        Memory memory = cma.createMemory(store, "/live-check-forget.md", "To be forgotten.");
+        cma.updateMemory(store, memory.id(), null, "Still to be forgotten.", null);
+        cma.deleteMemory(store, memory.id());
+        List<MemoryVersion> versions = cma.listMemoryVersions(store, memory.id(), null, null);
+        note("the versions of a deleted memory are still listed, newest first",
+                versions.stream().map(MemoryVersion::operation).toList().equals(List.of(MemoryVersion.Operation.DELETED,
+                        MemoryVersion.Operation.MODIFIED, MemoryVersion.Operation.CREATED)) ? Verdict.AS_ASSUMED : Verdict.DIFFERENT,
+                "listed " + versions.stream().map(version -> version.operation() + " " + version.path()).toList());
+        List<String> refused = new ArrayList<>();
+        for (MemoryVersion version : versions) {
+            try {
+                cma.redactMemoryVersion(store, version.id());
+            } catch (CmaException e) {
+                refused.add(version.operation() + ": HTTP " + e.status() + " " + e.getMessage());
+            }
+        }
+        List<MemoryVersion> after = cma.listMemoryVersions(store, memory.id(), null, null);
+        note("every version of a deleted memory can be redacted, and then holds no path",
+                refused.isEmpty() && after.stream().allMatch(version -> version.redacted() && version.path() == null)
+                        ? Verdict.AS_ASSUMED : Verdict.DIFFERENT,
+                refused.isEmpty() ? "redacted " + after.size() : "refused " + refused);
+    }
+
+    /** What the agent writes under its mount reaches the store, as a change of its session. */
+    private void agentNotes(String session, String store) {
+        try (EventStream stream = cma.openStream(session)) {
+            Instant before = Instant.now().minusSeconds(5);
+            cma.send(session, List.of(new Outgoing.UserMessage("With bash, run `ls /mnt/memory`. Then, with the write tool, "
+                    + "write the single word NOTED into a new file named live-check-agent.md in the directory that ls showed. "
+                    + "Reply with what ls printed.")));
+            List<CmaEvent> turn = read(stream, LiveCheck::turnOver, options.turnTimeout());
+            trace(turn);
+            List<MemoryVersion> made = cma.listMemoryVersions(store, null, session, before);
+            boolean noted = made.stream().anyMatch(version -> version.operation() == MemoryVersion.Operation.CREATED
+                    && version.path() != null && version.path().endsWith("live-check-agent.md") && session.equals(version.sessionId()));
+            note("what the agent writes under its mount is in the store, as a change its session made",
+                    noted ? Verdict.AS_ASSUMED : made.isEmpty() && texts(turn).isEmpty() ? Verdict.NOT_OBSERVED : Verdict.DIFFERENT,
+                    "versions of the session: " + made.stream().map(version -> version.operation() + " " + version.path()).toList()
+                            + "; the agent said: " + texts(turn));
+        }
+    }
+
+    /** Runs a call that is expected to be refused as a conflict; {@code null} when it went through. */
+    private static CmaException conflict(Runnable call) {
+        try {
+            call.run();
+            return null;
+        } catch (CmaException e) {
+            if (e.kind() == CmaException.Kind.CONFLICT) {
+                return e;
+            }
+            throw e;
         }
     }
 
