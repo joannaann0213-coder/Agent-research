@@ -288,6 +288,12 @@ changes memories, sees where a session finds its store and whether what the agen
 put down to its session, and, with `--memory-deletes`, whether the versions of a deleted memory can
 still be found and redacted. That last part deletes a memory that the check made itself.
 
+Three things that the service has come to rely on since are not in the platform check yet, and are
+taken from the platform's documentation and its SDK alone: that each tool of a server can have a
+permission policy of its own, that a session says when the platform has condensed what it holds,
+and that a session says what it has cost. The undo button and the limits on what users cost are
+built on these and on what was checked before; neither has been run with the model.
+
 ## What is not tested
 
 - Roadmap stage M2 (F11) is not built.
