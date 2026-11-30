@@ -120,6 +120,10 @@ MCP 服务器上效果不能撤销的工具（也就是服务器的 `reversible_
 这样的调用由服务自己决定。如果这是用户要求的工作（用户的会话、带来用户要求的任务的汇报的后台回合、用户要求过或确认过的任务），服务立即确认这次调用，除非服务器的 `approval` 是
 `always_ask`。否则这次调用和任何需要审批的调用一样，成为交给服务器审批人的动作；在主 agent 自己的 session 里则被拒绝，并提示它改为向用户提议，因为那个 session 不等任何人。
 
+用户一天能花多少，在一轮开始之前检查，而且只针对没人要求的工作：不是由用户的要求引出的回合（规则和上面不能撤销的工具一样）。到了上限，它的 run
+以延后的方式退回收件箱，不消耗尝试次数，等 `agent.spending.recheck` 那么久；不会为它开一轮。回合的花费在给回合记账的同一个事务里按小时累加，
+分别记到用户和应用上，所以一天的花费是 24 行的和。同一个事务在上限快到或已到时，以这个用户的一条更新告诉应用；用户和应用各自记着上次被告知的时间，所以每天只告知一次。
+
 agent 主动做了、并且可以撤销的事，它用带 `undoable` 的 `notify_user` 来汇报：这条通知存下时 `undo` 为 `available`。用户撤销它的请求是会话里一条
 `undo` 类型的消息，会话的回合不会接手它。它作为收件箱事件（类型 `agent.undo_requested.v1`，走 `background` 通道）送到发出这条通知的那条线，
 由做那件事的 session 来撤销。那一轮算作用户要求的工作：不能撤销的调用为它直接确认，它告诉用户的内容不计入每日上限。
@@ -213,6 +217,8 @@ session——在截止时间之前就已闲置的工作线的 session（这条�
 | `agent.tasks.max-proposed`, `proposal-ttl` | `5`、`3d` | 每个主 agent 会话里可以等用户确认的任务数，以及一个任务等多久 |
 | `agent.tasks.proactivity` | `proactive` | 用户没说过、agent 自己的配置里也没写时，主 agent 的主动程度：`proactive`、`balanced` 或 `quiet` |
 | `agent.notify.per-user-per-day` | `20` | 一个用户 24 小时内收到的通知数，用户自己要的事的结果不计在内 |
+| `agent.spending.recheck` | `15m` | 用户花费的上限挡住 agent 自己的工作时，这些工作等多久再看一次 |
+| `agent.spending.near-at` | `0.8` | 用户花费到上限的多少时告诉应用上限快到了 |
 | `agent.notify.quiet-per-user-per-day` | `5` | 想让主 agent 安静的用户 24 小时内收到的通知数，用户自己要的事的结果不计在内 |
 | `agent.turn.max-yields`, `yield-delay` | `2`、`5s` | 后台回合给同一条线上用户的消息让路的次数，以及让开多久；设为 `0` 即关闭 |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`、`5` | 回答还没到用户又发消息时，谁的回复会被结束，好让一条回复回答全部内容：`main` 指主 agent 的会话，另有 `all` 和 `none`；以及连续结束多少条回复之后，下一条无论如何都写完 |

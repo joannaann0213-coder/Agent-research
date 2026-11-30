@@ -40,7 +40,7 @@ public class UserErasure {
     /** Every table that holds rows of a user, in an order that deletes the referring rows first. */
     private static final List<String> TABLES = List.of("task_note", "delegated_task", "task_grant", "action", "schedule",
             "app_event", "message", "turn", "thread", "memory_change", "memory_store", "mcp_credential", "vault",
-            "webhook_delivery", "outbound_event", "inbox_relay", "stream_ticket");
+            "webhook_delivery", "outbound_event", "inbox_relay", "stream_ticket", "user_spend");
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;

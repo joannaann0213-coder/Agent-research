@@ -484,6 +484,34 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 - 服务的指标统计的是同一批回合，但不区分用户和应用；见 [Agent 服务](agent-service.md#该看什么)。
 - 演示模式下没有模型：脚本的每一步算作一次请求，输入 100 个 token，输出 20 个。
 
+## 用户可以花多少
+
+主动工作的 agent 即使没人找它也在花钱。应用可以给它设上限，按用户，也按整个应用：一天里，用户的 agent 最多花多少，超过之后它主动要做的事就先等着。
+金额是按 agent 平台标价算的美元（见[统计](#统计)）；一天是当前这个小时和之前的 23 个小时。
+
+```bash
+# 运维方：整个应用的用户一天 20 美元，每个用户 0.50 美元。
+curl -s -X PATCH $API/v1/admin/apps/acme -H "Authorization: Bearer $ADMIN_KEY" \
+  -H 'Content-Type: application/json' -d '{"daily_limit_usd": 20, "user_daily_limit_usd": 0.50}'
+
+# 应用：给付费更多的用户单独的上限；传 0 就取消。
+curl -s -X PATCH $API/v1/users/u42/spending -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"daily_limit_usd": 3}'
+
+# 看这一天的情况：整个应用的，以及一个用户的。
+curl -s $API/v1/spending -H "Authorization: Bearer $KEY"
+curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
+```
+
+- 到了上限，agent 主动要做的事先等着：不是由用户要求的事引出的后台回合，以及没人要求过的任务上的 worker 回合。每 15 分钟再看一次（`agent.spending.recheck`），
+  等这一天往前走得够远了就继续。什么都不会被丢掉。
+- 用户要求的事照常进行：用户的会话、用户要求过或确认过的任务，以及主 agent 对这些任务汇报的处理。用户永远会得到回答，已经开始的回合也不会被中途打断。
+- 用户的上限是用户自己的；没有的话就用应用给每个用户的上限。应用给全部用户的总上限同时生效。
+- 上限快到时（80%，`agent.spending.near-at`）和已经到达时，应用会收到 `spending.limit` 更新，各一天一次：`scope` 是 `user` 或 `app`，
+  `level` 是 `near` 或 `reached`，并带有 `limit_usd` 和 `spent_usd`。应用的总上限，随着让它到达上限的那一轮所属的用户发出。用户自己的客户端永远看不到这些更新，
+  也不能调用这些花费接口。
+- 应用的两个上限只能由运维方设置（`daily_limit_usd` 和 `user_daily_limit_usd`，`0` 表示不设）；`GET /v1/admin/apps/{app_id}/spending` 让运维方看到这一天的情况。
+
 ## 限制
 
 | 项目 | 默认值 | 配置项 |

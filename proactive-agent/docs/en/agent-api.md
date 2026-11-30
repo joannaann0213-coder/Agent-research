@@ -602,6 +602,45 @@ curl -s "$API/v1/stats" -H "Authorization: Bearer $KEY"
 - In demo mode there is no model: every step of the script counts as one request with 100 tokens of
   input and 20 of output.
 
+## What users may cost
+
+An agent that works on its own initiative costs money even when nobody writes to it. An
+application can cap that, per user and in all: in a day, what its users' agents may cost before
+the work they would do unasked waits. Amounts are US dollars at the agent platform's list rates
+(see [Statistics](#statistics)); a day is the current hour and the 23 before it.
+
+```bash
+# The operator: 20 dollars a day for all of the application's users, and 0.50 for each user.
+curl -s -X PATCH $API/v1/admin/apps/acme -H "Authorization: Bearer $ADMIN_KEY" \
+  -H 'Content-Type: application/json' -d '{"daily_limit_usd": 20, "user_daily_limit_usd": 0.50}'
+
+# The application: a user who pays for more gets a limit of their own; 0 takes it away again.
+curl -s -X PATCH $API/v1/users/u42/spending -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"daily_limit_usd": 3}'
+
+# How the day stands, for the application and for one user.
+curl -s $API/v1/spending -H "Authorization: Bearer $KEY"
+curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
+```
+
+- At a limit, what an agent would do unasked waits: a turn in the background that nothing the user
+  asked for led to, and a worker's turn on a task that nobody asked for. It is looked at again every
+  15 minutes (`agent.spending.recheck`), and goes on once the day has moved on far enough. Nothing
+  is dropped.
+- Whatever the user asked for goes on: their conversations, the tasks they asked for or confirmed,
+  and what the main agent does with the reports of those. A user is never left without an answer,
+  and a turn that has begun is never cut short.
+- A user's limit is their own, or else the application's for each user. The application's limit for
+  all its users holds as well.
+- The application is told with a `spending.limit` update when a limit is near (80 percent,
+  `agent.spending.near-at`) and when it is reached, once a day each: `scope` is `user` or `app`,
+  `level` is `near` or `reached`, with `limit_usd` and `spent_usd`. A limit of the application comes
+  with the user whose turn brought it there. A user's own client never sees these updates, nor the
+  spending calls.
+- Only the operator sets the two limits of an application (`daily_limit_usd`, and
+  `user_daily_limit_usd`, with `0` for none); `GET /v1/admin/apps/{app_id}/spending` shows the day
+  to the operator.
+
 ## Limits
 
 | What | Default | Setting |

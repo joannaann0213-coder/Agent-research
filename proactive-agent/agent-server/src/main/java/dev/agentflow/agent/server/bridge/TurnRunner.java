@@ -13,6 +13,7 @@ import dev.agentflow.agent.cma.SessionSpec;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.api.AgentException;
 import dev.agentflow.agent.server.app.Preferences;
+import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.Users;
 import dev.agentflow.agent.server.bridge.TurnHooks.Point;
 import dev.agentflow.agent.server.bridge.Turns.StaleTurnException;
@@ -195,12 +196,15 @@ public class TurnRunner {
     private final AgentProperties.Notify notify;
     private final Duration workerDeadline;
     private final Duration actionTtl;
+    private final Spending spending;
+    /** How long the agents' own work waits, while a limit holds it back, before it is looked at again. */
+    private final Duration spendingRecheck;
 
     TurnRunner(ManagedAgents cma, InboxClient inbox, Turns turns, Threads threads, Messages messages, AppEvents appEvents,
             Schedules schedules, Actions actions, Users users, Outbound outbound, Credentials credentials, Memories memories,
             UserMemory userMemory, Tasks tasks, TurnTools tools, AgentProfiles profiles, Preferences preferences, Lines lines,
             Conversations conversations, TransactionTemplate tx, AgentClock clock, Patience patience, TurnHooks hooks,
-            AgentProperties properties) {
+            Spending spending, AgentProperties properties) {
         this.cma = cma;
         this.inbox = inbox;
         this.turns = turns;
@@ -228,6 +232,8 @@ public class TurnRunner {
         this.notify = properties.getNotify();
         this.workerDeadline = properties.getTasks().getTurnDeadline();
         this.actionTtl = properties.getActions().getTtl();
+        this.spending = spending;
+        this.spendingRecheck = properties.getSpending().getRecheck();
         if (!Set.of(SUPERSEDE_MAIN, SUPERSEDE_ALL, SUPERSEDE_NONE).contains(config.getSupersedeReplies())) {
             throw new IllegalStateException("agent.turn.supersede-replies is one of " + SUPERSEDE_MAIN + ", " + SUPERSEDE_ALL
                     + ", " + SUPERSEDE_NONE + ", not " + config.getSupersedeReplies());
@@ -321,6 +327,17 @@ public class TurnRunner {
         if (nothingNew && turns.find(run.runId()).isEmpty()) {
             // There is nothing more to do, and no turn was begun for it.
             return new Settlement.Done();
+        }
+        if (fresh != null && !askedFor(fresh) && turns.find(run.runId()).isEmpty()) {
+            // What an agent would do unasked waits while what the user costs is at a limit. A turn that has begun
+            // goes on, and whatever the user asked for runs.
+            Optional<String> limit = spending.reached(run.tenantId(), run.inboxId());
+            if (limit.isPresent()) {
+                log.info("run {}: the {} daily limit is reached; the agent's own work waits", run.runId(),
+                        Spending.USER.equals(limit.get()) ? "user's" : "application's");
+                return new Settlement.Retry("the daily limit of the " + (Spending.USER.equals(limit.get()) ? "user" : "application")
+                        + " is reached", spendingRecheck, true);
+            }
         }
         Turn turn = turns.open(run, deadlineOf(run)).orElseThrow(() -> new StaleTurnException(run.runId(), run.epoch()));
         if (Turns.DONE.equals(turn.state())) {
@@ -771,7 +788,9 @@ public class TurnRunner {
             if (cents > 0 && !turns.charge(turn, cents)) {
                 // Another delivery of the run holds the turn now: it counts this when it looks.
                 status.setRollbackOnly();
+                return;
             }
+            spending.charged(thread.appId(), thread.userId(), cents);
         });
     }
 

@@ -19,6 +19,7 @@ public class AgentProperties {
     private final Sweep sweep = new Sweep();
     private final Memory memory = new Memory();
     private final Notify notify = new Notify();
+    private final Spending spending = new Spending();
     private final Actions actions = new Actions();
     private final Followups followups = new Followups();
     private final Tasks tasks = new Tasks();
@@ -66,6 +67,10 @@ public class AgentProperties {
 
     public Notify getNotify() {
         return notify;
+    }
+
+    public Spending getSpending() {
+        return spending;
     }
 
     public Actions getActions() {
@@ -1012,6 +1017,32 @@ public class AgentProperties {
 
         public void setProposalTtl(Duration proposalTtl) {
             this.proposalTtl = proposalTtl;
+        }
+    }
+
+    /** What happens when what an application's users cost comes to a limit. */
+    public static class Spending {
+
+        /** How long the agents' own work waits, while a limit holds it back, before it is looked at again. */
+        private Duration recheck = Duration.ofMinutes(15);
+
+        /** From what part of a limit on the application is told that the limit is near: 0.8 is 80 percent. */
+        private double nearAt = 0.8;
+
+        public Duration getRecheck() {
+            return recheck;
+        }
+
+        public void setRecheck(Duration recheck) {
+            this.recheck = recheck;
+        }
+
+        public double getNearAt() {
+            return nearAt;
+        }
+
+        public void setNearAt(double nearAt) {
+            this.nearAt = nearAt;
         }
     }
 

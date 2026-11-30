@@ -66,6 +66,12 @@ tags:
       What the agents did and what it used, for one user and for all users of an application. How
       much an agent does unasked is a setting (`proactivity`, the rules of the roles, the limits of
       the service); these are the numbers to set it by.
+  - name: Spending
+    description: |
+      What an application's users cost in a day, and what they may cost before their agents stop
+      working on their own initiative. Amounts are US dollars at the agent platform's list rates; a
+      day is the current hour and the 23 before it. A limit holds back only what an agent would do
+      unasked: whatever the user asked for goes on, and so does every conversation.
   - name: Users
     description: The end users of an application, and the tokens their clients use.
   - name: Admin
@@ -1582,6 +1588,93 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /v1/spending:
+    get:
+      tags: [Spending]
+      operationId: getSpending
+      summary: What the application's users cost today, and its limits
+      description: |
+        What the turns of all the application's users cost in the last day, the limits that the
+        operator set (`PATCH /v1/admin/apps/{app_id}`), and whether the application's limit holds
+        its agents' own work back now. Only an API key may call this.
+      responses:
+        '200':
+          description: The application's day.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppSpendingView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/users/{user_id}/spending:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Spending]
+      operationId: getUserSpending
+      summary: What a user cost today, and their limit
+      description: |
+        What the turns of the user's agents cost in the last day, the limit that applies to the
+        user (their own, or else the application's for each user), and whether their agents' own
+        work waits now because that limit or the application's is reached. Only an API key may
+        call this: what a user costs is the application's business.
+      responses:
+        '200':
+          description: The user's day.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSpendingView'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      tags: [Spending]
+      operationId: setUserSpendingLimit
+      summary: Give a user a limit of their own
+      description: |
+        Sets what the user may cost in a day before their agents stop working on their own
+        initiative, in place of the application's limit for each user: higher for a user who pays
+        for more, lower for one who should cost less. `0` takes the user's own limit away. The
+        application's limit for all its users still applies. Only an API key may call this.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSpendingRequest'
+      responses:
+        '200':
+          description: The user's day, with the new limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSpendingView'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+
   /v1/users/{user_id}/updates:
     parameters:
       - $ref: '#/components/parameters/UserId'
@@ -2216,6 +2309,36 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /v1/admin/apps/{app_id}/spending:
+    parameters:
+      - name: app_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Admin]
+      operationId: getAppSpending
+      summary: What an application's users cost today
+      description: The same as `GET /v1/spending`, for an operator.
+      responses:
+        '200':
+          description: The application's day.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppSpendingView'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         default:
           $ref: '#/components/responses/Error'
 
@@ -2896,7 +3019,7 @@ components:
           type: string
         type:
           type: string
-          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed]
+          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed, spending.limit]
         created_at:
           type: string
           format: date-time
@@ -2912,7 +3035,11 @@ components:
             `path` (absent for a note that is forgotten), `change` (`added`, `changed` or
             `forgotten`), `by` (`user`, `app`, or `agent` for a note the agent wrote or removed
             itself) and, for a change the agent made in a conversation, `conversation_id`. For
-            `run.failed`: `run_id`, then `conversation_id`, `subject` or `task_id`, and `error`.
+            `run.failed`: `run_id`, then `conversation_id`, `subject` or `task_id`, and `error`. For
+            `spending.limit`, that a limit on what the users cost in a day is near or reached:
+            `scope` (`user` for the user's limit, `app` for the application's, told with the user
+            whose turn brought it there), `level` (`near` or `reached`), `limit_usd` and
+            `spent_usd`. Told once a day for each level, and never to the user's own client.
 
     UpdatePage:
       type: object
@@ -2950,7 +3077,7 @@ components:
           type: array
           items:
             type: string
-            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed]
+            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed, spending.limit]
           description: The types to deliver. All when absent.
         enabled:
           type: boolean
@@ -3460,6 +3587,59 @@ components:
           items:
             $ref: '#/components/schemas/UserCost'
 
+    AppSpendingView:
+      type: object
+      required: [spent_usd, paused]
+      properties:
+        spent_usd:
+          type: number
+          description: What the turns of all the application's users cost in the last day.
+        daily_limit_usd:
+          type: number
+          description: What they may cost in a day before their agents' own work waits. Absent for no limit.
+        user_daily_limit_usd:
+          type: number
+          description: The same for each user, unless the user has a limit of their own. Absent for no limit.
+        paused:
+          type: boolean
+          description: Whether the application's limit is reached, so that its agents' own work waits.
+
+    UserSpendingView:
+      type: object
+      required: [user_id, spent_usd, own_limit, paused]
+      properties:
+        user_id:
+          type: string
+        spent_usd:
+          type: number
+          description: What the turns of the user's agents cost in the last day.
+        daily_limit_usd:
+          type: number
+          description: |
+            What they may cost in a day before the agents' own work waits: the user's own limit, or
+            else the application's for each user. Absent for no limit.
+        own_limit:
+          type: boolean
+          description: Whether `daily_limit_usd` is the user's own.
+        paused:
+          type: boolean
+          description: |
+            Whether the agents' own work for the user waits, because the user's limit or the
+            application's is reached. It goes on as the day moves on, by the hour.
+
+    UpdateSpendingRequest:
+      type: object
+      additionalProperties: false
+      required: [daily_limit_usd]
+      properties:
+        daily_limit_usd:
+          type: number
+          minimum: 0
+          maximum: 10000
+          description: |
+            What the user may cost in a day, in US dollars, cents at most. `0` takes the user's own
+            limit away, so that the application's for each user applies again.
+
     UserCost:
       type: object
       required: [user_id, cost_usd, turns]
@@ -3891,6 +4071,21 @@ components:
             closed, the schedules that ended, and the sessions on the agent platform that hold what
             was said. `0` keeps them for good, as they are at first. What an agent remembers about
             a user is kept whatever this says: the user sees it and decides about it.
+        daily_limit_usd:
+          type: number
+          minimum: 0
+          maximum: 1000000
+          description: |
+            What all the application's users may cost in a day before their agents stop working on
+            their own initiative, in US dollars at list rates, cents at most. `0` takes the limit
+            away, as it is at first.
+        user_daily_limit_usd:
+          type: number
+          minimum: 0
+          maximum: 10000
+          description: |
+            The same for each user, unless the application gives a user a limit of their own
+            (`PATCH /v1/users/{user_id}/spending`). `0` takes it away, as it is at first.
 
     AppView:
       type: object
@@ -3909,6 +4104,12 @@ components:
         retention_days:
           type: integer
           description: How many days the records of the users are kept. Absent when they are kept for good.
+        daily_limit_usd:
+          type: number
+          description: What all the users may cost in a day, in US dollars. Absent for no limit.
+        user_daily_limit_usd:
+          type: number
+          description: What each user may cost in a day, unless they have a limit of their own. Absent for no limit.
 
     CreateKeyRequest:
       type: object

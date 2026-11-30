@@ -122,6 +122,10 @@ public class Outbound {
         if (Update.ACTION_CREATED.equals(update.type()) || Update.ACTION_RESOLVED.equals(update.type())) {
             return !"app".equals(update.data().path("approver").asString(""));
         }
+        if (Update.SPENDING_LIMIT.equals(update.type())) {
+            // What the users cost is the application's business.
+            return false;
+        }
         if (Update.RUN_FAILED.equals(update.type())) {
             // A failure of a conversation's turn names the conversation; one of a task or a subject does not.
             return update.data().hasNonNull("conversation_id");

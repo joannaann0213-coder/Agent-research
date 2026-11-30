@@ -47,13 +47,13 @@ public class Apps {
     }
 
     public List<AppView> list() {
-        return jdbc.sql("SELECT app_id, name, status, created_at, retention_days FROM app ORDER BY app_id")
+        return jdbc.sql("SELECT app_id, name, status, created_at, retention_days, daily_limit_cents, user_daily_limit_cents FROM app ORDER BY app_id")
                 .query(Apps::view)
                 .list();
     }
 
     public Optional<AppView> find(String appId) {
-        return jdbc.sql("SELECT app_id, name, status, created_at, retention_days FROM app WHERE app_id = :appId")
+        return jdbc.sql("SELECT app_id, name, status, created_at, retention_days, daily_limit_cents, user_daily_limit_cents FROM app WHERE app_id = :appId")
                 .param("appId", appId)
                 .query(Apps::view)
                 .optional();
@@ -64,13 +64,19 @@ public class Apps {
     }
 
     /**
-     * Changes the name, the status, how long the records of the users are kept, or several of them.
-     * A suspended application's keys and tokens are refused.
+     * Changes the name, the status, how long the records of the users are kept, what the users may
+     * cost in a day, or several of them. A suspended application's keys and tokens are refused.
      */
     public AppView update(String appId, UpdateAppRequest request) {
-        if (request.name() == null && request.status() == null && request.retentionDays() == null) {
-            throw AgentException.invalid("nothing to change: give name, status, retention_days, or several of them");
+        if (request.name() == null && request.status() == null && request.retentionDays() == null
+                && request.dailyLimitUsd() == null && request.userDailyLimitUsd() == null) {
+            throw AgentException.invalid("nothing to change: give name, status, retention_days, daily_limit_usd, "
+                    + "user_daily_limit_usd, or several of them");
         }
+        Long appLimit = request.dailyLimitUsd() == null ? null
+                : Spending.cents("daily_limit_usd", request.dailyLimitUsd(), Spending.MAX_APP_LIMIT);
+        Long userLimit = request.userDailyLimitUsd() == null ? null
+                : Spending.cents("user_daily_limit_usd", request.userDailyLimitUsd(), Spending.MAX_USER_LIMIT);
         if (request.status() != null && !STATUSES.contains(request.status())) {
             throw AgentException.invalid("status must be active or suspended");
         }
@@ -82,11 +88,16 @@ public class Apps {
                        retention_days = CASE WHEN CAST(:retention AS integer) IS NULL THEN retention_days
                                              WHEN CAST(:retention AS integer) = 0 THEN NULL
                                              ELSE CAST(:retention AS integer) END,
+                       daily_limit_cents = CASE WHEN :setAppLimit THEN CAST(:appLimit AS bigint) ELSE daily_limit_cents END,
+                       user_daily_limit_cents = CASE WHEN :setUserLimit THEN CAST(:userLimit AS bigint)
+                                                     ELSE user_daily_limit_cents END,
                        updated_at = :now
                  WHERE app_id = :appId
                 """)
                 .param("name", request.name() == null ? null : name(request.name())).param("status", request.status())
                 .param("retention", request.retentionDays())
+                .param("setAppLimit", request.dailyLimitUsd() != null).param("appLimit", appLimit)
+                .param("setUserLimit", request.userDailyLimitUsd() != null).param("userLimit", userLimit)
                 .param("now", Db.ts(clock.now())).param("appId", appId)
                 .update();
         if (changed == 0) {
@@ -97,7 +108,8 @@ public class Apps {
 
     private static AppView view(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         return new AppView(rs.getString("app_id"), rs.getString("name"), rs.getString("status"), Db.instant(rs, "created_at"),
-                rs.getObject("retention_days", Integer.class));
+                rs.getObject("retention_days", Integer.class), Spending.dollars(rs.getObject("daily_limit_cents", Long.class)),
+                Spending.dollars(rs.getObject("user_daily_limit_cents", Long.class)));
     }
 
     private static String name(String name) {
