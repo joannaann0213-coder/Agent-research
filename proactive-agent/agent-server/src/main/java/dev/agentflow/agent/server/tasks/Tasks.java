@@ -530,6 +530,14 @@ public class Tasks {
         due.put("schedule_id", schedule.scheduleId()).put("name", schedule.name()).put("instructions", schedule.instructions())
                 .put("due_at", dueAt.toString()).put("late", late);
         Written handed = write(task, TO_WORKER, SCHEDULE, due.toString(), "due:" + firing, null);
+        if (schedule.asked()) {
+            // What the user set up themselves cannot wait when it is due: for the worker, and for what it reports
+            // of it, that is what an urgent event is. Like such an event, it lets no tool run that cannot be undone.
+            jdbc.sql("UPDATE task_note SET urgent = true WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq")
+                    .param("appId", task.appId()).param("userId", task.userId()).param("taskId", task.taskId())
+                    .param("seq", handed.note().seq())
+                    .update();
+        }
         wakeWorker(task, handed.note());
         moveTo(task, QUEUED, " AND status = 'idle'");
         Written told = write(task, TO_MAIN, ASSIGNED, "It is time for \"" + schedule.name() + "\", which the application "

@@ -23,7 +23,19 @@ import java.time.Instant;
  *     schedule is due it becomes part of a task of the main agent, which is told of it
  * @param conversationId the conversation in which the user is told, if the agent tells them;
  *     {@code default} when absent
+ * @param askedByUser {@code true} when the user asked for this themselves, for example by setting
+ *     it up in the application: a briefing every morning, a reminder. It then runs when it is due,
+ *     whatever holds the agent's own work for the user back, their quiet hours among it, and what
+ *     it tells the user does not count against what they may be sent unasked. A tool whose effect
+ *     cannot be undone still waits for an approval, because the user is not there. Absent or
+ *     {@code false}: it is the application's own, and waits like anything an agent does unasked
  */
 public record CreateScheduleRequest(String scheduleId, String name, String instructions, Instant at, String cron,
-        String timeZone, String subject, String agent, String conversationId) {
+        String timeZone, String subject, String agent, String conversationId, Boolean askedByUser) {
+
+    /** A schedule of the application's own. */
+    public CreateScheduleRequest(String scheduleId, String name, String instructions, Instant at, String cron,
+            String timeZone, String subject, String agent, String conversationId) {
+        this(scheduleId, name, instructions, at, cron, timeZone, subject, agent, conversationId, null);
+    }
 }

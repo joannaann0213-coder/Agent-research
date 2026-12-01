@@ -193,7 +193,8 @@ word to propose it to the user, because that session waits for nobody.
 What a user may cost in a day is checked before a turn begins, and only for work that the user
 neither asked for nor waits for. The rule is the one above, for the tools that cannot be undone,
 and one thing more: a follow-up that the agent set in a turn of the user's, or in one they waited
-for, is something they wait for when it is due. It is not put off, and what it tells them is not
+for, is something they wait for when it is due, and so is a schedule that the application says the
+user set up themselves (`asked_by_user`). It is not put off, and what it tells them is not
 counted against what they may be sent unasked; a tool that cannot be undone still waits for them
 then, because they are not there. An event that the application calls `urgent` is not put off
 either, nor is what a worker does with it and reports of it, and what the user is told of it is

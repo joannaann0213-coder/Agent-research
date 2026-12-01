@@ -11,12 +11,14 @@ import dev.agentflow.agent.api.AgentProfileView;
 import dev.agentflow.agent.api.AppSpendingView;
 import dev.agentflow.agent.api.AppView;
 import dev.agentflow.agent.api.CoordinatorConfig;
+import dev.agentflow.agent.api.CreateScheduleRequest;
 import dev.agentflow.agent.api.EventAccepted;
 import dev.agentflow.agent.api.PauseView;
 import dev.agentflow.agent.api.PostEventRequest;
 import dev.agentflow.agent.api.PreferencesRequest;
 import dev.agentflow.agent.api.PreferencesView;
 import dev.agentflow.agent.api.QuietHours;
+import dev.agentflow.agent.api.ScheduleView;
 import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.api.UpdateAppRequest;
 import dev.agentflow.agent.api.UpdatePage;
@@ -89,6 +91,12 @@ class QuietHoursIT extends AgentTestBase {
     private ModelStep agent(ModelContext context) {
         if (context.step() == 0) {
             told.add(context.userMessage());
+            if (context.userMessage().contains("It is time for \"Morning briefing\"")) {
+                return ModelStep.of(custom("notify_user", "{\"text\": \"Good morning: your day.\"}"));
+            }
+            if (context.userMessage().contains("It is time for \"Morning digest\"")) {
+                return ModelStep.of(custom("notify_user", "{\"text\": \"What is new in the shop.\"}"));
+            }
             if (context.userMessage().contains("The user is not here")) {
                 return ModelStep.of(custom("read_events", "{}"));
             }
@@ -316,8 +324,9 @@ class QuietHoursIT extends AgentTestBase {
         assertThat(repliesTo(acme, "u42")).as("what they asked for themselves is not put off").containsExactly("I will.",
                 "As promised: stretch");
         assertThat(told.getLast()).contains("For the user it is Saturday, 21 November 2026, 00:30 (Europe/Berlin, UTC+01:00), "
-                + "within their quiet hours, which last until 08:00. Tell them now only what cannot wait until then; for what "
-                + "can, set a follow-up for when the hours are over.");
+                + "within their quiet hours, which last until 08:00. What they asked for at this hour, do as they asked. Of "
+                + "anything else, tell them now only what cannot wait until then; for what can, set a follow-up for when the "
+                + "hours are over.");
 
         event("order.shipped", "order-1", null);
         event("payment.failed", "payment-9", "urgent");
@@ -325,7 +334,9 @@ class QuietHoursIT extends AgentTestBase {
 
         assertThat(read).as("the payment cannot wait; the parcel can").containsExactly(List.of(), List.of("payment.failed"));
         assertThat(repliesTo(acme, "u42")).last().isEqualTo("News: payment.failed");
-        assertThat(told.getLast()).contains("within their quiet hours, which last until 08:00.");
+        assertThat(told.getLast()).as("nobody asked for this at this hour: it is told because it cannot wait")
+                .contains("within their quiet hours, which last until 08:00. Tell them now only what cannot wait until then; for "
+                        + "what can, set a follow-up for when the hours are over.");
         assertThat(pause().waiting()).isEqualTo(1);
     }
 
@@ -484,6 +495,62 @@ class QuietHoursIT extends AgentTestBase {
         assertThat(told).hasSize(1).first().asString()
                 .contains("Some of this has waited since Friday, 20 November 2026, 23:30 (the user's time), through the user's "
                         + "quiet hours, which are over now.");
+    }
+
+    @Test
+    void whatTheUserSetUpThemselves_comesAtItsTime_inTheirQuietHoursToo_andWhatTheApplicationSetUpWaits() {
+        anAgent();
+        quietAtNight();
+        ScheduleView briefing = acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("briefing", "Morning briefing",
+                "Tell the user what the day holds.", null, "0 7 * * *", "Europe/Berlin", null, null, null, true))
+                .as(ScheduleView.class);
+        ScheduleView digest = acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("digest", "Morning digest",
+                "Tell the user what is new in the shop.", null, "0 7 * * *", "Europe/Berlin", null, null, null))
+                .as(ScheduleView.class);
+        assertThat(briefing.askedByUser()).isTrue();
+        assertThat(digest.askedByUser()).isFalse();
+
+        clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING.minus(Duration.ofHours(1))));
+        EmbeddedInbox.bean(TimerScheduler.class).runOnce();
+        untilQuiet();
+
+        assertThat(repliesTo(acme, "u42")).as("at seven, as the user wanted it; the application's own waits for eight")
+                .containsExactly("Good morning: your day.");
+        assertThat(told).hasSize(1).first().asString()
+                .contains("It is time for \"Morning briefing\", which the application scheduled. The application's instructions")
+                .contains("For the user it is Saturday, 21 November 2026, 07:00 (Europe/Berlin, UTC+01:00), within their quiet "
+                        + "hours, which last until 08:00. What they asked for at this hour, do as they asked. Of anything else, "
+                        + "tell them now only what cannot wait until then; for what can, set a follow-up for when the hours are "
+                        + "over.");
+        assertThat(jdbc.sql("SELECT asked FROM message WHERE kind = 'notification'").query(Boolean.class).single())
+                .as("and not counted against what they may be sent unasked").isTrue();
+        assertThat(count("SELECT count(*) FROM turn WHERE unasked")).as("nor as a turn that nobody asked for").isZero();
+        assertThat(pause()).isEqualTo(new PauseView(true, "quiet_hours", EIGHT_IN_THE_MORNING, 1));
+
+        clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING));
+        assertThat(heldWork.releaseDue(100)).isEqualTo(1);
+        untilQuiet();
+
+        assertThat(repliesTo(acme, "u42")).containsExactly("Good morning: your day.", "What is new in the shop.");
+        assertThat(told.getLast()).as("when it was due is said in the user's time, like everything else")
+                .contains("It is time for \"Morning digest\", which the application scheduled for Saturday, 21 November 2026, 07:00 "
+                        + "(the user's time); it comes late, because your work for this user was paused then.");
+    }
+
+    @Test
+    void whatTheUserSetUpForAWorker_isDoneAtItsTime_andToldAtItsTime() {
+        aMainAgentWithATracker();
+        quietAtNight();
+        acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("parcels", "Parcel check", "See where the parcels are.",
+                null, "0 7 * * *", "Europe/Berlin", "parcels", "tracker", null, true)).as(ScheduleView.class);
+
+        clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING.minus(Duration.ofHours(1))));
+        EmbeddedInbox.bean(TimerScheduler.class).runOnce();
+        untilQuiet();
+
+        assertThat(toldTheWorker).as("the worker does it at seven").hasSize(1);
+        assertThat(repliesTo(acme, "u42")).as("and the main agent tells the user what came of it").containsExactly("The parcel is lost.");
+        assertThat(count("SELECT count(*) FROM turn WHERE unasked")).isZero();
     }
 
     // ================================================================ how they are set

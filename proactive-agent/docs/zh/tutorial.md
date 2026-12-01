@@ -359,7 +359,8 @@ curl -s -X PUT $API/v1/credentials/orders -H "Authorization: Bearer $KEY" \
 用户自己的账号（在你的 App 里通过 OAuth 授权）用 `PUT /v1/users/{user_id}/credentials/{name}`，以 `oauth` 代替 `token`；见
 [指南](agent-api.md#mcp-服务器的凭据)。
 
-定时计划让 agent 在指定时间做一件事：一次（`at`），或者按用户 `time_zone` 里的 `cron` 规则反复执行。agent 也会给自己设跟进，比如“一小时后提醒我”。
+定时计划让 agent 在指定时间做一件事：一次（`at`），或者按用户 `time_zone` 里的 `cron` 规则反复执行。agent 也会给自己设跟进，比如“一小时后提醒我”。如果这个计划是用户自己设的，加上
+`"asked_by_user": true`：它就会按时到来，在用户的静默时段里也一样。
 
 ```bash
 curl -s -X POST $API/v1/users/u-1001/schedules -H "Authorization: Bearer $KEY" \

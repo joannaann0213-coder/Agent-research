@@ -404,7 +404,9 @@ A user's own account, connected with OAuth in your app, goes to
 [the guide](agent-api.md#credentials-for-mcp-servers).
 
 A schedule has the agent do something at a given time: once (`at`), or by a `cron` rule read in the
-user's `time_zone`. The agent also sets follow-ups for itself, such as "remind me in an hour".
+user's `time_zone`. The agent also sets follow-ups for itself, such as "remind me in an hour". When
+the user set a schedule up themselves, add `"asked_by_user": true`: it then comes at its time, in
+their quiet hours too.
 
 ```bash
 curl -s -X POST $API/v1/users/u-1001/schedules -H "Authorization: Bearer $KEY" \

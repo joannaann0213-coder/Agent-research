@@ -259,6 +259,15 @@ in a conversation, or "look at this order again tomorrow" in the background. Bot
 by `GET /v1/users/{user_id}/schedules` and cancelled with `DELETE .../schedules/{schedule_id}`; a
 user's client may do both, so that users can stop what the agent does for them.
 
+A schedule is your application's own unless you say otherwise, and what an agent does unasked can
+be held back: by the user's [quiet hours](#quiet-hours), by [what they may cost](#what-users-may-cost).
+When the user set a schedule up themselves, a briefing every morning or a reminder, say so with
+`asked_by_user: true`. It then runs when it is due, whatever holds the agent's own work back, and
+what it tells the user does not count against what they may be sent unasked. A tool whose effect
+cannot be undone still waits for an approval, because the user is not there. A follow-up that the
+agent sets while answering the user is treated the same way, and both are listed with
+`asked_by_user`.
+
 In a conversation that a [main agent](#a-main-agent-and-its-tasks) serves, a schedule that names
 another agent (`agent`) is that agent's to do, as a worker. Each time it is due it is handed to the
 worker as part of a task of the main agent, kept under the schedule's `subject`; the main agent is
@@ -643,7 +652,8 @@ curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
 - Whatever the user asked for goes on: their conversations, the tasks they asked for or confirmed,
   what the main agent does with the reports of those, what it passes on to a worker when the user
   tells it to, and what they have undone with the undo button. So does what they wait for: a
-  follow-up that the agent set while answering them, such as a reminder, comes when it is due. And
+  follow-up that the agent set while answering them, such as a reminder, comes when it is due, and
+  so does a schedule that they set up themselves (`asked_by_user`). And
   so does an event that the application calls `urgent`. A user is never left without an answer, and
   a turn that has begun is never cut short.
 - A user's limit is their own, or else the application's for each user. The application's limit for
@@ -691,8 +701,11 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
   waited, and tells the user of it in one message, if at all. An agent that is not a main agent
   works on a line for each subject, and gets what waited on each.
 - What the user asks for goes on at any hour: their conversations, the tasks they asked for, a
-  reminder they asked for. So does an event that the application calls `urgent`. A turn that runs
-  in the quiet hours is told so, and to tell the user only what cannot wait until they are over.
+  reminder they asked for, and a schedule that they set up themselves
+  ([`asked_by_user`](#schedules-and-follow-ups)): a briefing for seven comes at seven. So does an
+  event that the application calls `urgent`. A turn that runs in the quiet hours is told so: to do
+  what the user asked for at that hour, and of anything else to tell them only what cannot wait
+  until the hours are over.
 - Once the service knows where the user is, every turn of their agent begins with what time it is
   for them, quiet hours or not: "tomorrow at nine" then means the user's nine. A main agent records
   where the user is itself when the user says so, or that they are travelling; the quiet hours are

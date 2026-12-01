@@ -3395,10 +3395,20 @@ components:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$'
           description: The conversation in which the user is told, if the agent tells them. `default` when absent.
+        asked_by_user:
+          type: boolean
+          description: |
+            `true` when the user asked for this themselves, for example by setting it up in your
+            application: a briefing every morning, a reminder. It then runs when it is due,
+            whatever holds the agent's own work for the user back: their quiet hours, what they
+            may cost in a day, the count of turns that nobody asked for. What it tells the user
+            does not count against what they may be sent unasked. A tool whose effect cannot be
+            undone still waits for an approval, because the user is not there. Absent or `false`:
+            the schedule is your application's own, and waits like anything an agent does unasked.
 
     ScheduleView:
       type: object
-      required: [schedule_id, created_by, kind, agent, conversation_id, state, created_at]
+      required: [schedule_id, created_by, kind, agent, conversation_id, state, created_at, asked_by_user]
       properties:
         schedule_id:
           type: string
@@ -3442,6 +3452,12 @@ components:
         created_at:
           type: string
           format: date-time
+        asked_by_user:
+          type: boolean
+          description: |
+            Whether the user asked for it, so that it runs when it is due whatever holds the
+            agent's own work back: a schedule that the application says the user set up, or a
+            follow-up that the agent set while answering the user.
 
     SchedulePage:
       type: object

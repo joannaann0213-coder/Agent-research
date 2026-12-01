@@ -15,6 +15,7 @@ import dev.agentflow.agent.api.AppView;
 import dev.agentflow.agent.api.CoordinatorConfig;
 import dev.agentflow.agent.api.CreateScheduleRequest;
 import dev.agentflow.agent.api.McpServerConfig;
+import dev.agentflow.agent.api.ScheduleView;
 import dev.agentflow.agent.api.PostEventRequest;
 import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.api.UpdateAppRequest;
@@ -110,6 +111,11 @@ class SpendingIT extends AgentTestBase {
         if (input.contains("The user is not here")) {
             if (context.step() == 0) {
                 woken.add(input);
+                if (input.contains("It is time for \"Weekly report\"")) {
+                    // What the user set up, it does: it tells them, and sends the mail that goes with it.
+                    return ModelStep.of(custom("notify_user", "{\"text\": \"Your weekly report.\"}"),
+                            mcp("mail", "send_email", "{\"to\": \"boss@example.com\"}"));
+                }
                 return input.contains("Call read_events") ? ModelStep.of(custom("read_events", "{}")) : say("Noted.");
             }
             ToolOutcome read = context.resultOf("read_events");
@@ -665,6 +671,35 @@ class SpendingIT extends AgentTestBase {
                 .containsExactly("I will.", "As promised: stretch");
         assertThat(jdbc.sql("SELECT asked FROM message WHERE kind = 'notification'").query(Boolean.class).single())
                 .as("and not counted against what the user may be sent unasked").isTrue();
+        assertThat(cma.executions()).as("the user is not there: sending waits for them").isEmpty();
+        assertThat(count("SELECT count(*) FROM action WHERE status = 'pending'")).isEqualTo(1);
+    }
+
+    @Test
+    void aScheduleThatTheUserSetUp_isNotPutOffForWhatTheDayHasCost_butWhatCannotBeUndoneStillWaitsForThem() {
+        acme.put("/v1/agents/default", new AgentProfileRequest("Assistant", null, null, "You help.", null,
+                List.of(new McpServerConfig("mail", "https://mcp.mail.example/mcp", "always_allow", "user", List.of()))))
+                .as(AgentProfileView.class);
+        limits(null, "0.20");
+        userSays(acme, "u42", "hello");
+        untilQuiet();
+        userSays(acme, "u42", "and again");
+        untilQuiet();
+        assertThat(spendingOf("u42").paused()).isTrue();
+        Instant inAnHour = clock.now().plus(Duration.ofHours(1));
+        acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("weekly", "Weekly report", "Send the user's weekly report.",
+                inAnHour, null, null, null, null, null, true)).as(ScheduleView.class);
+        acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("digest", "Weekly digest", "Say what is new.",
+                inAnHour, null, null, null, null, null)).as(ScheduleView.class);
+
+        clock.advance(Duration.ofMinutes(60));
+        EmbeddedInbox.bean(TimerScheduler.class).runOnce();
+        untilQuiet();
+
+        assertThat(repliesTo(acme, "u42")).as("what the user set up is done when it is due").contains("Your weekly report.");
+        assertThat(jdbc.sql("SELECT asked FROM message WHERE kind = 'notification'").query(Boolean.class).single())
+                .as("and not counted against what the user may be sent unasked").isTrue();
+        assertThat(spendingOf("u42").waiting()).as("what the application set up of its own accord waits for the day").isEqualTo(1);
         assertThat(cma.executions()).as("the user is not there: sending waits for them").isEmpty();
         assertThat(count("SELECT count(*) FROM action WHERE status = 'pending'")).isEqualTo(1);
     }

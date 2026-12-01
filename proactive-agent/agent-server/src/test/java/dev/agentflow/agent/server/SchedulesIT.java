@@ -157,6 +157,13 @@ class SchedulesIT extends AgentTestBase {
                 clock.now().plus(Duration.ofHours(1)), null, null, null, null, null));
         assertThat(other.status()).isEqualTo(409);
         assertThat(other.code()).isEqualTo(ProblemCodes.CONFLICT);
+        assertThat(acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("s-1", "Reminder", INSTRUCTIONS,
+                clock.now().plus(Duration.ofHours(1)), null, null, null, null, null, true)).code())
+                .as("whether the user asked for it is part of what a schedule is").isEqualTo(ProblemCodes.CONFLICT);
+        assertThat(acme.post("/v1/users/u42/schedules", new CreateScheduleRequest("s-1", "Reminder", INSTRUCTIONS,
+                clock.now().plus(Duration.ofHours(1)), null, null, null, null, null, false)).as(ScheduleView.class))
+                .as("and saying that they did not is saying nothing").isEqualTo(first);
+        assertThat(first.askedByUser()).isFalse();
         assertThat(EmbeddedInbox.jdbc().sql("SELECT count(*) FROM timer").query(Long.class).single()).as("one timer").isEqualTo(1);
     }
 

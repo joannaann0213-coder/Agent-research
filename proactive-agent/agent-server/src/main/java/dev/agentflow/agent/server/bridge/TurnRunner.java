@@ -1241,7 +1241,9 @@ public class TurnRunner {
         for (Work.Due item : task.scheduled()) {
             text.append(text.charAt(text.length() - 1) == '\n' ? "" : "\n")
                     .append("It is time for \"").append(item.schedule().name()).append("\", which the application scheduled")
-                    .append(!item.late() ? "" : " for " + item.dueAt() + "; it comes late, because "
+                    .append(!item.late() ? "" : " for " + (time == null ? item.dueAt().toString()
+                            : DAY_AND_TIME.format(item.dueAt().atZone(time.zone())) + " (the user's time)")
+                            + "; it comes late, because "
                             + (item.waited() ? "your work for this user was paused then" : "the service was not running then"))
                     .append(". The application's instructions for it: ").append(item.schedule().instructions());
         }
@@ -1249,8 +1251,9 @@ public class TurnRunner {
             text.append('\n').append(waited(task.waited(), time == null ? null : time.zone(), true));
         }
         if (time != null) {
-            // Whether something is worth telling now depends on what time it is for them.
-            text.append('\n').append(time.inTheBackground());
+            // Whether something is worth telling now depends on what time it is for them. What they asked for at this
+            // hour is another matter: a reminder for half past six is not held back until eight.
+            text.append('\n').append(time.inTheBackground(task.due().stream().anyMatch(item -> item.schedule().asked())));
         }
         if (howForward != null) {
             text.append('\n').append(howForward);
@@ -1289,13 +1292,24 @@ public class TurnRunner {
      * @param zone where the user is
      * @param now what time it is for the user
      * @param hours the user's quiet hours, when they have some; else {@code null}
-     * @param quietNow that it is within the user's quiet hours, and what follows from it; else {@code null}
+     * @param quietNow that it is within the user's quiet hours, and until when; else {@code null}
      */
     private record TimeThere(java.time.ZoneId zone, String now, String hours, String quietNow) {
 
-        /** For a turn in the background, which may be about to tell the user something. */
-        String inTheBackground() {
-            return quietNow != null ? quietNow : hours == null ? now : now + " " + hours;
+        /**
+         * For a turn in the background, which may be about to tell the user something.
+         *
+         * @param askedForNow whether something is due that the user asked for themselves: a follow-up that a turn
+         *     of theirs set, or a schedule that they set up
+         */
+        String inTheBackground(boolean askedForNow) {
+            if (quietNow == null) {
+                return hours == null ? now : now + " " + hours;
+            }
+            return quietNow + (askedForNow ? " What they asked for at this hour, do as they asked. Of anything else, tell "
+                    + "them now only what cannot wait until then; for what can, set a follow-up for when the hours are over."
+                    : " Tell them now only what cannot wait until then; for what can, set a follow-up for when the hours are "
+                    + "over.");
         }
     }
 
@@ -1318,8 +1332,7 @@ public class TurnRunner {
             return Optional.of(new TimeThere(zone.get(), time + ".", null, null));
         }
         String quietNow = quiet.get().endsAfter(now).isEmpty() ? null : time + ", within their quiet hours, which last until "
-                + quiet.get().until() + ". Tell them now only what cannot wait until then; for what can, set a follow-up for "
-                + "when the hours are over.";
+                + quiet.get().until() + ".";
         return Optional.of(new TimeThere(zone.get(), time + ".", "Their quiet hours are from " + quiet.get().from() + " until "
                 + quiet.get().until() + ".", quietNow));
     }

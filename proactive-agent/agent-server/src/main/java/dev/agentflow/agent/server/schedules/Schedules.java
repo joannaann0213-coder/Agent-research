@@ -110,7 +110,7 @@ public class Schedules {
 
         public ScheduleView view() {
             return new ScheduleView(scheduleId, createdBy, kind, name, instructions, note, fireAt, cron, timeZone,
-                    subject != null ? subject : subjectOfLine(), agentKey, conversationId, state, lastFiredAt, createdAt);
+                    subject != null ? subject : subjectOfLine(), agentKey, conversationId, state, lastFiredAt, createdAt, asked);
         }
     }
 
@@ -196,6 +196,11 @@ public class Schedules {
         asked.put("name", name).put("instructions", instructions).put("subject", subject).put("agent", agentKey)
                 .put("conversation_id", conversationId).put("at", once ? request.at().toString() : null)
                 .put("cron", request.cron()).put("time_zone", zone);
+        boolean askedByUser = Boolean.TRUE.equals(request.askedByUser());
+        if (askedByUser) {
+            // Left out for a schedule of the application's own, so that those keep the fingerprint they had.
+            asked.put("asked_by_user", true);
+        }
         String fingerprint = Hashing.sha256Hex(CanonicalJson.of(asked).getBytes(StandardCharsets.UTF_8));
         String zoneId = zone;
 
@@ -223,6 +228,13 @@ public class Schedules {
                     instructions, null, 0, line.mergeKey(), worker == null ? line.agentKey() : worker, conversationId,
                     once ? request.at() : null, once ? null : request.cron().trim(), zoneId, fingerprint,
                     worker == null ? null : subject);
+            if (askedByUser) {
+                // What the user set up themselves is what they wait for when it is due, like a follow-up that a
+                // turn of theirs set: nothing that holds the agent's own work back holds it back.
+                jdbc.sql("UPDATE schedule SET asked = true WHERE app_id = :appId AND user_id = :userId AND schedule_id = :scheduleId")
+                        .param("appId", appId).param("userId", userId).param("scheduleId", scheduleId)
+                        .update();
+            }
             return Optional.empty();
         });
         if (earlier.isPresent()) {
