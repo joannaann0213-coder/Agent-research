@@ -168,13 +168,14 @@ public class Tasks {
      * @param readAt when a turn of the side the note is for ended having been given it; {@code null} until then
      * @param asked for a word of the main agent to the worker: whether it was sent in a turn of the
      *     user's, and so at the user's word
+     * @param urgent whether it is, or answers, an event that the application says cannot wait
      */
     public record Note(String taskId, int seq, String direction, String kind, String text, String runId, Instant createdAt,
-            Instant readAt, boolean asked) {
+            Instant readAt, boolean asked, boolean urgent) {
 
         public Note(String taskId, int seq, String direction, String kind, String text, String runId, Instant createdAt,
                 Instant readAt) {
-            this(taskId, seq, direction, kind, text, runId, createdAt, readAt, false);
+            this(taskId, seq, direction, kind, text, runId, createdAt, readAt, false, false);
         }
 
         /** Who it is from, for people and for agents: the main agent, the worker, or this service. */
@@ -469,9 +470,10 @@ public class Tasks {
      * @param worker the agent that handles the subject, as {@link dev.agentflow.agent.server.chat.Lines} found
      * @param data what the event says, as the application sent it
      * @param readyAt when the event is to be handled at the earliest; {@code null} for at once
+     * @param urgent whether the application says that the event cannot wait
      */
     public Task assign(Threads.Thread hub, String worker, String eventId, String type, String subject, JsonNode data,
-            Instant readyAt) {
+            Instant readyAt, boolean urgent) {
         Instant now = clock.now();
         Task task = openOf(hub, subject).orElseGet(() -> begin(hub, worker, subject.equals(type) ? type : type + ": " + subject,
                 subject, now));
@@ -481,6 +483,12 @@ public class Tasks {
         Written handed = write(task, TO_WORKER, EVENT, event.toString(), "evt:" + eventId, null);
         if (!handed.created()) {
             return task;
+        }
+        if (urgent) {
+            jdbc.sql("UPDATE task_note SET urgent = true WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq")
+                    .param("appId", task.appId()).param("userId", task.userId()).param("taskId", task.taskId())
+                    .param("seq", handed.note().seq())
+                    .update();
         }
         wakeWorker(task, handed.note(), readyAt);
         moveTo(task, QUEUED, " AND status = 'idle'");
@@ -842,12 +850,16 @@ public class Tasks {
             if (written.created()) {
                 if (!given.isEmpty()) {
                     // What the worker was told at the user's word, it answers to the user: its report is theirs to hear.
+                    // And what it has to say of an event that cannot wait cannot wait either.
                     jdbc.sql("""
-                            UPDATE task_note SET asked = true
+                            UPDATE task_note SET
+                                   asked = EXISTS (SELECT 1 FROM task_note g
+                                                    WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
+                                                      AND g.seq IN (:given) AND g.asked),
+                                   urgent = EXISTS (SELECT 1 FROM task_note g
+                                                     WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
+                                                       AND g.seq IN (:given) AND g.urgent)
                              WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq
-                               AND EXISTS (SELECT 1 FROM task_note g
-                                            WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
-                                              AND g.seq IN (:given) AND g.asked)
                             """)
                             .param("appId", task.appId()).param("userId", task.userId()).param("taskId", task.taskId())
                             .param("seq", written.note().seq()).param("given", given)
@@ -879,13 +891,17 @@ public class Tasks {
         if (!written.created()) {
             return;
         }
-        // That it failed on what the user's word had it do is the user's to hear as well.
+        // That it failed on what the user's word had it do is the user's to hear as well, and what failed on an event
+        // that cannot wait cannot wait either.
         jdbc.sql("""
-                UPDATE task_note SET asked = true
+                UPDATE task_note SET
+                       asked = EXISTS (SELECT 1 FROM task_note g
+                                        WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
+                                          AND g.direction = 'to_worker' AND g.read_at IS NULL AND g.seq < :seq AND g.asked),
+                       urgent = EXISTS (SELECT 1 FROM task_note g
+                                         WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
+                                           AND g.direction = 'to_worker' AND g.read_at IS NULL AND g.seq < :seq AND g.urgent)
                  WHERE app_id = :appId AND user_id = :userId AND task_id = :taskId AND seq = :seq
-                   AND EXISTS (SELECT 1 FROM task_note g
-                                WHERE g.app_id = :appId AND g.user_id = :userId AND g.task_id = :taskId
-                                  AND g.direction = 'to_worker' AND g.read_at IS NULL AND g.seq < :seq AND g.asked)
                 """)
                 .param("appId", appId).param("userId", userId).param("taskId", task.taskId()).param("seq", written.note().seq())
                 .update();
@@ -1325,7 +1341,7 @@ public class Tasks {
             """;
 
     private static final String NOTES = """
-            SELECT task_id, seq, direction, kind, text, run_id, created_at, read_at, asked FROM task_note
+            SELECT task_id, seq, direction, kind, text, run_id, created_at, read_at, asked, urgent FROM task_note
             """;
 
     private static Task task(ResultSet rs, int rowNumber) throws SQLException {
@@ -1339,6 +1355,6 @@ public class Tasks {
     private static Note note(ResultSet rs, int rowNumber) throws SQLException {
         return new Note(rs.getString("task_id"), rs.getInt("seq"), rs.getString("direction"), rs.getString("kind"),
                 rs.getString("text"), rs.getString("run_id"), Db.instant(rs, "created_at"), Db.instant(rs, "read_at"),
-                rs.getBoolean("asked"));
+                rs.getBoolean("asked"), rs.getBoolean("urgent"));
     }
 }

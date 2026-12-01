@@ -13,6 +13,7 @@ import dev.agentflow.agent.cma.SessionSpec;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.api.AgentException;
 import dev.agentflow.agent.server.app.HeldWork;
+import dev.agentflow.agent.server.app.Pauses;
 import dev.agentflow.agent.server.app.Preferences;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.Users;
@@ -199,12 +200,13 @@ public class TurnRunner {
     private final Duration actionTtl;
     private final Spending spending;
     private final HeldWork heldWork;
+    private final Pauses pauses;
 
     TurnRunner(ManagedAgents cma, InboxClient inbox, Turns turns, Threads threads, Messages messages, AppEvents appEvents,
             Schedules schedules, Actions actions, Users users, Outbound outbound, Credentials credentials, Memories memories,
             UserMemory userMemory, Tasks tasks, TurnTools tools, AgentProfiles profiles, Preferences preferences, Lines lines,
             Conversations conversations, TransactionTemplate tx, AgentClock clock, Patience patience, TurnHooks hooks,
-            Spending spending, HeldWork heldWork, AgentProperties properties) {
+            Spending spending, HeldWork heldWork, Pauses pauses, AgentProperties properties) {
         this.cma = cma;
         this.inbox = inbox;
         this.turns = turns;
@@ -234,6 +236,7 @@ public class TurnRunner {
         this.actionTtl = properties.getActions().getTtl();
         this.spending = spending;
         this.heldWork = heldWork;
+        this.pauses = pauses;
         if (!Set.of(SUPERSEDE_MAIN, SUPERSEDE_ALL, SUPERSEDE_NONE).contains(config.getSupersedeReplies())) {
             throw new IllegalStateException("agent.turn.supersede-replies is one of " + SUPERSEDE_MAIN + ", " + SUPERSEDE_ALL
                     + ", " + SUPERSEDE_NONE + ", not " + config.getSupersedeReplies());
@@ -328,24 +331,24 @@ public class TurnRunner {
             // There is nothing more to do, and no turn was begun for it.
             return new Settlement.Done();
         }
-        if (fresh != null && run.mergeKey() != null && !awaited(fresh) && turns.find(run.runId()).isEmpty()) {
-            // What an agent would do unasked waits while what the user costs is at a limit. A turn that has begun
-            // goes on, and whatever the user asked for or waits for runs.
+        if (fresh != null && run.mergeKey() != null && !pressing(fresh) && turns.find(run.runId()).isEmpty()) {
+            // What an agent would do unasked waits while its own work for the user rests. A turn that has begun goes
+            // on; whatever the user asked for or waits for runs, and so does what the application calls urgent.
             if (heldWork.holds(run.runId())) {
                 // Put aside before, and delivered again all the same: the work is kept, and comes back as events of its own.
                 return new Settlement.Done();
             }
-            Optional<String> limit = spending.reached(run.tenantId(), run.inboxId());
-            if (limit.isPresent()) {
+            Optional<Pauses.Pause> pause = pauses.of(run.tenantId(), run.inboxId());
+            if (pause.isPresent()) {
                 // Kept by this service, and the run acknowledged: a run that waited in the Inbox would be given up
                 // after a while, and would hold up whatever else comes in on its line.
                 tx.executeWithoutResult(status -> {
                     users.lock(run.tenantId(), run.inboxId());
-                    heldWork.hold(run);
+                    heldWork.hold(run, pause.get());
                 });
                 hooks.at(Point.PUT_ASIDE, run);
-                log.info("run {}: the {} daily limit is reached; the agent's own work is put aside until the day lets it go on",
-                        run.runId(), Spending.USER.equals(limit.get()) ? "user's" : "application's");
+                log.info("run {}: the agent's own work for the user rests ({}); it is put aside until {} at the earliest",
+                        run.runId(), pause.get().reason(), pause.get().until());
                 return new Settlement.Done();
             }
         }
@@ -1829,12 +1832,12 @@ public class TurnRunner {
         };
     }
 
-    /** Whether the user waits for what the work brings: see {@link TurnTools#awaited(Work.Task)}. */
-    private static boolean awaited(Work work) {
+    /** Whether the work is not to be put off: see {@link TurnTools#pressing(Work.Task)}. */
+    private static boolean pressing(Work work) {
         return switch (work) {
             case Work.Chat chat -> true;
-            case Work.Task task -> TurnTools.awaited(task);
-            case Work.Job job -> TurnTools.awaited(job);
+            case Work.Task task -> TurnTools.pressing(task);
+            case Work.Job job -> TurnTools.pressing(job);
         };
     }
 

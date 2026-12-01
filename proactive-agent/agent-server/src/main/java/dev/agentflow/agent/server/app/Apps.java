@@ -103,6 +103,12 @@ public class Apps {
         if (changed == 0) {
             throw AgentException.notFound("no such application: " + appId);
         }
+        if (request.dailyLimitUsd() != null || request.userDailyLimitUsd() != null) {
+            // What waits for a limit of the application's users is looked at again at once.
+            jdbc.sql("UPDATE held_work SET not_before = :now WHERE app_id = :appId AND released_at IS NULL AND not_before > :now")
+                    .param("now", Db.ts(clock.now())).param("appId", appId)
+                    .update();
+        }
         return get(appId);
     }
 

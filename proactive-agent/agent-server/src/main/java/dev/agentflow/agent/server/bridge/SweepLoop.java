@@ -64,8 +64,8 @@ public class SweepLoop {
         heldWork.forgetOld();
     }
 
-    /** What a limit on what users cost has put aside goes on when the day lets it. */
-    @Scheduled(fixedDelayString = "${agent.spending.recheck:1m}")
+    /** What was put aside goes on when what held it back is over. */
+    @Scheduled(fixedDelayString = "${agent.held-work.recheck:1m}")
     void workThatWaits() {
         heldWork.releaseDue(BATCH);
     }

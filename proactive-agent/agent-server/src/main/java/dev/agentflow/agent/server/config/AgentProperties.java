@@ -20,6 +20,8 @@ public class AgentProperties {
     private final Memory memory = new Memory();
     private final Notify notify = new Notify();
     private final Spending spending = new Spending();
+    private final HeldWork heldWork = new HeldWork();
+    private final Events events = new Events();
     private final Actions actions = new Actions();
     private final Followups followups = new Followups();
     private final Tasks tasks = new Tasks();
@@ -71,6 +73,14 @@ public class AgentProperties {
 
     public Spending getSpending() {
         return spending;
+    }
+
+    public HeldWork getHeldWork() {
+        return heldWork;
+    }
+
+    public Events getEvents() {
+        return events;
     }
 
     public Actions getActions() {
@@ -1020,17 +1030,33 @@ public class AgentProperties {
         }
     }
 
-    /** What happens when what an application's users cost comes to a limit. */
-    public static class Spending {
+    /** The events of applications' systems. */
+    public static class Events {
 
-        /** How often the service looks whether the work that a limit holds back can go on. */
+        /**
+         * How often the events of low priority are handled: a user's are held back until the next such
+         * time, and all come in one turn. The times are spread over the users, so that not all of them
+         * are due at once.
+         */
+        private Duration lowInterval = Duration.ofHours(1);
+
+        public Duration getLowInterval() {
+            return lowInterval;
+        }
+
+        public void setLowInterval(Duration lowInterval) {
+            this.lowInterval = lowInterval;
+        }
+    }
+
+    /** The work that an agent would do unasked and that is put aside for a while: for what the user's day has cost, say. */
+    public static class HeldWork {
+
+        /** How often the service looks whether work that was put aside can go on. */
         private Duration recheck = Duration.ofMinutes(1);
 
-        /** For how long work that a limit holds back waits at most. What has waited longer is given up: it is stale by then. */
+        /** For how long such work waits at most. What has waited longer is given up: it is stale by then. */
         private Duration holdFor = Duration.ofDays(7);
-
-        /** From what part of a limit on the application is told that the limit is near: 0.8 is 80 percent. */
-        private double nearAt = 0.8;
 
         public Duration getRecheck() {
             return recheck;
@@ -1047,6 +1073,13 @@ public class AgentProperties {
         public void setHoldFor(Duration holdFor) {
             this.holdFor = holdFor;
         }
+    }
+
+    /** What happens when what an application's users cost comes to a limit. */
+    public static class Spending {
+
+        /** From what part of a limit on the application is told that the limit is near: 0.8 is 80 percent. */
+        private double nearAt = 0.8;
 
         public double getNearAt() {
             return nearAt;

@@ -137,6 +137,7 @@ public class Spending {
             jdbc.sql("UPDATE app_user SET daily_limit_cents = :cents WHERE app_id = :appId AND user_id = :userId")
                     .param("cents", cents).param("appId", appId).param("userId", userId)
                     .update();
+            lookAgain(appId, userId);
         });
         return ofUser(appId, userId);
     }
@@ -155,6 +156,22 @@ public class Spending {
             throw AgentException.invalid(field + " is at most " + dollars(max).toPlainString());
         }
         return cents == 0 ? null : cents;
+    }
+
+    /**
+     * Has what waits for a user looked at again at once, or what waits for every user of an
+     * application: something that may have held it back has changed. In the caller's transaction.
+     *
+     * @param userId one user; {@code null} for all of the application's
+     */
+    public void lookAgain(String appId, String userId) {
+        jdbc.sql("""
+                UPDATE held_work SET not_before = :now
+                 WHERE app_id = :appId AND (CAST(:userId AS text) IS NULL OR user_id = :userId)
+                   AND released_at IS NULL AND not_before > :now
+                """)
+                .param("now", Db.ts(clock.now())).param("appId", appId).param("userId", userId)
+                .update();
     }
 
     /** Forgets the hours that no day reaches any more. */

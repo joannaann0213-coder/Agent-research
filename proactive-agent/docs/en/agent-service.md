@@ -195,14 +195,20 @@ neither asked for nor waits for. The rule is the one above, for the tools that c
 and one thing more: a follow-up that the agent set in a turn of the user's, or in one they waited
 for, is something they wait for when it is due. It is not put off, and what it tells them is not
 counted against what they may be sent unasked; a tool that cannot be undone still waits for them
-then, because they are not there. At a limit the work of a run is put aside in the service's own
-table `held_work`, and the run is acknowledged; no turn is opened for it. A run that waited in the
-Inbox would be handed back only so often before the Inbox gave it up, and would hold up whatever
-else comes in on its line, the report of a task that the user asked for among it. Every
-`agent.spending.recheck` the service looks which users' day lets their agents go on, and announces
-what waits for them to the Inbox anew, as events of the same lines; its rows stay as released for
-two days, so that a late delivery of the old run does not do the work a second time. What has
-waited longer than `agent.spending.hold-for` is given up. What turns cost is added up by the hour, for
+then, because they are not there. An event that the application calls `urgent` is not put off
+either, nor is what a worker does with it and reports of it, and what the user is told of it is
+not counted; for tools that cannot be undone it changes nothing. At a limit the work of a run is put
+aside in the service's own table `held_work`, and the run is acknowledged; no turn is opened for
+it. A run that waited in the Inbox would be handed back only so often before the Inbox gave it up,
+and would hold up whatever else comes in on its line, the report of a task that the user asked for
+among it. Each piece that waits says why, and when to look again: for a limit, when the next hour
+begins. Every `agent.held-work.recheck` the service looks at the users for whom that time has come,
+and at those whose limits were changed. Where nothing holds a user's agents back any more it
+announces what waits for them to the Inbox anew, as events of the same lines; its rows stay as
+released for two days, so that a late delivery of the old run does not do the work a second time.
+What has waited longer than `agent.held-work.hold-for` is given up. An event of `low` priority is
+no work that waits: it is held back in the Inbox until the user's next batch time, like an event
+with `deliver_at`. What turns cost is added up by the hour, for
 each user and for the application, in the transaction that charges the turn, so that a day is a sum
 of 24 rows. The same transaction tells the application, with an update of the user, when a limit is
 near or reached; the user and the application each keep when they were last told, so that they are
@@ -356,8 +362,9 @@ Every setting is under `agent.*` and can be set by environment variable.
 | `agent.tasks.proactivity` | `proactive` | How forward a main agent is with a user who has not said, where the agent's own configuration does not say either: `proactive`, `balanced` or `quiet` |
 | `agent.notify.per-user-per-day` | `20` | Notifications in 24 hours for a user, not counting what came of work they asked for |
 | `agent.notify.quiet-per-user-per-day` | `5` | Notifications in 24 hours for a user who wants their main agent quiet, not counting what came of work they asked for |
-| `agent.spending.recheck` | `1m` | How often the service looks whether the work that a limit on what users cost holds back can go on |
-| `agent.spending.hold-for` | `7d` | For how long such work waits at most; what has waited longer is given up |
+| `agent.held-work.recheck` | `1m` | How often the service looks whether work that an agent would do unasked, and that was put aside, can go on |
+| `agent.held-work.hold-for` | `7d` | For how long such work waits at most; what has waited longer is given up |
+| `agent.events.low-interval` | `1h` | How far apart a user's batches of events of `low` priority are |
 | `agent.spending.near-at` | `0.8` | From what part of a limit on what users cost the application is told that the limit is near |
 | `agent.turn.max-yields`, `yield-delay` | `2`, `5s` | How often a turn in the background gives way to a message of the user on its line, and for how long it stays out of the way; `0` turns it off |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`, `5` | Whose reply is ended when the user writes again before it is there, so that one reply answers everything: `main` for the conversations of a main agent, `all`, or `none`; and how many replies in a row are ended before one is finished whatever comes |

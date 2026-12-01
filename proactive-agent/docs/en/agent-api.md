@@ -172,6 +172,14 @@ needs to hear about it. If so, it sends a message with `kind: notification` to t
   that tells the agent what to do is not obeyed. Put what the agent should do with a kind of event in
   the agent's `instructions`.
 - `deliver_at` holds an event back until its time.
+- `priority` says how pressing the event is: `urgent`, `normal` (when absent) or `low`. An urgent
+  event cannot wait: it is handled at once, whatever holds the agent's own work for the user back,
+  such as [what the user may cost in a day](#what-users-may-cost), and what the user is told of it
+  does not count against what they may be sent unasked. A tool whose effect cannot be undone still
+  waits for an approval, because nobody asked for it. A low event can wait: it is handled with the
+  user's next batch of such events, an hour apart (`agent.events.low-interval`), in one turn with
+  the others, and the receipt's `deliver_at` says when. The batches of different users are spread
+  over the hour.
 - The same `event_id` with the same content is harmless; with other content it is a 409. Types that
   start with `agent.` are the service's own.
 - A conversation learns what work in the background exchanged with the user in it, before it answers
@@ -626,16 +634,17 @@ curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
 
 - At a limit, what an agent would do unasked waits: a turn in the background that nothing the user
   asked for led to, and a worker's turn on a task that nobody asked for. The service puts that work
-  aside, and `waiting` in the two spending calls says how much of it there is. It goes on within a
-  minute (`agent.spending.recheck`) of the day having moved on far enough, or of a limit being
-  raised; the agent is told that it waited, and since when. A schedule that fell due more than once
-  meanwhile comes once. What has waited for seven days (`agent.spending.hold-for`) is given up: it
-  is stale by then.
+  aside, and `waiting` in the two spending calls says how much of it there is. It goes on when the
+  day has moved on far enough, which the service looks at with every new hour, or within a minute
+  (`agent.held-work.recheck`) of a limit being raised; the agent is told that it waited, and since
+  when. A schedule that fell due more than once meanwhile comes once. What has waited for seven days
+  (`agent.held-work.hold-for`) is given up: it is stale by then.
 - Whatever the user asked for goes on: their conversations, the tasks they asked for or confirmed,
   what the main agent does with the reports of those, what it passes on to a worker when the user
   tells it to, and what they have undone with the undo button. So does what they wait for: a
-  follow-up that the agent set while answering them, such as a reminder, comes when it is due. A
-  user is never left without an answer, and a turn that has begun is never cut short.
+  follow-up that the agent set while answering them, such as a reminder, comes when it is due. And
+  so does an event that the application calls `urgent`. A user is never left without an answer, and
+  a turn that has begun is never cut short.
 - A user's limit is their own, or else the application's for each user. The application's limit for
   all its users holds as well.
 - The application is told with a `spending.limit` update when a limit is near (80 percent,

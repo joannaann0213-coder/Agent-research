@@ -722,6 +722,22 @@ class TurnTools {
         return askedFor(job) || job.due().stream().anyMatch(item -> item.schedule().asked());
     }
 
+    /**
+     * Whether a turn in the background is not to be put off, whatever holds the agent's own work for
+     * the user back: the user waits for what it brings, or the application says that an event of it
+     * cannot wait, or a worker has something to say of such an event. What it tells the user is not
+     * counted against what they may be sent unasked.
+     */
+    static boolean pressing(Work.Task task) {
+        return awaited(task) || task.events().stream().anyMatch(AppEvent::urgent)
+                || task.reports().stream().anyMatch(report -> report.note().urgent());
+    }
+
+    /** The same for a worker's turn: among what it is told now is an event that cannot wait. */
+    static boolean pressing(Work.Job job) {
+        return awaited(job) || job.notes().stream().anyMatch(Tasks.Note::urgent);
+    }
+
     /** Whether a worker's turn is what the user asked for: they asked for its task, or confirmed it, or what it is told now is their word. */
     static boolean askedFor(Work.Job job) {
         return Tasks.BY_CONVERSATION.equals(job.task().authorizedBy()) || Tasks.BY_USER.equals(job.task().authorizedBy())
@@ -951,7 +967,7 @@ class TurnTools {
             // What a user is sent in a day has a limit, and a lower one for a user who wants it quiet. It is for what
             // the agent sends unasked. What came of work they asked for themselves is what they are waiting for: it
             // is not held back, and does not count towards the limit.
-            boolean asked = awaited(task);
+            boolean asked = pressing(task);
             if (!asked) {
                 // What a main agent asked the user unasked counts as well: it reaches them the same way.
                 Instant since = clock.now().minus(QUOTA_WINDOW);

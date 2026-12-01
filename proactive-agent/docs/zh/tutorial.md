@@ -341,7 +341,8 @@ curl -s -X POST $API/v1/users/u-1001/events -H "Authorization: Bearer $KEY" \
 ```
 
 同一个 `subject` 的事件依次由一个记得之前事件的 agent 处理。它告诉用户的内容以 `kind: notification` 的消息出现在 `conversation_id`
-指定的会话里（不指定时是 `default`）。`deliver_at` 让事件推迟到指定时间再处理。
+指定的会话里（不指定时是 `default`）。`deliver_at` 让事件推迟到指定时间再处理，`priority` 说明它有多紧急：`urgent` 是不能等的，`low`
+是可以和用户下一批事件一起处理的。
 
 agent 主动做了、并且可以撤销的事（也就是用了服务器在 `reversible_tools` 里列出的工具），它汇报时通知上带着 `undo: available`。
 在这条通知旁边显示一个撤销按钮，按钮调用 `POST /v1/users/{user_id}/conversations/{conversation_id}/messages/{message_id}/undo`：

@@ -601,6 +601,7 @@ paths:
                 conversation_id: default
                 created_at: '2026-11-20T10:00:00Z'
                 deduped: false
+                priority: normal
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '401':
@@ -2975,10 +2976,21 @@ components:
           type: string
           format: date-time
           description: Do not handle the event before this time, at most 366 days ahead. At once when absent or past.
+        priority:
+          type: string
+          enum: [urgent, normal, low]
+          description: |
+            How pressing the event is; `normal` when absent. An `urgent` event cannot wait: it is
+            handled at once, whatever holds the agents' own work for the user back (what the user
+            may cost in a day, their quiet hours), and what the user is told of it does not count
+            against what they may be sent unasked. A tool whose effect cannot be undone still waits
+            for an approval. A `low` event can wait: it is handled with the user's next batch of
+            such events, at most `agent.events.low-interval` (an hour) later, in one turn with the
+            others; the receipt's `deliver_at` says when.
 
     EventAccepted:
       type: object
-      required: [event_id, type, subject, conversation_id, created_at, deduped]
+      required: [event_id, type, subject, conversation_id, created_at, deduped, priority]
       properties:
         event_id:
           type: string
@@ -2994,7 +3006,9 @@ components:
         deliver_at:
           type: string
           format: date-time
-          description: When the event will be handled at the earliest. Absent when that is at once.
+          description: |
+            When the event will be handled at the earliest. Absent when that is at once. For an
+            event of `low` priority, the user's next batch.
         deduped:
           type: boolean
           description: True when an event with this id had been accepted before; that one is returned.
@@ -3003,6 +3017,10 @@ components:
           description: |
             For an event that went to a worker in a conversation that a main agent serves: the task
             of the main agent that it became part of.
+        priority:
+          type: string
+          enum: [urgent, normal, low]
+          description: How pressing the event is.
 
     Update:
       type: object

@@ -8,6 +8,7 @@ import dev.agentflow.agent.server.app.Users;
 import dev.agentflow.agent.server.chat.Lines;
 import dev.agentflow.agent.server.chat.Messages;
 import dev.agentflow.agent.server.chat.Threads;
+import dev.agentflow.agent.server.config.AgentProperties;
 import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Ids;
 import dev.agentflow.agent.server.core.Json;
@@ -27,6 +28,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -56,10 +58,21 @@ public class AppEvents {
 
     private static final Pattern TYPE = Pattern.compile("[a-z0-9][a-z0-9_.-]{0,63}");
 
-    /** An application's event as it is stored. */
+    /**
+     * An application's event as it is stored.
+     *
+     * @param priority how pressing the application says it is: see {@link PostEventRequest#URGENT}
+     */
     public record AppEvent(String eventId, String type, String subject, String conversationId, JsonNode data,
-            Instant createdAt, Instant deliverAt) {
+            Instant createdAt, Instant deliverAt, String priority) {
+
+        /** Whether the application says that it cannot wait. */
+        public boolean urgent() {
+            return PostEventRequest.URGENT.equals(priority);
+        }
     }
+
+    private static final Set<String> PRIORITIES = Set.of(PostEventRequest.URGENT, PostEventRequest.NORMAL, PostEventRequest.LOW);
 
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
@@ -70,9 +83,11 @@ public class AppEvents {
     private final Actions actions;
     private final AgentClock clock;
     private final Ids ids;
+    /** How far apart a user's batches of events that can wait are. */
+    private final Duration lowInterval;
 
     public AppEvents(JdbcClient jdbc, TransactionTemplate tx, Users users, Lines lines, Tasks tasks, InboxRelay relay,
-            Actions actions, AgentClock clock, Ids ids) {
+            Actions actions, AgentClock clock, Ids ids, AgentProperties properties) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.users = users;
@@ -82,6 +97,7 @@ public class AppEvents {
         this.actions = actions;
         this.clock = clock;
         this.ids = ids;
+        this.lowInterval = properties.getEvents().getLowInterval();
     }
 
     /** Stores an event and queues the Inbox event that will get it handled. */
@@ -108,16 +124,26 @@ public class AppEvents {
             throw AgentException.tooLarge("data has at most " + MAX_DATA_BYTES + " bytes; pass a reference to large content, "
                     + "not the content");
         }
+        String priority = request.priority() == null ? PostEventRequest.NORMAL : request.priority();
+        if (!PRIORITIES.contains(priority)) {
+            throw AgentException.invalid("priority is urgent, normal or low");
+        }
         Instant now = clock.now();
         if (request.deliverAt() != null && request.deliverAt().isAfter(now.plus(MAX_DELAY))) {
             throw AgentException.invalid("deliver_at is at most " + MAX_DELAY.toDays() + " days ahead");
         }
-        Instant deliverAt = request.deliverAt() != null && request.deliverAt().isAfter(now) ? request.deliverAt() : null;
+        Instant asked = request.deliverAt() != null && request.deliverAt().isAfter(now) ? request.deliverAt() : null;
+        // What can wait comes with the user's next batch: all of it in one turn, rather than a turn for each.
+        Instant deliverAt = PostEventRequest.LOW.equals(priority) ? nextBatch(appId, userId, asked == null ? now : asked) : asked;
 
         ObjectNode said = Json.STORED.createObjectNode();
         said.put("type", type).put("subject", subject).put("conversation_id", conversationId);
         said.put("agent", agentKey);
         said.put("deliver_at", request.deliverAt() == null ? null : request.deliverAt().toString());
+        if (!PostEventRequest.NORMAL.equals(priority)) {
+            // Left out for an event like any other, so that one that was stored before there were priorities is still the same.
+            said.put("priority", priority);
+        }
         said.set("data", data);
         String fingerprint = Hashing.sha256Hex(CanonicalJson.of(said).getBytes(StandardCharsets.UTF_8));
 
@@ -132,7 +158,7 @@ public class AppEvents {
                 }
                 AppEvent event = earlier.get().event();
                 return new EventAccepted(eventId, event.type(), event.subject(), event.conversationId(), event.createdAt(),
-                        event.deliverAt(), true, tasks.ofEvent(appId, userId, eventId).orElse(null));
+                        event.deliverAt(), true, tasks.ofEvent(appId, userId, eventId).orElse(null), event.priority());
             }
 
             // The subject's own line; or, where a main agent serves the conversation, the main agent's line
@@ -147,22 +173,24 @@ public class AppEvents {
 
             jdbc.sql("""
                     INSERT INTO app_event (app_id, user_id, event_id, type, subject, conversation_id, data, fingerprint,
-                                           deliver_at, created_at)
+                                           deliver_at, created_at, priority)
                     VALUES (:appId, :userId, :eventId, :type, :subject, :conversationId, CAST(:data AS jsonb), :fingerprint,
-                            :deliverAt, :now)
+                            :deliverAt, :now, :priority)
                     """)
                     .param("appId", appId).param("userId", userId).param("eventId", eventId).param("type", type)
                     .param("subject", subject).param("conversationId", conversationId).param("data", dataJson)
                     .param("fingerprint", fingerprint).param("deliverAt", Db.ts(deliverAt)).param("now", Db.ts(now))
+                    .param("priority", priority)
                     .update();
 
             if (route instanceof Lines.Hub hub && hub.worker() != null) {
-                Tasks.Task task = tasks.assign(line, hub.worker(), eventId, type, subject, data, deliverAt);
+                Tasks.Task task = tasks.assign(line, hub.worker(), eventId, type, subject, data, deliverAt,
+                        PostEventRequest.URGENT.equals(priority));
                 // Something new happened to the subject: what its worker waits for people to decide no longer applies.
                 if (deliverAt == null) {
                     actions.supersede(appId, userId, task.line(), Actions.supersededNote(task.line()));
                 }
-                return new EventAccepted(eventId, type, subject, conversationId, now, deliverAt, false, task.taskId());
+                return new EventAccepted(eventId, type, subject, conversationId, now, deliverAt, false, task.taskId(), priority);
             }
 
             // Something new happened to the subject: whatever its line waits for people to decide no longer applies.
@@ -185,8 +213,20 @@ public class AppEvents {
                     .readyAt(deliverAt)
                     .payload(payload)
                     .build());
-            return new EventAccepted(eventId, type, subject, conversationId, now, deliverAt, false);
+            return new EventAccepted(eventId, type, subject, conversationId, now, deliverAt, false, null, priority);
         });
+    }
+
+    /**
+     * When a user's events that can wait are next handled: the first of the user's batch times after
+     * {@code from}. The batch times of a user are one interval apart, and those of different users
+     * are spread over the interval, so that not everybody's are due in the same moment.
+     */
+    Instant nextBatch(String appId, String userId, Instant from) {
+        long interval = Math.max(60, lowInterval.toSeconds());
+        long offset = Math.floorMod((appId + "/" + userId).hashCode(), interval);
+        long since = from.getEpochSecond() - offset;
+        return Instant.ofEpochSecond((Math.floorDiv(since, interval) + 1) * interval + offset);
     }
 
     /**
@@ -232,7 +272,7 @@ public class AppEvents {
 
     private Optional<Stored> stored(String appId, String userId, String eventId) {
         return jdbc.sql("""
-                SELECT event_id, type, subject, conversation_id, data::text AS data, fingerprint, deliver_at, created_at
+                SELECT event_id, type, subject, conversation_id, data::text AS data, fingerprint, deliver_at, created_at, priority
                   FROM app_event WHERE app_id = :appId AND user_id = :userId AND event_id = :eventId
                 """)
                 .param("appId", appId).param("userId", userId).param("eventId", eventId)
@@ -243,6 +283,6 @@ public class AppEvents {
     private static Stored row(ResultSet rs, int rowNumber) throws SQLException {
         return new Stored(new AppEvent(rs.getString("event_id"), rs.getString("type"), rs.getString("subject"),
                 rs.getString("conversation_id"), Json.STORED.readTree(rs.getString("data")), Db.instant(rs, "created_at"),
-                Db.instant(rs, "deliver_at")), rs.getString("fingerprint"));
+                Db.instant(rs, "deliver_at"), rs.getString("priority")), rs.getString("fingerprint"));
     }
 }

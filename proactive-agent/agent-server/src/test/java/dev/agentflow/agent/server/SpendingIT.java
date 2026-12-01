@@ -29,6 +29,7 @@ import dev.agentflow.agent.api.WebhookRequest;
 import dev.agentflow.agent.api.WebhookView;
 import dev.agentflow.agent.server.actions.Actions;
 import dev.agentflow.agent.server.app.HeldWork;
+import dev.agentflow.agent.server.app.Pauses;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.UserErasure;
 import dev.agentflow.agent.server.bridge.TurnHooks.Point;
@@ -48,6 +49,7 @@ import dev.agentflow.inbox.server.timer.TimerScheduler;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -221,10 +223,14 @@ class SpendingIT extends AgentTestBase {
         assertThat(spent.paused()).isTrue();
         assertThat(spent.waiting()).isEqualTo(1);
         assertThat(runs()).as("its run is done with: nothing waits in the Inbox").allMatch(run -> run.startsWith("done"));
-        assertThat(lookAgain()).as("not while the day stands as it does").isZero();
         Instant since = clock.now();
+        assertThat(lookAgain()).as("nothing changes before the next hour begins").isZero();
+        clock.advance(Duration.ofHours(1));
+        assertThat(lookAgain()).as("looked at, and not while the day stands as it does").isZero();
+        assertThat(jdbc.sql("SELECT not_before FROM held_work").query(java.sql.Timestamp.class).single().toInstant())
+                .as("to be looked at again an hour on").isEqualTo(clock.now().truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1)));
 
-        clock.advance(Duration.ofHours(24));
+        clock.advance(Duration.ofHours(23));
         assertThat(lookAgain()).isEqualTo(1);
 
         assertThat(background("u42")).as("a new day").isEqualTo(3);
@@ -255,6 +261,7 @@ class SpendingIT extends AgentTestBase {
         assertThat(application.userDailyLimitUsd()).isNull();
         assertThat(application.paused()).isTrue();
         assertThat(application.waiting()).isEqualTo(1);
+        clock.advance(Duration.ofHours(1));
         assertThat(lookAgain()).as("u2 is below every limit of their own: it is the application's that holds").isZero();
         assertThat(spendingOf("u2").paused()).as("held back by the application's limit").isTrue();
         assertThat(spendingOf("u2").dailyLimitUsd()).as("the user has none").isNull();
@@ -611,9 +618,12 @@ class SpendingIT extends AgentTestBase {
                         new ClaimedEvent("evt-2", 2, 2, "followup", EventSource.AGENT_SELF, Actions.DOORBELL, "ring:1", clock.now(),
                                 clock.now(), "task:order-1", "run:gone", false, AgentJson.mapper().createObjectNode(), "trace-1")));
 
-        tx.executeWithoutResult(status -> heldWork.hold(run));
+        Instant inAnHour = clock.now().plus(Duration.ofHours(1));
+        tx.executeWithoutResult(status -> heldWork.hold(run, new Pauses.Pause(Pauses.LIMIT, inAnHour)));
 
-        assertThat(jdbc.sql("SELECT type FROM held_work").query(String.class).list()).containsExactly(AppEvents.EVENT_TYPE);
+        assertThat(jdbc.sql("SELECT type || ' ' || reason FROM held_work").query(String.class).list())
+                .containsExactly(AppEvents.EVENT_TYPE + " daily_limit");
+        assertThat(jdbc.sql("SELECT not_before FROM held_work").query(java.sql.Timestamp.class).single().toInstant()).isEqualTo(inAnHour);
         assertThat(heldWork.holds("run-1")).isTrue();
         assertThat(heldWork.holds("run-2")).isFalse();
     }
