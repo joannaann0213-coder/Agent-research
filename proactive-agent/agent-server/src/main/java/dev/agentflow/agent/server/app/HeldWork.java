@@ -92,8 +92,10 @@ public class HeldWork {
     }
 
     /**
-     * Puts the work of a run aside. A schedule waits once, however often it fell due meanwhile. In the
-     * caller's transaction, under the user's lock, and once for a run: see {@link #holds}.
+     * Puts the work of a run aside. A schedule waits once, however often it fell due meanwhile. Work
+     * that had been put aside before, and is put aside again on its way to a turn, has waited since
+     * the first time, and what it waited through then stays with it. In the caller's transaction,
+     * under the user's lock, and once for a run: see {@link #holds}.
      *
      * @param pause why the agents' own work for the user rests, and when to look again
      */
@@ -132,16 +134,19 @@ public class HeldWork {
                         .param("runSeq", event.runSeq())
                         .update();
             }
+            String waitedFor = reasonOf(event.sourceEventId());
+            Instant since = waitedFor != null && event.occurredAt() != null ? event.occurredAt() : now;
             jdbc.sql("""
                     INSERT INTO held_work (app_id, user_id, run_id, run_seq, merge_key, lane, type, payload, held_at, reason,
                                            through_quiet, not_before)
-                    VALUES (:appId, :userId, :runId, :runSeq, :mergeKey, :lane, :type, CAST(:payload AS jsonb), :now, :reason,
+                    VALUES (:appId, :userId, :runId, :runSeq, :mergeKey, :lane, :type, CAST(:payload AS jsonb), :since, :reason,
                             :quiet, :notBefore)
                     """)
                     .param("appId", run.tenantId()).param("userId", run.inboxId()).param("runId", run.runId())
                     .param("runSeq", event.runSeq()).param("mergeKey", run.mergeKey()).param("lane", run.lane().name())
-                    .param("type", type).param("payload", Json.STORED.writeValueAsString(payload)).param("now", Db.ts(now))
-                    .param("reason", pause.reason()).param("quiet", Pauses.QUIET.equals(pause.reason()))
+                    .param("type", type).param("payload", Json.STORED.writeValueAsString(payload)).param("since", Db.ts(since))
+                    .param("reason", pause.reason())
+                    .param("quiet", Pauses.QUIET.equals(pause.reason()) || Pauses.QUIET.equals(waitedFor))
                     .param("notBefore", Db.ts(pause.until()))
                     .update();
             meters.counter("agent.work.put_aside", "reason", pause.reason()).increment();

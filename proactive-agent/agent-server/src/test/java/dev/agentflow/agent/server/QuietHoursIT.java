@@ -19,6 +19,7 @@ import dev.agentflow.agent.api.QuietHours;
 import dev.agentflow.agent.api.Update;
 import dev.agentflow.agent.api.UpdateAppRequest;
 import dev.agentflow.agent.api.UpdatePage;
+import dev.agentflow.agent.api.UpdateSpendingRequest;
 import dev.agentflow.agent.api.UserSpendingView;
 import dev.agentflow.agent.api.WorkerConfig;
 import dev.agentflow.agent.cma.fake.ModelContext;
@@ -406,20 +407,54 @@ class QuietHoursIT extends AgentTestBase {
         assertThat(pause()).isEqualTo(new PauseView(true, "quiet_hours", EIGHT_IN_THE_MORNING, 1));
         assertThat(spending()).as("the limit is reached still, but it is the night that holds the work back")
                 .extracting(UserSpendingView::paused, UserSpendingView::waiting).containsExactly(true, 0L);
+        event("order.delayed", "order-2", null);
+        untilQuiet();
+        assertThat(pause().waiting()).as("and what comes in the night waits for it from the first").isEqualTo(2);
 
         clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING.plusSeconds(600)));
         assertThat(heldWork.releaseDue(100)).as("the night is over, the day's cost is not").isZero();
-        assertThat(pause()).isEqualTo(new PauseView(true, "daily_limit", Instant.parse("2026-11-21T08:00:00Z"), 1));
-        assertThat(spending().waiting()).isEqualTo(1);
+        assertThat(pause()).isEqualTo(new PauseView(true, "daily_limit", Instant.parse("2026-11-21T08:00:00Z"), 2));
+        assertThat(spending().waiting()).isEqualTo(2);
 
-        clock.advance(Duration.ofHours(12));
-        assertThat(heldWork.releaseDue(100)).as("what the agent cost yesterday evening is a day ago").isEqualTo(1);
+        admin.patch("/v1/admin/apps/acme", new UpdateAppRequest(null, null, null, null, BigDecimal.ZERO)).as(AppView.class);
+        assertThat(heldWork.releaseDue(100)).as("the limit is taken away").isEqualTo(2);
         untilQuiet();
-        assertThat(read).last().isEqualTo(List.of("order.shipped"));
-        assertThat(told.getLast()).as("it waited through a night, whatever else held it back before and after")
+        assertThat(read.subList(read.size() - 2, read.size())).containsExactly(List.of("order.shipped"), List.of("order.delayed"));
+        assertThat(told.get(told.size() - 2)).as("it waited through a night, whatever else held it back before and after")
                 .contains("Some of this has waited since Friday, 20 November 2026, 19:10 (the user's time), through the user's "
                         + "quiet hours, which are over now.");
-        assertThat(pause().waiting()).isZero();
+        assertThat(told.getLast()).as("and so did what the night was the first to hold back")
+                .contains("Some of this has waited since Friday, 20 November 2026, 23:30 (the user's time), through the user's "
+                        + "quiet hours, which are over now.");
+        assertThat(pause()).isEqualTo(new PauseView(false, null, null, 0));
+    }
+
+    @Test
+    void whatIsPutAsideAgainOnItsWayToATurn_hasWaitedSinceTheFirstTime_andThroughWhatItWaitedThroughThen() {
+        anAgent();
+        quietAtNight();
+        admin.patch("/v1/admin/apps/acme", new UpdateAppRequest(null, null, null, null, new BigDecimal("0.30"))).as(AppView.class);
+        clock.advance(UNTIL_LATE_EVENING);
+        event("order.shipped", "order-1", null);
+        event("order.delayed", "order-2", null);
+        untilQuiet();
+        assertThat(pause()).isEqualTo(new PauseView(true, "quiet_hours", EIGHT_IN_THE_MORNING, 2));
+
+        clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING));
+        assertThat(heldWork.releaseDue(100)).isEqualTo(2);
+        untilQuiet();
+        assertThat(read).as("the first of the two turns costs what the day may: the second is put aside again").hasSize(1);
+        assertThat(pause()).extracting(PauseView::reason, PauseView::waiting).containsExactly("daily_limit", 1L);
+
+        clock.advance(Duration.ofHours(2));
+        acme.patch("/v1/users/u42/spending", new UpdateSpendingRequest(new BigDecimal("5"))).as(UserSpendingView.class);
+        assertThat(heldWork.releaseDue(100)).isEqualTo(1);
+        untilQuiet();
+
+        assertThat(read).hasSize(2);
+        assertThat(told.getLast()).as("not since eight, when it was put aside the second time")
+                .contains("Some of this has waited since Friday, 20 November 2026, 23:30 (the user's time), through the user's "
+                        + "quiet hours, which are over now.");
     }
 
     // ================================================================ how they are set
