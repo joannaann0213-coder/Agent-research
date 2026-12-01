@@ -487,6 +487,15 @@ public class AgentProperties {
         private int maxYields = 2;
 
         /**
+         * How many turns the agents of one user may begin unasked within an hour, over all their
+         * lines. Beyond it, what they would do unasked is put aside until the hour has room again, and
+         * the application is told: agents that keep each other busy, or events without end, are slowed
+         * down however little a turn costs. What the user asks for or waits for is neither counted nor
+         * held back. 0 for no limit.
+         */
+        private int maxUnaskedPerHour = 60;
+
+        /**
          * How long a turn that gave way stays out of the way before it starts over. Longer than the
          * Inbox's quiet window, so that the user's message is claimed first.
          */
@@ -557,6 +566,14 @@ public class AgentProperties {
 
         public int getMaxYields() {
             return maxYields;
+        }
+
+        public int getMaxUnaskedPerHour() {
+            return maxUnaskedPerHour;
+        }
+
+        public void setMaxUnaskedPerHour(int maxUnaskedPerHour) {
+            this.maxUnaskedPerHour = maxUnaskedPerHour;
         }
 
         public void setMaxYields(int maxYields) {

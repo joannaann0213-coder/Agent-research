@@ -348,6 +348,7 @@ agent 一个 `coordinator`，有没有 worker 都可以。本节每一段都在 
 | 待确认的任务没人确认 | 3 天之后清扫把它关掉，并记录 `task.updated`，展示它的应用由此得知；这时再去确认会被拒绝 |
 | 主 agent 提出得越来越多 | 等确认的任务达到 5 个时，`delegate_task` 会被拒绝 |
 | 可以不问就开工的主 agent 开工越来越多 | 一个用户 24 小时内这样开始了 10 个任务之后，再有的就等用户确认，有没有授权都一样 |
+| 主 agent 和 worker 互相来回触发：每次汇报都给 worker 招来新的活 | 一小时内没人要求的回合到了 60 个（`agent.turn.max-unasked-per-hour`，这个用户的所有工作线合计）之后，agent 主动要做的事先放在一边，等这一小时里腾出空位，并用一条 `activity.limit` 更新告知应用。用户的消息照常得到回答 |
 | 应用发来的事件涉及的主题越来越多 | 开着的任务到 20 个时，应用自己那些任务里闲置最久的一个被关掉腾位置；没有可关的，这个事件会被拒绝（409） |
 | 应用给 worker 安排的定时计划交不出去：它的 agent 已经变成了主 agent，或者没有任务可以腾位置 | 用一条 `run.failed` 更新告诉应用；这个计划算作已经到过点 |
 | 服务在把定时计划交给 worker 之后、告诉收件箱之前停了 | run 会被重新投递，但不会交第二次：一次到点就是任务里的一条记录 |
@@ -359,8 +360,8 @@ agent 一个 `coordinator`，有没有 worker 都可以。本节每一段都在 
 | 调用在等审批时它的 session 丢了 | 这一轮在新 session 里重新开始。对这次调用的决定对那里的同一次调用依然有效，所以不会问两遍；还没人决定的调用会重新拿去审批 |
 | 重新开始的回合在委派、通知、给 worker 发消息或设跟进时，做的和第一次不一样 | 它会被告知第一次做了什么，那件事有效：任务不会建两次，已经发给用户的也不会丢 |
 
-`CoordinatorIT`、`TaskConfirmationIT`、`AssignedTasksIT`、`YieldToTheUserIT`、`TheUserWritesAgainIT` 和
-`CallRolesIT` 里每一行都有一个测试。
+`CoordinatorIT`、`TaskConfirmationIT`、`AssignedTasksIT`、`YieldToTheUserIT`、`TheUserWritesAgainIT`、
+`CallRolesIT` 和 `RunawayIT` 里每一行都有一个测试。
 
 ## 信任边界
 

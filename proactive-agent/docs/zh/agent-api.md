@@ -552,6 +552,10 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
   `until`，以及有多少份工作放在一边 `waiting`。事件已被接受却迟迟没有动静时，先看这里。API key 和用户自己的 token 都能调用。花费接口里的 `waiting`
   只统计被上限挡住的。
 - 静默时段或时区一改就生效，对已经在等的工作也一样：服务会在一分钟内（`agent.held-work.recheck`）重新查看。
+- `paused` 还有第三种原因 `activity_limit`，它不由用户或应用的任何设置开启：这个用户的 agent 在一小时内主动开始的回合数已经到了上限，默认 60
+  个（`agent.turn.max-unasked-per-hour`）。用户不会想要 agent 忙成这样；这是 agent 之间互相来回触发，或者事件没完没了。它们主动要做的事先放在一边，
+  等这一小时里腾出空位再继续，每次按空位数放行相应条数的工作线。应用会收到一条 `activity.limit` 更新，最多每小时一次，带着 `limit` 和 `until`；
+  用户自己的客户端永远看不到它。用户要求的事既不计数，也不会被挡住。
 
 ## 限制
 
@@ -569,4 +573,5 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 | 任务的指令，以及 worker 的汇报 | 8,000 和 16,000 个字符 | `agent.tasks.max-instructions`、`max-report` |
 | 一个主 agent 会话里等确认的任务数，以及等多久 | 5 个，等 3 天 | `agent.tasks.max-proposed`、`proposal-ttl` |
 | 一个用户不被询问就开始的任务数 | 24 小时 10 个 | `agent.tasks.max-unasked-per-day` |
+| 一个用户的 agent 主动开始的回合数 | 一小时 60 个；`0` 表示不限 | `agent.turn.max-unasked-per-hour` |
 | 消息文本、事件数据 | 32,000 个字符、16 KB | 固定 |

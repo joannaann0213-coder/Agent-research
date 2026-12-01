@@ -91,11 +91,11 @@ public class Turns {
      * @param deadline how long the turn may work
      * @return empty when a later lease already owns the turn: the caller is the stale one
      */
-    public Optional<Turn> open(ClaimedRun run, Duration deadline) {
+    public Optional<Turn> open(ClaimedRun run, Duration deadline, boolean unasked) {
         Instant now = clock.now();
         return jdbc.sql("""
-                INSERT INTO turn (run_id, app_id, user_id, merge_key, epoch, state, created_at, updated_at, deadline_at)
-                VALUES (:runId, :appId, :userId, :mergeKey, :epoch, 'open', :now, :now, :deadlineAt)
+                INSERT INTO turn (run_id, app_id, user_id, merge_key, epoch, state, created_at, updated_at, deadline_at, unasked)
+                VALUES (:runId, :appId, :userId, :mergeKey, :epoch, 'open', :now, :now, :deadlineAt, :unasked)
                 ON CONFLICT (run_id) DO UPDATE SET epoch = EXCLUDED.epoch, updated_at = EXCLUDED.updated_at, parked = false,
                        deadline_at = CASE WHEN :resumed THEN EXCLUDED.deadline_at ELSE turn.deadline_at END
                  WHERE turn.epoch <= EXCLUDED.epoch
@@ -104,7 +104,7 @@ public class Turns {
                 .param("runId", run.runId()).param("appId", run.tenantId()).param("userId", run.inboxId())
                 .param("mergeKey", run.mergeKey() == null ? "" : run.mergeKey()).param("epoch", run.epoch())
                 .param("now", Db.ts(now)).param("deadlineAt", Db.ts(now.plus(deadline)))
-                .param("resumed", ClaimedRun.KIND_RESUME.equals(run.kind()))
+                .param("resumed", ClaimedRun.KIND_RESUME.equals(run.kind())).param("unasked", unasked)
                 .query(Turns::row)
                 .optional();
     }

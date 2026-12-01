@@ -85,11 +85,12 @@ def settings(name):
     if name == 'inbox':
         return dict(INBOX_PORT='18080', INBOX_AUTH_CLIENTS_0_ID='agent-server', INBOX_AUTH_CLIENTS_0_SECRET='soak-inbox-secret',
                     INBOX_AUTH_CLIENTS_0_ROLES='RUNTIME,PRODUCER')
-    # A soak of a few minutes sends a user more events than the agent may tell them of in a day. That limit has tests
-    # of its own; here it would only hide what the soak looks for.
+    # A soak of a few minutes sends a user more events than the agent may tell them of in a day, and has their agents
+    # begin more turns unasked than an hour may hold. Those limits have tests of their own; here they would only hide
+    # what the soak looks for.
     return dict(AGENT_PORT=URLS[name].rsplit(':', 1)[1], AGENT_INBOX_URL=INBOX, AGENT_INBOX_SECRET='soak-inbox-secret',
                 AGENT_ADMIN_KEYS_0=ADMIN, AGENT_TOKENS_SECRETS_0='soak-token-secret-0123456789abcdef0123', AGENT_CMA_MODE='demo',
-                AGENT_NOTIFY_PERUSERPERDAY='100000')
+                AGENT_NOTIFY_PERUSERPERDAY='100000', AGENT_TURN_MAXUNASKEDPERHOUR='0')
 
 
 def healthy(name):

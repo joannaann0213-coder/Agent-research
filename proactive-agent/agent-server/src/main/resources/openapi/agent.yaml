@@ -1428,9 +1428,13 @@ paths:
       summary: Whether the agents' own work for a user rests now
       description: |
         Says whether what the user's agents would do unasked is put aside now, why, and how much
-        waits. It rests in the user's quiet hours (`quiet_hours`), and while what the user or the
-        application may cost in a day is reached (`daily_limit`). This is where to look when an
-        event was accepted and nothing came of it yet.
+        waits. It rests in the user's quiet hours (`quiet_hours`), while what the user or the
+        application may cost in a day is reached (`daily_limit`), and while the user's agents have
+        begun as many turns unasked within the hour as they may (`activity_limit`): that many, 60
+        unless the service is configured otherwise, is not what a user would want of their agents,
+        but agents that keep each other busy, or events without end. The application is told of it
+        with an `activity.limit` update. This is where to look when an event was accepted and
+        nothing came of it yet.
 
         What waits is not lost: once nothing holds it back, each agent gets what waited for it in
         one turn, told since when it waited, so that it leaves out what is out of date. Work that
@@ -3185,7 +3189,7 @@ components:
           type: string
         type:
           type: string
-          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed, spending.limit]
+          enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed, spending.limit, activity.limit]
         created_at:
           type: string
           format: date-time
@@ -3205,7 +3209,11 @@ components:
             `spending.limit`, that a limit on what the users cost in a day is near or reached:
             `scope` (`user` for the user's limit, `app` for the application's, told with the user
             whose turn brought it there), `level` (`near` or `reached`), `limit_usd` and
-            `spent_usd`. Told once a day for each level, and never to the user's own client.
+            `spent_usd`. Told once a day for each level, and never to the user's own client. For
+            `activity.limit`, that the user's agents began as many turns unasked within an hour as
+            they may, and that what they would do unasked is put aside for now: `limit`, the number
+            of turns, and `until`, when there is room for one again. Told once an hour at most, and
+            never to the user's own client.
 
     UpdatePage:
       type: object
@@ -3243,7 +3251,7 @@ components:
           type: array
           items:
             type: string
-            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed, spending.limit]
+            enum: [message.created, conversation.updated, action.created, action.resolved, run.failed, task.created, task.updated, preferences.updated, memory.changed, spending.limit, activity.limit]
           description: The types to deliver. All when absent.
         enabled:
           type: boolean
@@ -3706,16 +3714,18 @@ components:
           description: Whether what the user's agents would do unasked is put aside now.
         reason:
           type: string
-          enum: [quiet_hours, daily_limit]
+          enum: [quiet_hours, daily_limit, activity_limit]
           description: |
             Why: `quiet_hours` in the user's quiet hours, `daily_limit` while what the user or the
-            application may cost in a day is reached. Absent when it does not rest.
+            application may cost in a day is reached, `activity_limit` while the user's agents have
+            begun as many turns unasked within the hour as they may. Absent when it does not rest.
         until:
           type: string
           format: date-time
           description: |
-            When the service looks again at the earliest: the end of the quiet hours, or the next
-            full hour for a limit, which may hold on then. Absent when it does not rest.
+            When the service looks again at the earliest: the end of the quiet hours, the next
+            full hour for what the day may cost, which may hold on then, or the moment the hour
+            has room for another turn. Absent when it does not rest.
         waiting:
           type: integer
           format: int64

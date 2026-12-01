@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -224,8 +225,17 @@ public class HeldWork {
                         rs.getString("lane"), rs.getString("type"), rs.getString("payload"), Db.instant(rs, "held_at"),
                         rs.getString("waited_for")))
                 .list();
+        // Each line's work comes to one turn. Where the turns that nobody asked for are counted, only as many lines
+        // go on as the hour has room for, those that waited longest first: the others would be put aside again as
+        // soon as they came, and stay as they are until the next look.
+        OptionalInt room = pauses.room(appId, userId);
+        List<String> lines = waiting.stream().map(Waiting::mergeKey).distinct()
+                .limit(room.isPresent() ? room.getAsInt() : Long.MAX_VALUE).toList();
         int announced = 0;
         for (Waiting work : waiting) {
+            if (!lines.contains(work.mergeKey())) {
+                continue;
+            }
             JsonNode payload = InboxJson.mapper().readTree(work.payload());
             if (AppEvents.EVENT_TYPE.equals(work.type()) && !eventIsThere(appId, userId, payload.path("event_id").asString(null))) {
                 // The application keeps its records for a limited time, and this event has gone meanwhile.
@@ -246,8 +256,12 @@ public class HeldWork {
                     .payload(payload)
                     .build());
         }
-        jdbc.sql("UPDATE held_work SET released_at = :now WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL")
+        jdbc.sql("""
+                UPDATE held_work SET released_at = :now
+                 WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL AND merge_key IN (:lines)
+                """)
                 .param("now", Db.ts(now)).param("appId", appId).param("userId", userId)
+                .param("lines", lines.isEmpty() ? List.of("") : lines)
                 .update();
         if (announced > 0) {
             meters.counter("agent.work.resumed").increment(announced);

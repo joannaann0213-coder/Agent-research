@@ -209,7 +209,14 @@ what holds it back now, which `GET /v1/users/{user_id}/pause` shows, and whether
 quiet hours at any time. If it did, the turn that takes it up is asked to tell the user of all of it
 in one message. Where the service knows the user's time zone, a turn of an agent that can reach the
 user begins with what time it is for them, and within the quiet hours with a word to tell them only
-what cannot wait. Every `agent.held-work.recheck` the service looks at the users for whom that time has come,
+what cannot wait. The third thing that holds such work back needs no setting: a turn that nobody
+asked for is marked as that when it begins, and when a user's agents have begun
+`agent.turn.max-unasked-per-hour` of them within an hour, over all their lines, the next is put
+aside until the oldest of those is an hour ago. It bounds what agents that keep each other busy, or
+events without end, can do, however little a turn costs; the application is told with an
+`activity.limit` update, once an hour at most. Work that waited for it goes on for as many lines at
+a time as the hour has room for turns, so that what cannot run yet is not announced only to be put
+aside again. Every `agent.held-work.recheck` the service looks at the users for whom that time has come,
 and at those whose limits were changed. Where nothing holds a user's agents back any more it
 announces what waits for them to the Inbox anew, as events of the same lines; its rows stay as
 released for two days, so that a late delivery of the old run does not do the work a second time.
@@ -376,6 +383,7 @@ Every setting is under `agent.*` and can be set by environment variable.
 | `agent.turn.max-yields`, `yield-delay` | `2`, `5s` | How often a turn in the background gives way to a message of the user on its line, and for how long it stays out of the way; `0` turns it off |
 | `agent.turn.supersede-replies`, `max-superseded` | `main`, `5` | Whose reply is ended when the user writes again before it is there, so that one reply answers everything: `main` for the conversations of a main agent, `all`, or `none`; and how many replies in a row are ended before one is finished whatever comes |
 | `agent.turn.max-messages` | `50` | How many messages of the user one turn answers; what waits beyond that is the next turn's |
+| `agent.turn.max-unasked-per-hour` | `60` | How many turns the agents of one user may begin unasked within an hour, over all their lines; beyond it, what they would do unasked is put aside and the application is told. `0` for no limit |
 | `agent.turn.max-failures` | `2` | How many turns may fail on a message of the user before it is given up; until then it is answered with the next message, or with a retry |
 | `agent.memory.remind-at-tokens` | `150000` | How much a session that writes the memory may hold before it is asked, once, to note what matters about the user, ahead of the platform condensing it; keep it below that point, `0` never asks |
 | `agent.retention.interval` | `1h` | How often the records that applications keep for a limited time are swept |
@@ -409,7 +417,7 @@ numbers for an application and for a user ([Agent API](agent-api.md#statistics))
 | `agent_turn_cost_usd_total` | `kind` | What turns cost, in US dollars at list rates |
 | `agent_reply_wait_seconds` | none | From a user's oldest unanswered message to the reply |
 | `agent_turn_yields_total` | none | Turns in the background that gave way to a message of the user |
-| `agent_work_put_aside_total` | `reason` | Pieces of work that an agent would have done unasked, put aside: for `quiet_hours` or a `daily_limit` |
+| `agent_work_put_aside_total` | `reason` | Pieces of work that an agent would have done unasked, put aside: for `quiet_hours`, a `daily_limit` or the `activity_limit` |
 | `agent_work_resumed_total` | none | Pieces of such work that went on |
 
 Three ratios say most about a main agent. Turns in the background that end `silent`, out of all in

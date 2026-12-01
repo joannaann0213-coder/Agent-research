@@ -122,8 +122,8 @@ public class Outbound {
         if (Update.ACTION_CREATED.equals(update.type()) || Update.ACTION_RESOLVED.equals(update.type())) {
             return !"app".equals(update.data().path("approver").asString(""));
         }
-        if (Update.SPENDING_LIMIT.equals(update.type())) {
-            // What the users cost is the application's business.
+        if (Update.SPENDING_LIMIT.equals(update.type()) || Update.ACTIVITY_LIMIT.equals(update.type())) {
+            // What the users cost, and agents that had to be slowed down, are the application's business.
             return false;
         }
         if (Update.RUN_FAILED.equals(update.type())) {

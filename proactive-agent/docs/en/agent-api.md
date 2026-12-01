@@ -702,6 +702,14 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
   the spending calls counts only what a limit holds back.
 - A change of the quiet hours or of the time zone applies at once, also to what waits already: the
   service looks at it again within a minute (`agent.held-work.recheck`).
+- There is a third reason for `paused`, `activity_limit`, which no setting of the user or the
+  application turns on: the user's agents have begun as many turns unasked within the hour as they
+  may, 60 unless the service is configured otherwise (`agent.turn.max-unasked-per-hour`). That many
+  is not what a user wants of their agents; it is agents that keep each other busy, or events
+  without end. What they would do unasked is put aside until the hour has room again, and goes on
+  for as many of the user's lines at a time as there is room for. The application is told with an
+  `activity.limit` update, once an hour at most, with `limit` and `until`; the user's own client
+  never sees it. What the user asks for is neither counted nor held back.
 
 ## Limits
 
@@ -719,4 +727,5 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 | Instructions of a task, and a worker's report | 8,000 and 16,000 characters | `agent.tasks.max-instructions`, `max-report` |
 | Tasks of one main agent's conversation that wait for a confirmation, and for how long | 5, for 3 days | `agent.tasks.max-proposed`, `proposal-ttl` |
 | Tasks that start for one user without the user being asked | 10 in 24 hours | `agent.tasks.max-unasked-per-day` |
+| Turns that one user's agents begin unasked | 60 in an hour; `0` for no limit | `agent.turn.max-unasked-per-hour` |
 | Message text, event data | 32,000 characters, 16 KB | fixed |

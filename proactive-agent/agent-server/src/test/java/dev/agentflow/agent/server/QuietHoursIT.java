@@ -258,6 +258,7 @@ class QuietHoursIT extends AgentTestBase {
         assertThat(pause()).isEqualTo(new PauseView(true, "quiet_hours", EIGHT_IN_THE_MORNING, 2));
         assertThat(spending()).as("no limit holds anything back").extracting(UserSpendingView::paused, UserSpendingView::waiting)
                 .containsExactly(false, 0L);
+        assertThat(updates("activity.limit")).as("and nobody is told of agents that had to be slowed down").isEmpty();
         assertThat(acme.get("/v1/spending").as(AppSpendingView.class).waiting()).isZero();
 
         clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING.minusSeconds(60)));

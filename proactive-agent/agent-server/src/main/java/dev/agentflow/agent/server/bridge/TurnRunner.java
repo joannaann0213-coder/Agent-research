@@ -331,6 +331,8 @@ public class TurnRunner {
             // There is nothing more to do, and no turn was begun for it.
             return new Settlement.Done();
         }
+        // Whether the turn that begins now is one that nobody asked for: such turns are counted, for each user by the hour.
+        boolean unasked = false;
         if (fresh != null && run.mergeKey() != null && !pressing(fresh) && turns.find(run.runId()).isEmpty()) {
             // What an agent would do unasked waits while its own work for the user rests. A turn that has begun goes
             // on; whatever the user asked for or waits for runs, and so does what the application calls urgent.
@@ -345,14 +347,16 @@ public class TurnRunner {
                 tx.executeWithoutResult(status -> {
                     users.lock(run.tenantId(), run.inboxId());
                     heldWork.hold(run, pause.get());
+                    pauses.told(run.tenantId(), run.inboxId(), pause.get());
                 });
                 hooks.at(Point.PUT_ASIDE, run);
                 log.info("run {}: the agent's own work for the user rests ({}); it is put aside until {} at the earliest",
                         run.runId(), pause.get().reason(), pause.get().until());
                 return new Settlement.Done();
             }
+            unasked = true;
         }
-        Turn turn = turns.open(run, deadlineOf(run)).orElseThrow(() -> new StaleTurnException(run.runId(), run.epoch()));
+        Turn turn = turns.open(run, deadlineOf(run), unasked).orElseThrow(() -> new StaleTurnException(run.runId(), run.epoch()));
         if (Turns.DONE.equals(turn.state())) {
             return new Settlement.Done();
         }

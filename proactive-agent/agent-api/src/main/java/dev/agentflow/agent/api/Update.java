@@ -27,4 +27,5 @@ public record Update(String id, long seq, String userId, String type, Instant cr
     public static final String PREFERENCES_UPDATED = "preferences.updated";
     public static final String MEMORY_CHANGED = "memory.changed";
     public static final String SPENDING_LIMIT = "spending.limit";
+    public static final String ACTIVITY_LIMIT = "activity.limit";
 }

@@ -467,6 +467,7 @@ update, `task.created` or `task.updated`, except for the tasks of calls: see
 | Nobody confirms a proposed task | After 3 days the sweep closes it and records `task.updated`, so that the application that shows it knows; an attempt to confirm it then is refused |
 | The main agent proposes more and more | `delegate_task` is refused while 5 tasks wait for a confirmation |
 | A main agent that may start work unasked starts more and more | After 10 such tasks in 24 hours for one user, the next ones wait for the user's confirmation, authorisation or not |
+| The main agent and a worker keep each other busy: every report gets the worker more work | After 60 turns in an hour that nobody asked for (`agent.turn.max-unasked-per-hour`), over all of the user's lines, what the agents would do unasked is put aside until the hour has room again, and the application is told with an `activity.limit` update. The user is answered all the same |
 | The application sends events of more and more subjects | At 20 open tasks, the application's own task that has rested longest is closed to make room; when there is none, the event is refused with a 409 |
 | What the application scheduled for a worker cannot be handed to it, because its agent has become a main agent or no task can make room | A `run.failed` update tells the application; the schedule counts as having been due |
 | The service stops between handing a schedule to the worker and telling the Inbox | The run is delivered again and hands nothing over twice: a firing is one note of the task |
@@ -478,8 +479,8 @@ update, `task.created` or `task.updated`, except for the tasks of calls: see
 | The session of a call is lost while the call waits | The turn starts over in a new session. What was decided about the call stands for the same call there, so nobody is asked twice; a call that nobody had decided yet is put anew |
 | A turn that starts over delegates, notifies, writes to a worker or sets a follow-up otherwise than the first time | It is told what the first attempt did, which stands: no task is made twice, and what the user was sent is not lost |
 
-`CoordinatorIT`, `TaskConfirmationIT`, `AssignedTasksIT`, `YieldToTheUserIT`, `TheUserWritesAgainIT` and
-`CallRolesIT` have a test for each row.
+`CoordinatorIT`, `TaskConfirmationIT`, `AssignedTasksIT`, `YieldToTheUserIT`, `TheUserWritesAgainIT`,
+`CallRolesIT` and `RunawayIT` have a test for each row.
 
 ## Trust
 

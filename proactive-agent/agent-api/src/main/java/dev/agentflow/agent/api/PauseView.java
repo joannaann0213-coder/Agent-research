@@ -10,9 +10,12 @@ import java.time.Instant;
  *
  * @param paused whether it rests now
  * @param reason why: {@code quiet_hours} in the user's quiet hours, {@code daily_limit} while what the
- *     user or the application may cost in a day is reached; absent when it does not rest
- * @param until when the service looks again at the earliest: the end of the quiet hours, or the next
- *     full hour for a limit, which may hold on then; absent when it does not rest
+ *     user or the application may cost in a day is reached, {@code activity_limit} while the user's
+ *     agents have begun as many turns unasked within the hour as they may; absent when it does not
+ *     rest
+ * @param until when the service looks again at the earliest: the end of the quiet hours, the next
+ *     full hour for what the day may cost, which may hold on then, or the moment the hour has room
+ *     for another turn; absent when it does not rest
  * @param waiting how many pieces of work are put aside for the user now: they go on, in one turn for
  *     each agent's line, once nothing holds them back
  */
