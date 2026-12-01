@@ -88,8 +88,10 @@ public final class PlatformTools {
                 so themselves in the conversation, for example not to write at night; it works only in \
                 a turn that the user started. The hours are times where the user is, so the service has \
                 to know their time zone: pass it if you know it from them, and if the call says that it \
-                is missing, ask them where they are. Pass off to end the quiet hours. Tell the user \
-                what you have set.""",
+                is missing, ask them where they are. Pass off to end the quiet hours. When the user \
+                tells you where they are, or that they have moved or are travelling, pass time_zone \
+                alone: each of your turns then says what time it is for them, and their quiet hours \
+                move with them. Tell the user what you have set.""",
                 Json.STORED.readTree("""
                         {
                           "type": "object",
@@ -104,7 +106,7 @@ public final class PlatformTools {
                             },
                             "time_zone": {
                               "type": "string",
-                              "description": "Where the user is, as the name of a time zone such as Europe/Berlin. Leave it out when you do not know it."
+                              "description": "Where the user is, as the name of a time zone such as Europe/Berlin. Leave it out when you do not know it; pass it alone to record only where the user is."
                             },
                             "off": {
                               "type": "boolean",

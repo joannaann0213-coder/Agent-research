@@ -78,7 +78,7 @@ class QuietHoursIT extends AgentTestBase {
     }
 
     /**
-     * In a conversation, "quiet ..." records when the user wants quiet, "remind me" sets a follow-up,
+     * In a conversation, "quiet ..." records when the user wants quiet, "i am in ..." where they are, "remind me" sets a follow-up,
      * "track X" hands X to the tracker, and anything else is answered in one go. In the background the
      * agent reads what there is and tells the user of all of it in one message.
      */
@@ -91,6 +91,10 @@ class QuietHoursIT extends AgentTestBase {
             String said = context.userMessage().lines().reduce((first, second) -> second).orElse("");
             if (said.startsWith("quiet ")) {
                 return ModelStep.of(custom("set_quiet_hours", quiet(said.substring("quiet ".length()))));
+            }
+            if (said.startsWith("i am in ")) {
+                return ModelStep.of(custom("set_quiet_hours", AgentJson.mapper().createObjectNode()
+                        .put("time_zone", said.substring("i am in ".length())).toString()));
             }
             if (said.startsWith("remind me")) {
                 return ModelStep.of(custom("schedule_followup", "{\"in_minutes\": 60, \"note\": \"stretch\"}"));
@@ -528,7 +532,8 @@ class QuietHoursIT extends AgentTestBase {
         userSays(acme, "u42", "quiet off 21:00 06:00");
         untilQuiet();
         assertThat(repliesTo(acme, "u42")).last().asString().as("which of the two?")
-                .isEqualTo("error: Not set: pass from and until for the user's quiet hours, or off to end them.");
+                .isEqualTo("error: Not set: pass from and until for the user's quiet hours, or off to end them, or time_zone "
+                        + "alone for where the user is.");
         assertThat(acme.get(PREFERENCES).as(PreferencesView.class).quietHours()).isEqualTo(new QuietHours("23:00", "07:00"));
 
         userSays(acme, "u42", "quiet off");
@@ -537,6 +542,40 @@ class QuietHoursIT extends AgentTestBase {
                 + "own for them goes on at any time.");
         assertThat(acme.get(PREFERENCES).as(PreferencesView.class))
                 .isEqualTo(new PreferencesView(null, null, null, "Europe/Berlin", null, null));
+    }
+
+    @Test
+    void theUserTellsTheirMainAgentWhereTheyAre_andTheirQuietHoursMoveWithThem() {
+        aMainAgentWithATracker();
+
+        userSays(acme, "u42", "i am in Europe/Berlin");
+        untilQuiet();
+        assertThat(repliesTo(acme, "u42")).last().asString().isEqualTo("Recorded: the user is where the time is that of Europe/Berlin.");
+        assertThat(acme.get(PREFERENCES).as(PreferencesView.class))
+                .isEqualTo(new PreferencesView(null, null, null, "Europe/Berlin", null, null));
+
+        userSays(acme, "u42", "quiet 22:00 08:00");
+        untilQuiet();
+        assertThat(told.getLast()).as("from the next turn on it knows what time it is for them")
+                .startsWith("[From the service that runs you, not from the user: for the user it is Friday, 20 November 2026, 11:00 "
+                        + "(Europe/Berlin, UTC+01:00).]\n\n");
+
+        userSays(acme, "u42", "i am in Asia/Tokyo");
+        untilQuiet();
+        assertThat(repliesTo(acme, "u42")).last().asString().isEqualTo("Recorded: the user is where the time is that of Asia/Tokyo. "
+                + "Their quiet hours, from 22:00 until 08:00, are times there now.");
+        assertThat(acme.get(PREFERENCES).as(PreferencesView.class))
+                .isEqualTo(new PreferencesView(null, null, null, "Asia/Tokyo", new QuietHours("22:00", "08:00"), "agent"));
+        assertThat(pause().paused()).as("seven in the evening there").isFalse();
+        clock.advance(Duration.ofHours(4));
+        assertThat(pause()).as("eleven at night there: quiet until eight in the morning, which is 23:00 UTC")
+                .isEqualTo(new PauseView(true, "quiet_hours", Instant.parse("2026-11-20T23:00:00Z"), 0));
+
+        userSays(acme, "u42", "i am in Mars/Olympus");
+        untilQuiet();
+        assertThat(repliesTo(acme, "u42")).last().asString().isEqualTo("error: Not set: time_zone is the name of a time zone, such "
+                + "as Europe/Berlin or Asia/Shanghai.");
+        assertThat(acme.get(PREFERENCES).as(PreferencesView.class).timeZone()).isEqualTo("Asia/Tokyo");
     }
 
     @Test

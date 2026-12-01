@@ -1365,9 +1365,9 @@ paths:
         so, and tells the user only what cannot wait. A change of the quiet hours or of the time
         zone applies at once, also to what waits already.
 
-        An API key or the user's own token may call this. The main agent sets quiet hours too,
-        when the user tells it so in the conversation. A change is recorded as a
-        `preferences.updated` update.
+        An API key or the user's own token may call this. The main agent sets quiet hours too, and
+        where the user is, when the user tells it so in the conversation. A change is recorded as
+        a `preferences.updated` update.
       requestBody:
         required: true
         content:
