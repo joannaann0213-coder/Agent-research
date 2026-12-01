@@ -37,13 +37,20 @@ public class PreferencesController {
         this.heldWork = heldWork;
     }
 
-    /** Whether the agents' own work for the user rests now, why, and how much waits for it. */
+    /**
+     * Whether the agents' own work for the user rests now, why, and how much waits for it. The user's
+     * own client is told why only when it is the user's quiet hours: what a user may cost, and agents
+     * that had to be slowed down, are the application's business.
+     */
     @GetMapping("/pause")
     public PauseView pause(Caller caller, @PathVariable String userId) {
         String appId = caller.requireAppOrUser(userId);
         Names.userId(userId);
+        boolean forTheUser = caller.kind() == Caller.Kind.USER;
         long waiting = heldWork.waiting(appId, userId);
-        return pauses.of(appId, userId).map(pause -> new PauseView(true, pause.reason(), pause.until(), waiting))
+        return pauses.of(appId, userId)
+                .map(pause -> new PauseView(true, forTheUser && !Pauses.QUIET.equals(pause.reason()) ? null : pause.reason(),
+                        pause.until(), waiting))
                 .orElse(new PauseView(false, null, null, waiting));
     }
 

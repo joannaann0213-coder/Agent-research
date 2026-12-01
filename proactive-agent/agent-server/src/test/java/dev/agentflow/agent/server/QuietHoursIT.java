@@ -3,6 +3,7 @@ package dev.agentflow.agent.server;
 import static dev.agentflow.agent.cma.fake.ModelStep.custom;
 import static dev.agentflow.agent.cma.fake.ModelStep.say;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import dev.agentflow.agent.api.AgentJson;
 import dev.agentflow.agent.api.AgentProfileRequest;
@@ -26,8 +27,10 @@ import dev.agentflow.agent.cma.fake.ModelContext;
 import dev.agentflow.agent.cma.fake.ModelStep;
 import dev.agentflow.agent.cma.fake.ToolOutcome;
 import dev.agentflow.agent.server.app.HeldWork;
+import dev.agentflow.agent.server.bridge.TurnHooks.Point;
 import dev.agentflow.agent.server.support.AgentTestBase;
 import dev.agentflow.agent.server.support.EmbeddedInbox;
+import dev.agentflow.agent.server.support.SimulatedCrash;
 import dev.agentflow.agent.server.support.TestApi;
 import dev.agentflow.inbox.server.timer.TimerScheduler;
 import java.math.BigDecimal;
@@ -264,6 +267,8 @@ class QuietHoursIT extends AgentTestBase {
         assertThat(read).as("neither is looked at in the night").hasSize(1);
         assertThat(repliesTo(acme, "u42")).containsExactly("News: order.created");
         assertThat(pause()).isEqualTo(new PauseView(true, "quiet_hours", EIGHT_IN_THE_MORNING, 2));
+        assertThat(user(acme, "u42").get("/v1/users/u42/pause").as(PauseView.class)).as("the user's own client sees the same")
+                .isEqualTo(pause());
         assertThat(spending()).as("no limit holds anything back").extracting(UserSpendingView::paused, UserSpendingView::waiting)
                 .containsExactly(false, 0L);
         assertThat(updates("activity.limit")).as("and nobody is told of agents that had to be slowed down").isEmpty();
@@ -453,6 +458,30 @@ class QuietHoursIT extends AgentTestBase {
 
         assertThat(read).hasSize(2);
         assertThat(told.getLast()).as("not since eight, when it was put aside the second time")
+                .contains("Some of this has waited since Friday, 20 November 2026, 23:30 (the user's time), through the user's "
+                        + "quiet hours, which are over now.");
+    }
+
+    @Test
+    void aTurnThatStartsOverInTheMorning_stillKnowsThatItsWorkWaitedThroughTheNight() {
+        anAgent();
+        quietAtNight();
+        clock.advance(UNTIL_LATE_EVENING);
+        event("order.shipped", "order-1", null);
+        untilQuiet();
+        clock.advance(Duration.between(clock.now(), EIGHT_IN_THE_MORNING));
+        assertThat(heldWork.releaseDue(100)).isEqualTo(1);
+        deliver();
+        // The worker dies when the turn has put on record what it works on, and before the agent hears of it.
+        hooks.crashAt(Point.WORK_RECORDED);
+        assertThatThrownBy(() -> worker.runOnce()).isInstanceOf(SimulatedCrash.class);
+        assertThat(told).isEmpty();
+
+        leaseRunsOut();
+        untilQuiet();
+
+        assertThat(read).containsExactly(List.of("order.shipped"));
+        assertThat(told).hasSize(1).first().asString()
                 .contains("Some of this has waited since Friday, 20 November 2026, 23:30 (the user's time), through the user's "
                         + "quiet hours, which are over now.");
     }

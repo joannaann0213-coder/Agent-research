@@ -1441,7 +1441,9 @@ paths:
         waited for more than a week is given up. What the user asks for or waits for is never put
         aside, and neither is an event with the priority `urgent`.
 
-        An API key or the user's own token may call this.
+        An API key or the user's own token may call this. The user's own client is told the reason
+        only when it is the user's quiet hours: what a user may cost, and agents that had to be
+        slowed down, are the application's business.
       responses:
         '200':
           description: Whether it rests, and what waits.
@@ -3718,7 +3720,8 @@ components:
           description: |
             Why: `quiet_hours` in the user's quiet hours, `daily_limit` while what the user or the
             application may cost in a day is reached, `activity_limit` while the user's agents have
-            begun as many turns unasked within the hour as they may. Absent when it does not rest.
+            begun as many turns unasked within the hour as they may. Absent when it does not rest,
+            and for the user's own client unless it is `quiet_hours`.
         until:
           type: string
           format: date-time

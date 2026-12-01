@@ -700,8 +700,9 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 - `GET /v1/users/{user_id}/pause` says whether the agents' own work for the user rests now:
   `paused`, the `reason` (`quiet_hours` or `daily_limit`), `until` when the service looks again at
   the earliest, and `waiting`, how many pieces of work are put aside. Look here when an event was
-  accepted and nothing came of it yet. An API key or the user's own token may call it. `waiting` in
-  the spending calls counts only what a limit holds back.
+  accepted and nothing came of it yet. An API key or the user's own token may call it; the user's
+  own client is told the reason only when it is their quiet hours. `waiting` in the spending calls
+  counts only what a limit holds back.
 - A change of the quiet hours or of the time zone applies at once, also to what waits already: the
   service looks at it again within a minute (`agent.held-work.recheck`).
 - There is a third reason for `paused`, `activity_limit`, which no setting of the user or the

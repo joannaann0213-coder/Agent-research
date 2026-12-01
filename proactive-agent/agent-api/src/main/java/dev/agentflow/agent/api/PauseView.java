@@ -12,7 +12,7 @@ import java.time.Instant;
  * @param reason why: {@code quiet_hours} in the user's quiet hours, {@code daily_limit} while what the
  *     user or the application may cost in a day is reached, {@code activity_limit} while the user's
  *     agents have begun as many turns unasked within the hour as they may; absent when it does not
- *     rest
+ *     rest, and for the user's own client unless it is the quiet hours
  * @param until when the service looks again at the earliest: the end of the quiet hours, the next
  *     full hour for what the day may cost, which may hold on then, or the moment the hour has room
  *     for another turn; absent when it does not rest

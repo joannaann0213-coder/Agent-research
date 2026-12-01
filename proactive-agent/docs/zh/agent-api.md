@@ -550,8 +550,8 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 - 服务知道用户在哪里之后，不管有没有静默时段，agent 的每个回合开头都会说明用户当地现在几点：这样“明天九点”指的就是用户的九点。
   用户说了自己在哪里、或者正在出差旅行时，主 agent 会自己记下来；静默时段是用户当地的时间，会跟着用户走。
 - `GET /v1/users/{user_id}/pause` 说明 agent 为这个用户主动做的事现在是否停着：`paused`、原因 `reason`（`quiet_hours` 或 `daily_limit`）、服务最早什么时候再看
-  `until`，以及有多少份工作放在一边 `waiting`。事件已被接受却迟迟没有动静时，先看这里。API key 和用户自己的 token 都能调用。花费接口里的 `waiting`
-  只统计被上限挡住的。
+  `until`，以及有多少份工作放在一边 `waiting`。事件已被接受却迟迟没有动静时，先看这里。API key 和用户自己的 token 都能调用；用户自己的客户端只有在原因是静默时段时才会看到
+  `reason`。花费接口里的 `waiting` 只统计被上限挡住的。
 - 静默时段或时区一改就生效，对已经在等的工作也一样：服务会在一分钟内（`agent.held-work.recheck`）重新查看。
 - `paused` 还有第三种原因 `activity_limit`，它不由用户或应用的任何设置开启：这个用户的 agent 在一小时内主动开始的回合数已经到了上限，默认 60
   个（`agent.turn.max-unasked-per-hour`）。用户不会想要 agent 忙成这样；这是 agent 之间互相来回触发，或者事件没完没了。它们主动要做的事先放在一边，

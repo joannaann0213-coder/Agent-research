@@ -172,6 +172,8 @@ class RunawayIT extends AgentTestBase {
             assertThat(update.data().path("until").asString()).isEqualTo(roomAgain.toString());
         });
         assertThat(told(user(acme, "u42"))).as("the user's own client is not").isEmpty();
+        assertThat(user(acme, "u42").get("/v1/users/u42/pause").as(PauseView.class)).as("nor why their agents rest")
+                .isEqualTo(new PauseView(true, null, roomAgain, 2));
 
         clock.advance(Duration.between(clock.now(), roomAgain.minusSeconds(60)));
         assertThat(heldWork.releaseDue(100)).as("a minute before").isZero();
