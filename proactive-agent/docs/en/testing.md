@@ -294,6 +294,14 @@ permission policy of its own, that a session says when the platform has condense
 and that a session says what it has cost. The undo button and the limits on what users cost are
 built on these and on what was checked before; neither has been run with the model.
 
+What came after that needs nothing new of the platform, and has not been run with the model
+either: how pressing an event is, the quiet hours, and the count of turns that nobody asked for
+are decided by this service before a turn begins. What the model makes of what it is told then has
+only been scripted: that it reads the time of the user's day at the start of a turn and reckons
+with it, that in the quiet hours it tells the user only what cannot wait, that after them it puts
+what waited into one message, and that it records the hours with `set_quiet_hours` when the user
+says so and asks where they are when it has to.
+
 ## What is not tested
 
 - Roadmap stage M2 (F11) is not built.
