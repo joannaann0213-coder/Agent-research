@@ -139,6 +139,9 @@ class QuietHoursIT extends AgentTestBase {
     private static String quiet(String wanted) {
         ObjectNode input = AgentJson.mapper().createObjectNode();
         String[] words = wanted.split(" ");
+        if ("somehow".equals(words[0])) {
+            return input.toString();
+        }
         if ("off".equals(words[0])) {
             input.put("off", true);
             if (words.length == 1) {
@@ -535,6 +538,11 @@ class QuietHoursIT extends AgentTestBase {
                 .isEqualTo("error: Not set: pass from and until for the user's quiet hours, or off to end them, or time_zone "
                         + "alone for where the user is.");
         assertThat(acme.get(PREFERENCES).as(PreferencesView.class).quietHours()).isEqualTo(new QuietHours("23:00", "07:00"));
+
+        userSays(acme, "u42", "quiet somehow");
+        untilQuiet();
+        assertThat(repliesTo(acme, "u42")).last().asString().as("a call that says nothing")
+                .startsWith("error: Not set: pass from and until for the user's quiet hours, or off to end them, or time_zone");
 
         userSays(acme, "u42", "quiet off");
         untilQuiet();
