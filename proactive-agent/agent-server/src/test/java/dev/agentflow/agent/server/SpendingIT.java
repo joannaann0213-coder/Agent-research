@@ -118,6 +118,10 @@ class SpendingIT extends AgentTestBase {
                         return ModelStep.of(custom("notify_user", "{\"text\": \"" + report.path("text").asString() + "\"}"));
                     }
                 }
+                if (waiting.path("events").path(0).path("data").path("later").asBoolean(false)) {
+                    // Nothing to do yet: it will look again in an hour, of its own accord.
+                    return ModelStep.of(custom("schedule_followup", "{\"in_minutes\": 60, \"note\": \"look again\"}"));
+                }
                 if (waiting.path("followups").size() > 0) {
                     // What it promised, it does: it tells the user, and sends the mail that was to go out then.
                     return ModelStep.of(custom("notify_user", "{\"text\": \"As promised: "
@@ -458,6 +462,8 @@ class SpendingIT extends AgentTestBase {
         assertThat(count("SELECT count(*) FROM held_work")).isEqualTo(1);
 
         acme.delete("/v1/users/u42").as(Object.class);
+        clock.advance(Duration.ofHours(24));
+        assertThat(lookAgain()).as("nothing more is done for a user who is being deleted").isZero();
         erasure.runOnce(100);
 
         assertThat(acme.get("/v1/users/u42").status()).isEqualTo(404);
@@ -651,6 +657,25 @@ class SpendingIT extends AgentTestBase {
                 .as("and not counted against what the user may be sent unasked").isTrue();
         assertThat(cma.executions()).as("the user is not there: sending waits for them").isEmpty();
         assertThat(count("SELECT count(*) FROM action WHERE status = 'pending'")).isEqualTo(1);
+    }
+
+    @Test
+    void aFollowUpThatTheAgentSetOfItsOwnAccord_waitsLikeAnyWorkOfItsOwn() {
+        anAgent();
+        limits(null, "0.30");
+        acme.post("/v1/users/u42/events", new PostEventRequest(null, "order.delayed", "order-1", null, null,
+                AgentJson.mapper().readTree("{\"later\": true}"), null)).as(Object.class);
+        untilQuiet();
+        assertThat(jdbc.sql("SELECT asked FROM schedule").query(Boolean.class).single()).as("nobody asked for it").isFalse();
+        assertThat(spendingOf("u42").paused()).as("reading, setting the follow-up and ending the turn").isTrue();
+
+        clock.advance(Duration.ofMinutes(60));
+        EmbeddedInbox.bean(TimerScheduler.class).runOnce();
+        untilQuiet();
+
+        assertThat(background("u42")).as("the follow-up waits for the day").isEqualTo(1);
+        assertThat(spendingOf("u42").waiting()).isEqualTo(1);
+        assertThat(repliesTo(acme, "u42")).isEmpty();
     }
 
     @Test

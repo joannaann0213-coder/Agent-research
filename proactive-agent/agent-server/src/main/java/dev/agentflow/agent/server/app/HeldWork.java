@@ -159,7 +159,13 @@ public class HeldWork {
                 .list();
         int released = 0;
         for (Of user : free) {
-            released += tx.execute(status -> release(user.appId(), user.userId()));
+            try {
+                released += tx.execute(status -> release(user.appId(), user.userId()));
+            } catch (RuntimeException e) {
+                // One user's trouble, such as a user who was deleted a moment ago, does not keep the others waiting.
+                log.warn("user {} of {}: what waits for the day could not be announced now: {}", user.userId(), user.appId(),
+                        e.toString());
+            }
         }
         return released;
     }
