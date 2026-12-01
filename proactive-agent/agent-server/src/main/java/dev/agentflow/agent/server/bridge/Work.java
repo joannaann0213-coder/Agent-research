@@ -33,10 +33,9 @@ sealed interface Work {
      *     it how its tasks stand. Everything that no turn of it has been given yet, not only what woke
      *     this one; empty on any other line
      * @param undos what the user asked, with the undo button of a notification, to have undone
-     * @param waitedSince when some of it was put aside because the user's day had cost what it may;
-     *     {@code null} when none of it waited
+     * @param waited since when, and why, some of it was put aside; {@code null} when none of it waited
      */
-    record Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports, List<Undo> undos, Instant waitedSince)
+    record Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports, List<Undo> undos, Waited waited)
             implements Work {
 
         Task(List<AppEvent> events, List<Due> due, List<Tasks.Report> reports) {
@@ -85,10 +84,9 @@ sealed interface Work {
      *
      * @param notes what the main agent sent and this turn is given; empty when only a follow-up is due
      * @param due the worker's own follow-ups that are due
-     * @param waitedSince when some of it was put aside because the user's day had cost what it may;
-     *     {@code null} when none of it waited
+     * @param waited since when, and why, some of it was put aside; {@code null} when none of it waited
      */
-    record Job(Tasks.Task task, List<Tasks.Note> notes, List<Due> due, Instant waitedSince) implements Work {
+    record Job(Tasks.Task task, List<Tasks.Note> notes, List<Due> due, Waited waited) implements Work {
 
         Job(Tasks.Task task, List<Tasks.Note> notes, List<Due> due) {
             this(task, notes, due, null);
@@ -98,6 +96,16 @@ sealed interface Work {
         int chain() {
             return Work.chain(due);
         }
+    }
+
+    /**
+     * That work was put aside for a while, because the agent's own work for the user rested.
+     *
+     * @param since when the oldest of it was put aside
+     * @param throughQuietHours whether it rested for the user's quiet hours, which are over now,
+     *     rather than for anything else
+     */
+    record Waited(Instant since, boolean throughQuietHours) {
     }
 
     /**

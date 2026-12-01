@@ -28,6 +28,7 @@ public final class PlatformTools {
     public static final String DELEGATE_TASK = "delegate_task";
     public static final String START_TASK = "start_task";
     public static final String SET_PROACTIVITY = "set_proactivity";
+    public static final String SET_QUIET_HOURS = "set_quiet_hours";
     public static final String MESSAGE_WORKER = "message_worker";
     public static final String LIST_TASKS = "list_tasks";
     public static final String CLOSE_TASK = "close_task";
@@ -77,6 +78,39 @@ public final class PlatformTools {
                             }
                           },
                           "required": ["level"],
+                          "additionalProperties": false
+                        }""")));
+        tools.add(new AgentSpec.CustomTool(SET_QUIET_HOURS, """
+                Records the hours of the user's day in which they do not want to hear from you unasked, \
+                such as the night. In those hours your work of your own for them rests: what comes in \
+                waits, and you get all of it in one turn when the hours are over. What the user asked \
+                you for, and what cannot wait, is not held back. Call it only when the user tells you \
+                so themselves in the conversation, for example not to write at night; it works only in \
+                a turn that the user started. The hours are times where the user is, so the service has \
+                to know their time zone: pass it if you know it from them, and if the call says that it \
+                is missing, ask them where they are. Pass off to end the quiet hours. Tell the user \
+                what you have set.""",
+                Json.STORED.readTree("""
+                        {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string",
+                              "description": "When the quiet hours begin, on a 24-hour clock, such as 22:00."
+                            },
+                            "until": {
+                              "type": "string",
+                              "description": "When they end, such as 08:00. Hours that begin in the evening end on the next morning."
+                            },
+                            "time_zone": {
+                              "type": "string",
+                              "description": "Where the user is, as the name of a time zone such as Europe/Berlin. Leave it out when you do not know it."
+                            },
+                            "off": {
+                              "type": "boolean",
+                              "description": "True to end the quiet hours: the user wants to hear from you at any time again."
+                            }
+                          },
                           "additionalProperties": false
                         }""")));
         if (delegates(coordinator)) {

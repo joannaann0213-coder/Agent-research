@@ -291,7 +291,7 @@ curl -s -X PUT $API/v1/users/u42/credentials/notes -H "Authorization: Bearer $KE
 就可以自己先做，再告诉用户。
 
 服务给每个 agent 四个自带工具：`read_events`、`notify_user`、`ask_user` 和 `schedule_followup`；主 agent 另有五个用来交出工作的工具：`delegate_task`、`start_task`、`message_worker`、`list_tasks`
-和 `close_task`，另外还有 `set_proactivity`。正在进行的会话在下一轮采用改过的配置，换到一个新的 session，被告知之前说过的内容，并拿到服务记录在案的 agent 的工作内容。
+和 `close_task`，另外还有 `set_proactivity` 和 `set_quiet_hours`。正在进行的会话在下一轮采用改过的配置，换到一个新的 session，被告知之前说过的内容，并拿到服务记录在案的 agent 的工作内容。
 
 ## Agent 记住了什么
 
@@ -412,7 +412,8 @@ curl -s -X PUT $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
   决定。
 - `PUT /v1/users/{user_id}/preferences` 用 `proactivity` 设置用户想要主 agent 多主动：`proactive`
   是起始档，随时向用户通报进展；`balanced` 只说需要用户做的事和结果；`quiet` 只说关键的，而且不提任何建议。用户的客户端可以设，用户也可以直接告诉主
-  agent；每次变化是一条 `preferences.updated` 更新。每一档具体改变什么，见[主 agent 与 worker](main-agent.md#主动程度)。
+  agent；每次变化是一条 `preferences.updated` 更新。每一档具体改变什么，见[主 agent 与 worker](main-agent.md#主动程度)。对同一路径调用 `PATCH`
+  可以设置用户所在的时区和[静默时段](#静默时段)。
 
 演示模式下，脚本会把用户写在 `task:` 后面的内容交出去，一轮里每条这样的消息各成一个任务，worker 回答说做完了；事件的数据里如果有一段文字 `task`，脚本会自己提出做这件事；指明 worker
 的事件或定时计划由 worker 处理，它的汇报由主 agent 转告用户。任务的文字里有 "needs approval" 时，带工具服务器的 worker
@@ -518,6 +519,39 @@ curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
   `level` 是 `near` 或 `reached`，并带有 `limit_usd` 和 `spent_usd`。应用的总上限，随着让它到达上限的那一轮所属的用户发出。用户自己的客户端永远看不到这些更新，
   也不能调用这些花费接口。
 - 应用的两个上限只能由运维方设置（`daily_limit_usd` 和 `user_daily_limit_usd`，`0` 表示不设）；`GET /v1/admin/apps/{app_id}/spending` 让运维方看到这一天的情况。
+
+## 静默时段
+
+用户可以有一天里不想被 agent 主动打扰的时段，多数人是夜里。没人设过就没有：可以由应用设、由用户在自己的客户端里设，或者用户在对话里告诉主 agent，由它记下来。
+时段是用户当地的时间，所以服务要先知道用户在哪里。
+
+```bash
+# 用户在柏林，晚上十点到早上八点不想被打扰。
+curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"time_zone": "Europe/Berlin", "quiet_hours": {"from": "22:00", "until": "08:00"}}'
+
+# 不再有静默时段。用户所在的时区仍然保留。
+curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"quiet_hours": null}'
+
+# agent 为这个用户主动做的事现在是否停着、为什么、有多少在等？
+curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
+```
+
+- `PATCH /v1/users/{user_id}/preferences` 只改请求里写到的设置，其余不动；字段传 `null` 就是取消这项设置。`time_zone` 是时区名。`quiet_hours` 有
+  `from` 和 `until`，24 小时制，晚上开始的时段在第二天早上结束。静默时段需要时区，可以先设，也可以一起设。API key 和用户自己的 token 都能调用；
+  `quiet_hours_set_by` 说明最后是谁设的：`user`、`app` 或 `agent`。每次变化是一条 `preferences.updated` 更新。
+- 在静默时段里，agent 主动要做的事先放在一边，做法和到了[费用上限](#用户可以花多少)时一样：不是 `urgent` 的事件、到点的定时计划和跟进，以及没人要求过的任务上的
+  worker 回合。什么都不会丢。时段结束后，主 agent 在一个回合里拿到等着的全部内容，被告知它们从什么时候开始等的；需要告诉用户的话，合成一条消息。
+  不是主 agent 的 agent 按主题各有一条工作线，各自拿到自己那条线上等着的内容。
+- 用户要求的事任何时候都照常进行：用户的会话、用户要求的任务、用户要的提醒。应用标为 `urgent` 的事件也一样。在静默时段里运行的回合会被告知现在是静默时段，
+  并且只把等不到时段结束的事告诉用户。
+- 服务知道用户在哪里之后，不管有没有静默时段，agent 的每个回合开头都会说明用户当地现在几点：这样“明天九点”指的就是用户的九点。
+- `GET /v1/users/{user_id}/pause` 说明 agent 为这个用户主动做的事现在是否停着：`paused`、原因 `reason`（`quiet_hours` 或 `daily_limit`）、服务最早什么时候再看
+  `until`，以及有多少份工作放在一边 `waiting`。事件已被接受却迟迟没有动静时，先看这里。API key 和用户自己的 token 都能调用。花费接口里的 `waiting`
+  只统计被上限挡住的。
+- 静默时段或时区一改就生效，对已经在等的工作也一样：服务会在一分钟内（`agent.held-work.recheck`）重新查看。
 
 ## 限制
 

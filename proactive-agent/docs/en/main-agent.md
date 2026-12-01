@@ -373,6 +373,11 @@ turn. The level changes how often it works and how much it says, never what it k
   application can set it for them. The main agent cannot set it on what it reads in the background.
 - **How the main agent knows.** The service says it in one sentence with every turn in the
   background, so a change holds from the next turn on.
+- **When the user wants quiet.** Apart from the level, a user can have
+  [quiet hours](agent-api.md#quiet-hours): in them the main agent's own work rests, and comes to it
+  in one turn when they are over. The user sets them with their own client, or tells the main
+  agent, which records them with `set_quiet_hours` and asks where the user is when the service does
+  not know.
 - **What the service sees to itself.** Which notes wake the main agent, how many notifications a day
   brings, and that a user who wants it quiet is offered nothing. How it words what it tells the user
   is the model's.
@@ -421,6 +426,7 @@ The requirement was checked against the design case by case. "New" marks what th
 | `list_tasks` | The open tasks, its own and the application's: their state, who started each, what its worker waits for, and the latest word from each. Also what the application has scheduled for the workers | Not there |
 | `close_task` | Ends a task. A turn of the worker that is under way stops, and what it waits for is withdrawn | Not there |
 | `set_proactivity` | Records how forward the user wants it, when the user says so in the conversation | Not there |
+| `set_quiet_hours` | Records the hours in which the user does not want to hear from it unasked, or ends them, when the user says so in the conversation | Not there |
 | `read_events` | Events, due follow-ups and what workers have for it | What the main agent sent, and its own due follow-ups |
 | `notify_user`, `ask_user` | `notify_user` as for every agent; `ask_user` asks without waiting, see [Asking the user](#asking-the-user) | Refused: a worker reports to the main agent, which decides what the user hears |
 | `schedule_followup` | As for every agent | Wakes the worker later, on the same task |

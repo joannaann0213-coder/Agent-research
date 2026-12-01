@@ -381,7 +381,9 @@ Events of one `subject` are handled one after the other by an agent that remembe
 What it tells the user arrives as a message with `kind: notification`, in the conversation that
 `conversation_id` names (`default` unless named). `deliver_at` holds an event back until its time,
 and `priority` says how pressing it is: `urgent` for what cannot wait, `low` for what can be handled
-with the user's next batch.
+with the user's next batch. Tell the service where a user is and when they want quiet, with
+`PATCH /v1/users/{user_id}/preferences`, and what is not urgent waits for the end of their
+[quiet hours](agent-api.md#quiet-hours).
 
 What the agent did on its own and can be undone, that is with a tool that its server lists in
 `reversible_tools`, it reports with `undo: available` on the notification. Show an undo button with

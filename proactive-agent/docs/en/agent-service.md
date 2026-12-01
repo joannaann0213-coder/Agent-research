@@ -202,7 +202,14 @@ aside in the service's own table `held_work`, and the run is acknowledged; no tu
 it. A run that waited in the Inbox would be handed back only so often before the Inbox gave it up,
 and would hold up whatever else comes in on its line, the report of a task that the user asked for
 among it. Each piece that waits says why, and when to look again: for a limit, when the next hour
-begins. Every `agent.held-work.recheck` the service looks at the users for whom that time has come,
+begins; for the user's quiet hours, when they end. A user's quiet hours hold the same work back in
+the same way, and are looked at first, because they say the most about when the work goes on. What
+holds a piece back may change while it waits, a limit after the night for instance: each piece says
+what holds it back now, which `GET /v1/users/{user_id}/pause` shows, and whether it waited through
+quiet hours at any time. If it did, the turn that takes it up is asked to tell the user of all of it
+in one message. Where the service knows the user's time zone, a turn of an agent that can reach the
+user begins with what time it is for them, and within the quiet hours with a word to tell them only
+what cannot wait. Every `agent.held-work.recheck` the service looks at the users for whom that time has come,
 and at those whose limits were changed. Where nothing holds a user's agents back any more it
 announces what waits for them to the Inbox anew, as events of the same lines; its rows stay as
 released for two days, so that a late delivery of the old run does not do the work a second time.
@@ -402,6 +409,8 @@ numbers for an application and for a user ([Agent API](agent-api.md#statistics))
 | `agent_turn_cost_usd_total` | `kind` | What turns cost, in US dollars at list rates |
 | `agent_reply_wait_seconds` | none | From a user's oldest unanswered message to the reply |
 | `agent_turn_yields_total` | none | Turns in the background that gave way to a message of the user |
+| `agent_work_put_aside_total` | `reason` | Pieces of work that an agent would have done unasked, put aside: for `quiet_hours` or a `daily_limit` |
+| `agent_work_resumed_total` | none | Pieces of such work that went on |
 
 Three ratios say most about a main agent. Turns in the background that end `silent`, out of all in
 the background: how much it is woken for nothing. `superseded` chats out of all chats: how often

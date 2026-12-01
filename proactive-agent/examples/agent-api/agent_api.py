@@ -152,6 +152,25 @@ class AgentApi:
         """A limit of the user's own on what their agents may cost in a day; 0 takes it away."""
         return self.request("PATCH", f"/v1/users/{user_id}/spending", {"daily_limit_usd": daily_limit_usd})
 
+    def preferences(self, user_id: str) -> dict:
+        """What the user wants of their agents: how forward, where they are, and when they want quiet."""
+        return self.request("GET", f"/v1/users/{user_id}/preferences")
+
+    def set_quiet_hours(self, user_id: str, time_zone: str | None, start: str | None, end: str | None = None) -> dict:
+        """
+        Sets the hours of the user's day in which they do not want to hear from their agents unasked, such as
+        "22:00" until "08:00" in "Europe/Berlin"; with no start, takes them away. A time zone that is left out
+        stays as it is.
+        """
+        change: dict[str, Any] = {"quiet_hours": {"from": start, "until": end} if start else None}
+        if time_zone:
+            change["time_zone"] = time_zone
+        return self.request("PATCH", f"/v1/users/{user_id}/preferences", change)
+
+    def pause(self, user_id: str) -> dict:
+        """Whether the agents' own work for the user rests now, why, and how much waits for it."""
+        return self.request("GET", f"/v1/users/{user_id}/pause")
+
     def stream(self, user_id: str, after: int | None = None) -> Iterator[dict]:
         """The user's updates as they happen, from server-sent events. Ends when the server ends the connection."""
         path = f"/v1/users/{user_id}/stream" + (f"?after={after}" if after is not None else "")

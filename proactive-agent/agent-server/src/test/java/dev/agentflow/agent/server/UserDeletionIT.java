@@ -86,6 +86,8 @@ class UserDeletionIT extends AgentTestBase {
         assertThat(refused.body().path("detail").asString()).contains("is being deleted");
         assertThat(acme.post("/v1/users/u42/tokens", null).status()).isEqualTo(409);
         assertThat(acme.put("/v1/users/u42/preferences", new PreferencesRequest("quiet")).status()).isEqualTo(409);
+        assertThat(acme.patch("/v1/users/u42/preferences", dev.agentflow.agent.api.AgentJson.mapper()
+                .readTree("{\"time_zone\": \"Europe/Berlin\"}")).status()).isEqualTo(409);
         assertThat(acme.put("/v1/users/u42/credentials/calendar", new McpCredentialRequest("https://mcp.calendar.example/mcp",
                 "another-token", null)).status()).isEqualTo(409);
         assertThat(acme.put("/v1/users/u42/grants/default/researcher", null).status()).isEqualTo(409);

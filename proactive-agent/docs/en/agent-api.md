@@ -361,7 +361,7 @@ that only read, draft or archive, say, and an agent does those on its own and te
 
 The service gives every agent four tools of its own: `read_events`, `notify_user`, `ask_user` and
 `schedule_followup`; a main agent gets five more to hand work on, `delegate_task`, `start_task`,
-`message_worker`, `list_tasks` and `close_task`, and `set_proactivity`. A conversation that is under way takes a changed
+`message_worker`, `list_tasks` and `close_task`, and `set_proactivity` and `set_quiet_hours`. A conversation that is under way takes a changed
 configuration on at its next turn, in a new session that is told what was said before and is given
 what the service has on record of the agent's work.
 
@@ -519,7 +519,8 @@ your systems post events, as before. What changes is where those go.
   needs them and what came of the work; `quiet` tells them only what is key, and offers nothing. A
   user's client may set it, the user can tell the main agent, and a change is a
   `preferences.updated` update. [Main agent and workers](main-agent.md#how-forward-the-main-agent-is)
-  has what each level changes.
+  has what each level changes. `PATCH` on the same path sets where the user is and their
+  [quiet hours](#quiet-hours).
 
 In demo mode the script hands on whatever the user writes after `task:`, each such message of a
 turn as a task of its own, and the worker answers that
@@ -655,6 +656,52 @@ curl -s $API/v1/users/u42/spending -H "Authorization: Bearer $KEY"
 - Only the operator sets the two limits of an application (`daily_limit_usd`, and
   `user_daily_limit_usd`, with `0` for none); `GET /v1/admin/apps/{app_id}/spending` shows the day
   to the operator.
+
+## Quiet hours
+
+A user may have hours of their day in which they do not want to hear from their agents unasked:
+the night, for most. Nobody has such hours until somebody sets them: the application, the user in
+their own client, or their main agent when the user tells it so in the conversation. They are
+times of the user's day, so the service has to know where the user is.
+
+```bash
+# The user is in Berlin, and wants quiet from ten in the evening until eight in the morning.
+curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"time_zone": "Europe/Berlin", "quiet_hours": {"from": "22:00", "until": "08:00"}}'
+
+# No quiet hours any more. Where the user is stays known.
+curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"quiet_hours": null}'
+
+# Does the agents' own work for the user rest now, why, and how much waits?
+curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
+```
+
+- `PATCH /v1/users/{user_id}/preferences` changes the settings that it names and leaves the others
+  as they are; a field that is `null` takes that setting away. `time_zone` is the name of a time
+  zone. `quiet_hours` has `from` and `until` on a 24-hour clock, and hours that begin in the evening
+  end on the next morning. Quiet hours need a time zone, set before or with them. An API key or the
+  user's own token may call it; `quiet_hours_set_by` says who set the hours last, `user`, `app` or
+  `agent`, and a change is a `preferences.updated` update.
+- In the quiet hours, what an agent would do unasked is put aside, as it is at a limit on
+  [what the user may cost](#what-users-may-cost): events that are not `urgent`, schedules and
+  follow-ups that fall due, and a worker's turn on work that nobody asked for. Nothing is lost for
+  it. When the hours are over, a main agent gets all that waited in one turn, is told since when it
+  waited, and tells the user of it in one message, if at all. An agent that is not a main agent
+  works on a line for each subject, and gets what waited on each.
+- What the user asks for goes on at any hour: their conversations, the tasks they asked for, a
+  reminder they asked for. So does an event that the application calls `urgent`. A turn that runs
+  in the quiet hours is told so, and to tell the user only what cannot wait until they are over.
+- Once the service knows where the user is, every turn of their agent begins with what time it is
+  for them, quiet hours or not: "tomorrow at nine" then means the user's nine.
+- `GET /v1/users/{user_id}/pause` says whether the agents' own work for the user rests now:
+  `paused`, the `reason` (`quiet_hours` or `daily_limit`), `until` when the service looks again at
+  the earliest, and `waiting`, how many pieces of work are put aside. Look here when an event was
+  accepted and nothing came of it yet. An API key or the user's own token may call it. `waiting` in
+  the spending calls counts only what a limit holds back.
+- A change of the quiet hours or of the time zone applies at once, also to what waits already: the
+  service looks at it again within a minute (`agent.held-work.recheck`).
 
 ## Limits
 

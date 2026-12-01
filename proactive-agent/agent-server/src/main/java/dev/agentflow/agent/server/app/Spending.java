@@ -107,8 +107,8 @@ public class Spending {
     public AppSpendingView ofApp(String appId) {
         Limits limits = limits(appId, null);
         long spent = spentByApp(appId);
-        long waiting = jdbc.sql("SELECT count(*) FROM held_work WHERE app_id = :appId AND released_at IS NULL")
-                .param("appId", appId).query(Long.class).single();
+        long waiting = jdbc.sql("SELECT count(*) FROM held_work WHERE app_id = :appId AND released_at IS NULL AND reason = :limit")
+                .param("appId", appId).param("limit", Pauses.LIMIT).query(Long.class).single();
         return new AppSpendingView(dollars(spent), dollars(limits.app()), dollars(limits.perUser()),
                 limits.app() != null && spent >= limits.app(), waiting);
     }
@@ -119,8 +119,11 @@ public class Spending {
         long spent = spentBy(appId, userId);
         boolean paused = limits.user() != null && spent >= limits.user()
                 || limits.app() != null && spentByApp(appId) >= limits.app();
-        long waiting = jdbc.sql("SELECT count(*) FROM held_work WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL")
-                .param("appId", appId).param("userId", userId).query(Long.class).single();
+        long waiting = jdbc.sql("""
+                SELECT count(*) FROM held_work
+                 WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL AND reason = :limit
+                """)
+                .param("appId", appId).param("userId", userId).param("limit", Pauses.LIMIT).query(Long.class).single();
         return new UserSpendingView(userId, dollars(spent), dollars(limits.user()), limits.own(), paused, waiting);
     }
 

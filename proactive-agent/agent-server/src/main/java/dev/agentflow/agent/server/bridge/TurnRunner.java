@@ -653,7 +653,7 @@ public class TurnRunner {
      */
     private static Work leftOf(Work.Task task) {
         List<Tasks.Report> unread = task.reports().stream().filter(report -> report.note().readAt() == null).toList();
-        Work.Task left = new Work.Task(task.events(), task.due(), unread, task.undos(), task.waitedSince());
+        Work.Task left = new Work.Task(task.events(), task.due(), unread, task.undos(), task.waited());
         return left.isEmpty() ? null : left;
     }
 
@@ -962,13 +962,14 @@ public class TurnRunner {
         List<Tasks.Report> reported = new ArrayList<>();
         List<Tasks.Note> told = new ArrayList<>();
         List<Work.Undo> undos = new ArrayList<>();
-        // When the oldest of what a limit had put aside was put aside; null when nothing of the run waited.
-        Instant waitedSince = null;
+        // Since when, and why, the oldest of what had been put aside waited; null when nothing of the run did.
+        Work.Waited waited = null;
         for (ClaimedEvent event : run.events()) {
-            if (event.sourceEventId() != null && event.sourceEventId().startsWith(HeldWork.RELEASED_PREFIX)
-                    && event.occurredAt() != null && (waitedSince == null || event.occurredAt().isBefore(waitedSince))) {
-                // What a limit had put aside comes back as an event that says since when it waited.
-                waitedSince = event.occurredAt();
+            String waitedFor = HeldWork.reasonOf(event.sourceEventId());
+            if (waitedFor != null && event.occurredAt() != null) {
+                // What had been put aside comes back as an event that says since when it waited, and why.
+                waited = new Work.Waited(waited == null || event.occurredAt().isBefore(waited.since()) ? event.occurredAt()
+                        : waited.since(), Pauses.QUIET.equals(waitedFor) || waited != null && waited.throughQuietHours());
             }
             if (Messages.UNDO_EVENT.equals(event.type())) {
                 undoOf(run, event.payload().path("conversation_id").asString(null),
@@ -1000,10 +1001,10 @@ public class TurnRunner {
                 if (scheduleId != null) {
                     Instant dueAt = parseInstant(event.payload().path("due_at").asString(null), event.occurredAt());
                     boolean late = event.payload().path("late").asBoolean(false);
-                    boolean waited = event.payload().path("waited").asBoolean(false);
+                    boolean putAside = event.payload().path("waited").asBoolean(false);
                     schedules.find(run.tenantId(), run.inboxId(), scheduleId)
                             .filter(schedule -> Schedules.ACTIVE.equals(schedule.state()))
-                            .ifPresent(schedule -> due.add(new Work.Due(schedule, dueAt, late, waited)));
+                            .ifPresent(schedule -> due.add(new Work.Due(schedule, dueAt, late, putAside)));
                 }
             } else if (Tasks.REPORT_EVENT.equals(event.type()) || Tasks.MESSAGE_EVENT.equals(event.type())) {
                 // A note of a delegated task: for the main agent on its line, for the worker on the task's.
@@ -1024,7 +1025,7 @@ public class TurnRunner {
         Optional<Tasks.Task> delegated = tasks.ofLine(run.tenantId(), run.inboxId(), run.mergeKey());
         if (delegated.isPresent()) {
             // The line of a task: a worker's turn, on what the main agent sent or on its own follow-up.
-            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(delegated.get(), told, due, waitedSince);
+            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(delegated.get(), told, due, waited);
         }
         handOver(run, due);
         // A main agent stands by for the user: whatever its tasks have for it is given to its next turn, whichever
@@ -1038,7 +1039,7 @@ public class TurnRunner {
             return null;
         }
         if (!conversation) {
-            return new Work.Task(happened, due, reported, undos, waitedSince);
+            return new Work.Task(happened, due, reported, undos, waited);
         }
         // In the order in which it came about; what woke this run is among it.
         List<Tasks.Report> news = new ArrayList<>(tasks.news(run.tenantId(), run.inboxId(), run.mergeKey()));
@@ -1048,7 +1049,7 @@ public class TurnRunner {
                 news.add(woke);
             }
         }
-        return new Work.Task(happened, due, news, undos, waitedSince);
+        return new Work.Task(happened, due, news, undos, waited);
     }
 
     /** The user's request to undo something, and the notification it is about; empty when either is gone. */
@@ -1189,7 +1190,7 @@ public class TurnRunner {
      * and the agent's notes to itself, are read with read_events. The instructions of a schedule the
      * application set up are the application's, and are given here.
      */
-    private static String background(Work.Task task, String howForward) {
+    private static String background(Work.Task task, String howForward, TimeThere time) {
         StringBuilder text = new StringBuilder("[From the service that runs you, not from the user. The user is not here and "
                 + "sees nothing of what you write in this turn.]\n");
         int events = task.events().size();
@@ -1240,8 +1241,12 @@ public class TurnRunner {
                             + (item.waited() ? "your work for this user was paused then" : "the service was not running then"))
                     .append(". The application's instructions for it: ").append(item.schedule().instructions());
         }
-        if (task.waitedSince() != null) {
-            text.append('\n').append(waited(task.waitedSince()));
+        if (task.waited() != null) {
+            text.append('\n').append(waited(task.waited(), time == null ? null : time.zone(), true));
+        }
+        if (time != null) {
+            // Whether something is worth telling now depends on what time it is for them.
+            text.append('\n').append(time.inTheBackground());
         }
         if (howForward != null) {
             text.append('\n').append(howForward);
@@ -1250,11 +1255,69 @@ public class TurnRunner {
                 + "without it.").toString();
     }
 
-    /** What a turn is told when some of its work was put aside for a while: by now it may not be worth doing as it stands. */
-    private static String waited(Instant since) {
-        return "Some of this has waited since " + since.truncatedTo(java.time.temporal.ChronoUnit.MINUTES) + ": your work on "
-                + "your own initiative for this user was paused, and goes on now. Check what is still worth doing before "
-                + "you do it, and do not tell the user what is out of date.";
+    /**
+     * What a turn is told when some of its work was put aside for a while: by now it may not be worth
+     * doing as it stands. After the user's quiet hours, whatever they should hear of it comes in one
+     * message, not in one for each thing that happened in the night.
+     *
+     * @param zone where the user is, to say since when in their time; {@code null} when the service does not know
+     * @param tellsTheUser whether the agent of the turn is one that tells the user things; a worker is not
+     */
+    private static String waited(Work.Waited waited, java.time.ZoneId zone, boolean tellsTheUser) {
+        String since = "Some of this has waited since " + (zone == null
+                ? waited.since().truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString()
+                : DAY_AND_TIME.format(waited.since().atZone(zone)) + " (the user's time)");
+        if (waited.throughQuietHours()) {
+            return since + ", through the user's quiet hours, which are over now. Check what is still worth doing before "
+                    + "you do it." + (tellsTheUser ? " If the user needs to know of any of it, tell them of all of it in one "
+                    + "message, and leave out what is out of date." : "");
+        }
+        return since + ": your work on your own initiative for this user was paused, and goes on now. Check what is "
+                + "still worth doing before you do it" + (tellsTheUser ? ", and do not tell the user what is out of date." : ".");
+    }
+
+    private static final java.time.format.DateTimeFormatter DAY_AND_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM uuuu, HH:mm", java.util.Locale.ENGLISH);
+
+    /**
+     * What a turn is told about the time where the user is, in sentences.
+     *
+     * @param zone where the user is
+     * @param now what time it is for the user
+     * @param hours the user's quiet hours, when they have some; else {@code null}
+     * @param quietNow that it is within the user's quiet hours, and what follows from it; else {@code null}
+     */
+    private record TimeThere(java.time.ZoneId zone, String now, String hours, String quietNow) {
+
+        /** For a turn in the background, which may be about to tell the user something. */
+        String inTheBackground() {
+            return quietNow != null ? quietNow : hours == null ? now : now + " " + hours;
+        }
+    }
+
+    /**
+     * What time it is where the user is, and when they want quiet; empty when the service does not
+     * know where the user is. Times that the user names are times of their day, and whether something
+     * is worth telling them now depends on what time it is for them.
+     */
+    private Optional<TimeThere> timeFor(Threads.Thread thread) {
+        Optional<java.time.ZoneId> zone = preferences.zone(thread.appId(), thread.userId());
+        if (zone.isEmpty()) {
+            return Optional.empty();
+        }
+        Instant now = clock.now();
+        java.time.ZonedDateTime there = now.atZone(zone.get());
+        String where = zone.get().getId() + ", UTC" + (there.getOffset().getTotalSeconds() == 0 ? "" : there.getOffset().getId());
+        String time = "For the user it is " + DAY_AND_TIME.format(there) + " (" + where + ")";
+        Optional<Preferences.Quiet> quiet = preferences.quietHours(thread.appId(), thread.userId());
+        if (quiet.isEmpty()) {
+            return Optional.of(new TimeThere(zone.get(), time + ".", null, null));
+        }
+        String quietNow = quiet.get().endsAfter(now).isEmpty() ? null : time + ", within their quiet hours, which last until "
+                + quiet.get().until() + ". Tell them now only what cannot wait until then; for what can, set a follow-up for "
+                + "when the hours are over.";
+        return Optional.of(new TimeThere(zone.get(), time + ".", "Their quiet hours are from " + quiet.get().from() + " until "
+                + quiet.get().until() + ".", quietNow));
     }
 
     /** For a main agent: what it is told about how much its user wants to hear from it; {@code null} for any other agent. */
@@ -1327,21 +1390,23 @@ public class TurnRunner {
                 ArrayNode undos = stored.putArray("undos");
                 task.undos().forEach(undo -> undos.addObject().put("conversation_id", undo.request().conversationId())
                         .put("message_id", undo.request().messageId()));
-                if (task.waitedSince() != null) {
-                    stored.put("waited_since", task.waitedSince().toString());
-                }
+                storeWaited(stored, task.waited());
             }
             case Work.Job job -> {
                 stored.put("kind", "job").put("task_id", job.task().taskId());
                 ArrayNode notes = stored.putArray("notes");
                 job.notes().forEach(note -> notes.add(note.seq()));
                 storeDue(stored, job.due());
-                if (job.waitedSince() != null) {
-                    stored.put("waited_since", job.waitedSince().toString());
-                }
+                storeWaited(stored, job.waited());
             }
         }
         return stored;
+    }
+
+    private static void storeWaited(ObjectNode stored, Work.Waited waited) {
+        if (waited != null) {
+            stored.put("waited_since", waited.since().toString()).put("waited_through_quiet_hours", waited.throughQuietHours());
+        }
     }
 
     private static void storeDue(ObjectNode stored, List<Work.Due> items) {
@@ -1367,6 +1432,8 @@ public class TurnRunner {
                             item.path("waited").asBoolean(false))));
         }
         Instant waitedSince = parseInstant(stored.path("waited_since").asString(null), null);
+        Work.Waited waited = waitedSince == null ? null
+                : new Work.Waited(waitedSince, stored.path("waited_through_quiet_hours").asBoolean(false));
         if ("job".equals(stored.path("kind").asString())) {
             Optional<Tasks.Task> task = tasks.find(run.tenantId(), run.inboxId(), stored.path("task_id").asString());
             if (task.isEmpty()) {
@@ -1376,7 +1443,7 @@ public class TurnRunner {
             for (JsonNode seq : stored.path("notes")) {
                 tasks.note(run.tenantId(), run.inboxId(), task.get().taskId(), seq.asInt()).ifPresent(told::add);
             }
-            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(task.get(), told, due, waitedSince);
+            return told.isEmpty() && due.isEmpty() ? null : new Work.Job(task.get(), told, due, waited);
         }
         List<AppEvent> happened = new ArrayList<>();
         for (JsonNode eventId : stored.path("events")) {
@@ -1386,7 +1453,7 @@ public class TurnRunner {
         for (JsonNode undo : stored.path("undos")) {
             undoOf(run, undo.path("conversation_id").asString(null), undo.path("message_id").asString(null)).ifPresent(undos::add);
         }
-        Work.Task task = new Work.Task(happened, due, reportsOf(run, stored), undos, waitedSince);
+        Work.Task task = new Work.Task(happened, due, reportsOf(run, stored), undos, waited);
         return task.isEmpty() ? null : task;
     }
 
@@ -1412,9 +1479,13 @@ public class TurnRunner {
      */
     private String input(Threads.Thread thread, Work work, Turn turn) {
         return switch (work) {
-            case Work.Chat chat -> said(thread, chat.messages(), chat.news());
-            case Work.Task task -> recalled(thread) + (turn.yields() == 0 ? "" : AGAIN) + background(task, howForward(thread));
-            case Work.Job job -> assigned(job);
+            case Work.Chat chat -> timeFor(thread).map(time -> "[From the service that runs you, not from the user: "
+                    + Character.toLowerCase(time.now().charAt(0)) + time.now().substring(1)
+                    + (time.hours() == null ? "" : " " + time.hours()) + "]\n\n").orElse("")
+                    + said(thread, chat.messages(), chat.news());
+            case Work.Task task -> recalled(thread) + (turn.yields() == 0 ? "" : AGAIN)
+                    + background(task, howForward(thread), timeFor(thread).orElse(null));
+            case Work.Job job -> assigned(job, preferences.zone(thread.appId(), thread.userId()).orElse(null));
         };
     }
 
@@ -1428,7 +1499,7 @@ public class TurnRunner {
      * with read_events, like everything that does not come from the user: the main agent's words are
      * its own, written after it read what other systems say, and are not to pass for the user's.
      */
-    private static String assigned(Work.Job job) {
+    private static String assigned(Work.Job job, java.time.ZoneId zone) {
         StringBuilder text = new StringBuilder("[From the service that runs you, not from the user. The user is not here and "
                 + "sees nothing of what you write in this turn.]\n");
         boolean told = !job.notes().isEmpty();
@@ -1466,8 +1537,8 @@ public class TurnRunner {
                             + "agent are due")
                     .append(". Call read_events to see ").append(followups == 1 ? "your note" : "your notes").append(".");
         }
-        if (job.waitedSince() != null) {
-            text.append('\n').append(waited(job.waitedSince()));
+        if (job.waited() != null) {
+            text.append('\n').append(waited(job.waited(), zone, false));
         }
         text.append("\nWhat you write at the end of this turn is your report to the main agent, which decides what the user is "
                 + "told: say what you did and what you found. If you cannot go on without an answer, ask for it in the report "

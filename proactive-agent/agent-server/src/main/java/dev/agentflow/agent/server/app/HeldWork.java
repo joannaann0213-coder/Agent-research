@@ -14,6 +14,7 @@ import dev.agentflow.inbox.api.EventSource;
 import dev.agentflow.inbox.api.InboxJson;
 import dev.agentflow.inbox.api.Lane;
 import dev.agentflow.inbox.api.WriteEventRequest;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -69,9 +70,11 @@ public class HeldWork {
     private final InboxRelay relay;
     private final AgentClock clock;
     private final Duration holdFor;
+    private final MeterRegistry meters;
 
     public HeldWork(JdbcClient jdbc, TransactionTemplate tx, Users users, Pauses pauses, InboxRelay relay, AgentClock clock,
-            AgentProperties properties) {
+            MeterRegistry meters, AgentProperties properties) {
+        this.meters = meters;
         this.jdbc = jdbc;
         this.tx = tx;
         this.users = users;
@@ -130,20 +133,29 @@ public class HeldWork {
             }
             jdbc.sql("""
                     INSERT INTO held_work (app_id, user_id, run_id, run_seq, merge_key, lane, type, payload, held_at, reason,
-                                           not_before)
+                                           through_quiet, not_before)
                     VALUES (:appId, :userId, :runId, :runSeq, :mergeKey, :lane, :type, CAST(:payload AS jsonb), :now, :reason,
-                            :notBefore)
+                            :quiet, :notBefore)
                     """)
                     .param("appId", run.tenantId()).param("userId", run.inboxId()).param("runId", run.runId())
                     .param("runSeq", event.runSeq()).param("mergeKey", run.mergeKey()).param("lane", run.lane().name())
                     .param("type", type).param("payload", Json.STORED.writeValueAsString(payload)).param("now", Db.ts(now))
-                    .param("reason", pause.reason()).param("notBefore", Db.ts(pause.until()))
+                    .param("reason", pause.reason()).param("quiet", Pauses.QUIET.equals(pause.reason()))
+                    .param("notBefore", Db.ts(pause.until()))
                     .update();
+            meters.counter("agent.work.put_aside", "reason", pause.reason()).increment();
         }
     }
 
+    /** How many pieces of work are put aside for a user now, whatever holds them back. */
+    public long waiting(String appId, String userId) {
+        return jdbc.sql("SELECT count(*) FROM held_work WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL")
+                .param("appId", appId).param("userId", userId).query(Long.class).single();
+    }
+
+    /** @param waitedFor what the turn that takes it up is told it waited for: the quiet hours, if it waited through any */
     private record Waiting(String runId, int runSeq, String mergeKey, String lane, String type, String payload, Instant heldAt,
-            String reason) {
+            String waitedFor) {
     }
 
     /**
@@ -173,7 +185,7 @@ public class HeldWork {
                 released += tx.execute(status -> release(user.appId(), user.userId()));
             } catch (RuntimeException e) {
                 // One user's trouble, such as a user who was deleted a moment ago, does not keep the others waiting.
-                log.warn("user {} of {}: what waits for the day could not be announced now: {}", user.userId(), user.appId(),
+                log.warn("user {} of {}: what was put aside could not be announced now: {}", user.userId(), user.appId(),
                         e.toString());
             }
         }
@@ -188,26 +200,29 @@ public class HeldWork {
         Instant now = clock.now();
         Optional<Pauses.Pause> pause = pauses.of(appId, userId);
         if (pause.isPresent()) {
-            // Not yet, or not any more: what waits is looked at again when this may be over.
+            // Not yet, or not any more: all that waits for the user is held back by this now, and is looked at
+            // again when it may be over.
             jdbc.sql("""
-                    UPDATE held_work SET not_before = :until
-                     WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL AND not_before <= :now
+                    UPDATE held_work SET not_before = :until, reason = :reason, through_quiet = through_quiet OR :quiet
+                     WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL
                     """)
-                    .param("until", Db.ts(pause.get().until())).param("appId", appId).param("userId", userId)
-                    .param("now", Db.ts(now))
+                    .param("until", Db.ts(pause.get().until())).param("reason", pause.get().reason())
+                    .param("quiet", Pauses.QUIET.equals(pause.get().reason())).param("appId", appId).param("userId", userId)
                     .update();
             return 0;
         }
         List<Waiting> waiting = jdbc.sql("""
-                SELECT run_id, run_seq, merge_key, lane, type, payload::text AS payload, held_at, reason FROM held_work
+                SELECT run_id, run_seq, merge_key, lane, type, payload::text AS payload, held_at,
+                       CASE WHEN through_quiet THEN :quiet ELSE reason END AS waited_for
+                  FROM held_work
                  WHERE app_id = :appId AND user_id = :userId AND released_at IS NULL
                  ORDER BY held_at, run_id, run_seq
                  FOR UPDATE
                 """)
-                .param("appId", appId).param("userId", userId)
+                .param("appId", appId).param("userId", userId).param("quiet", Pauses.QUIET)
                 .query((rs, row) -> new Waiting(rs.getString("run_id"), rs.getInt("run_seq"), rs.getString("merge_key"),
                         rs.getString("lane"), rs.getString("type"), rs.getString("payload"), Db.instant(rs, "held_at"),
-                        rs.getString("reason")))
+                        rs.getString("waited_for")))
                 .list();
         int announced = 0;
         for (Waiting work : waiting) {
@@ -223,7 +238,7 @@ public class HeldWork {
             }
             announced++;
             relay.enqueue(appId, userId, WriteEventRequest.builder(EventSource.AGENT_SELF, work.type())
-                    .sourceEventId(RELEASED_PREFIX + work.reason() + ":" + work.runId() + ":" + work.runSeq())
+                    .sourceEventId(RELEASED_PREFIX + work.waitedFor() + ":" + work.runId() + ":" + work.runSeq())
                     .mergeKey(work.mergeKey())
                     .lane(Lane.valueOf(work.lane()))
                     .interrupt(false)
@@ -235,7 +250,8 @@ public class HeldWork {
                 .param("now", Db.ts(now)).param("appId", appId).param("userId", userId)
                 .update();
         if (announced > 0) {
-            log.info("user {} of {}: {} pieces of work that waited for the day go on", userId, appId, announced);
+            meters.counter("agent.work.resumed").increment(announced);
+            log.info("user {} of {}: {} pieces of work that had been put aside go on", userId, appId, announced);
         }
         return announced;
     }
@@ -268,7 +284,7 @@ public class HeldWork {
                 .param("before", Db.ts(now.minus(holdFor)))
                 .update();
         if (givenUp > 0) {
-            log.warn("{} pieces of work waited for more than {} for their users' day to let them go on, and were given up",
+            log.warn("{} pieces of work were put aside for more than {} without a time to go on, and were given up",
                     givenUp, holdFor);
         }
         jdbc.sql("DELETE FROM held_work WHERE released_at < :before").param("before", Db.ts(now.minus(KEPT_RELEASED))).update();

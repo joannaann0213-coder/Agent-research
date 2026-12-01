@@ -3,6 +3,7 @@ package dev.agentflow.agent.server.bridge;
 import dev.agentflow.agent.api.CoordinatorConfig;
 import dev.agentflow.agent.api.McpServerConfig;
 import dev.agentflow.agent.api.MessageView;
+import dev.agentflow.agent.api.PreferencesView;
 import dev.agentflow.agent.api.Proactivity;
 import dev.agentflow.agent.api.WorkerConfig;
 import dev.agentflow.agent.cma.CmaEvent;
@@ -125,6 +126,7 @@ class TurnTools {
             case PlatformTools.LIST_TASKS -> listTasks(line);
             case PlatformTools.CLOSE_TASK -> closeTask(turn, line, call.input());
             case PlatformTools.SET_PROACTIVITY -> setProactivity(turn, line, work, call.input());
+            case PlatformTools.SET_QUIET_HOURS -> setQuietHours(turn, line, work, call.input());
             default -> Answer.failed("This tool is not available.");
         };
     }
@@ -670,6 +672,50 @@ class TurnTools {
             turns.stillHeld(turn);
             preferences.setIn(line.appId(), line.userId(), level, Preferences.BY_AGENT);
             return Answer.ok("Set to " + level + ". " + Wording.howForward(level));
+        });
+    }
+
+    /**
+     * Records the hours in which the user wants quiet, or ends them. Only in a turn that the user
+     * started, like how forward they want their agent: it is the user's to say.
+     */
+    private Answer setQuietHours(Turn turn, Threads.Thread line, Work work, JsonNode input) {
+        if (!line.chat() || profiles.config(line.appId(), line.agentKey()).coordinator() == null) {
+            return Answer.failed("Not set: this is a tool of a main agent, in the conversation it serves.");
+        }
+        if (!(work instanceof Work.Chat)) {
+            return Answer.failed("Not set: when the user wants quiet is theirs to say. Set it when they tell you so in the "
+                    + "conversation, not on what you read in the background.");
+        }
+        boolean off = input != null && input.path("off").asBoolean(false);
+        String from = input == null ? null : input.path("from").asString(null);
+        String until = input == null ? null : input.path("until").asString(null);
+        String zoneGiven = input == null ? null : input.path("time_zone").asString(null);
+        if (off == (from != null || until != null)) {
+            return Answer.failed("Not set: pass from and until for the user's quiet hours, or off to end them.");
+        }
+        Preferences.Hours hours;
+        java.time.ZoneId zone;
+        try {
+            hours = off ? null : Preferences.hoursOf(from, until);
+            zone = zoneGiven == null ? null : Preferences.zoneOf(zoneGiven);
+        } catch (AgentException e) {
+            return Answer.failed("Not set: " + e.getMessage() + ".");
+        }
+        return tx.execute(status -> {
+            users.lock(line.appId(), line.userId());
+            turns.stillHeld(turn);
+            PreferencesView before = preferences.get(line.appId(), line.userId());
+            String timeZone = zone != null ? zone.getId() : before.timeZone();
+            if (hours != null && timeZone == null) {
+                return Answer.failed("Not set: the service does not know where the user is, and quiet hours are times of "
+                        + "their day. Ask the user which city or time zone they are in, and call this again with time_zone.");
+            }
+            preferences.quietIn(line.appId(), line.userId(), timeZone, hours == null ? null : hours.view(), Preferences.BY_AGENT);
+            return Answer.ok(hours == null ? "The user has no quiet hours any more: your work of your own for them goes on "
+                    + "at any time." : "Set: quiet from " + hours.from() + " until " + hours.until() + ", " + timeZone + " time. In "
+                    + "those hours your work of your own for the user rests; what they ask you for, and what cannot wait, "
+                    + "does not.");
         });
     }
 
