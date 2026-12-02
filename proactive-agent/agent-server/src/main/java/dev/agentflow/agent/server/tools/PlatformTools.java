@@ -29,6 +29,7 @@ public final class PlatformTools {
     public static final String START_TASK = "start_task";
     public static final String SET_PROACTIVITY = "set_proactivity";
     public static final String SET_QUIET_HOURS = "set_quiet_hours";
+    public static final String SET_QUIET_UNTIL = "set_quiet_until";
     public static final String MESSAGE_WORKER = "message_worker";
     public static final String LIST_TASKS = "list_tasks";
     public static final String CLOSE_TASK = "close_task";
@@ -111,6 +112,37 @@ public final class PlatformTools {
                             "off": {
                               "type": "boolean",
                               "description": "True to end the quiet hours: the user wants to hear from you at any time again."
+                            }
+                          },
+                          "additionalProperties": false
+                        }""")));
+        tools.add(new AgentSpec.CustomTool(SET_QUIET_UNTIL, """
+                Has the service hold back what you would do unasked until a time, once: for a user \
+                who says "do not disturb me for two hours", "I am in a meeting until three" or "not \
+                before Monday". Until then your work of your own for them rests, and you get what \
+                came in meanwhile in one turn afterwards; what they ask you for, and what cannot wait, \
+                is not held back. It is over by itself when the time has come, at most 30 days from \
+                now. Give either for_minutes or until; pass off when the user wants to hear from you \
+                again before the time. Call it only when the user tells you so themselves in the \
+                conversation; it works only in a turn that the user started. For hours that repeat \
+                every day, such as the night, use set_quiet_hours instead. Tell the user until when \
+                you have set it.""",
+                Json.STORED.readTree("""
+                        {
+                          "type": "object",
+                          "properties": {
+                            "for_minutes": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "description": "For how many minutes from now."
+                            },
+                            "until": {
+                              "type": "string",
+                              "description": "Until when, in ISO-8601 with a time zone offset, for example 2026-11-23T15:00:00+01:00."
+                            },
+                            "off": {
+                              "type": "boolean",
+                              "description": "True to end it now: the user wants to hear from you again."
                             }
                           },
                           "additionalProperties": false

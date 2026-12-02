@@ -380,7 +380,9 @@ turn. The level changes how often it works and how much it says, never what it k
   not know. With the same tool it records where the user is when they say so, or that they have
   moved: its turns are then told what time it is for them, and the quiet hours move with them.
   Until somebody has said where the user is, its turns are told the time in UTC, and it asks the
-  user where they are when a time of their day matters for what they want, and not otherwise.
+  user where they are when a time of their day matters for what they want, and not otherwise. A
+  user who says "do not disturb me for two hours" gets that with `set_quiet_until`: it is over by
+  itself, and needs nobody to know where they are.
 - **What the service sees to itself.** Which notes wake the main agent, how many notifications a day
   brings, and that a user who wants it quiet is offered nothing. How it words what it tells the user
   is the model's.
@@ -430,6 +432,7 @@ The requirement was checked against the design case by case. "New" marks what th
 | `close_task` | Ends a task. A turn of the worker that is under way stops, and what it waits for is withdrawn | Not there |
 | `set_proactivity` | Records how forward the user wants it, when the user says so in the conversation | Not there |
 | `set_quiet_hours` | Records the hours in which the user does not want to hear from it unasked, or ends them, or only where the user is, when the user says so in the conversation | Not there |
+| `set_quiet_until` | Has its own work for the user rest until a time, once, when the user asks not to be disturbed for a while; or ends that | Not there |
 | `read_events` | Events, due follow-ups and what workers have for it | What the main agent sent, and its own due follow-ups |
 | `notify_user`, `ask_user` | `notify_user` as for every agent; `ask_user` asks without waiting, see [Asking the user](#asking-the-user) | Refused: a worker reports to the main agent, which decides what the user hears |
 | `schedule_followup` | As for every agent | Wakes the worker later, on the same task |

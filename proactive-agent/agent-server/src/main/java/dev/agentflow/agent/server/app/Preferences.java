@@ -82,16 +82,23 @@ public class Preferences {
     public PreferencesView get(String appId, String userId) {
         Names.userId(userId);
         return jdbc.sql("""
-                SELECT proactivity, proactivity_set_by, proactivity_updated_at, time_zone, quiet_from, quiet_until, quiet_set_by
+                SELECT proactivity, proactivity_set_by, proactivity_updated_at, time_zone, quiet_from, quiet_until, quiet_set_by,
+                       quiet_once_until, quiet_once_set_by
                   FROM app_user WHERE app_id = :appId AND user_id = :userId
                 """)
                 .param("appId", appId).param("userId", userId)
-                .query((rs, row) -> new PreferencesView(rs.getString("proactivity"), rs.getString("proactivity_set_by"),
-                        Db.instant(rs, "proactivity_updated_at"), rs.getString("time_zone"),
-                        rs.getObject("quiet_from", LocalTime.class) == null ? null
-                                : new QuietHours(HOUR.format(rs.getObject("quiet_from", LocalTime.class)),
-                                        HOUR.format(rs.getObject("quiet_until", LocalTime.class))),
-                        rs.getString("quiet_set_by")))
+                .query((rs, row) -> {
+                    // A time that has come is over: it is not shown, and holds nothing back.
+                    Instant once = Db.instant(rs, "quiet_once_until");
+                    boolean stillToCome = once != null && once.isAfter(clock.now());
+                    return new PreferencesView(rs.getString("proactivity"), rs.getString("proactivity_set_by"),
+                            Db.instant(rs, "proactivity_updated_at"), rs.getString("time_zone"),
+                            rs.getObject("quiet_from", LocalTime.class) == null ? null
+                                    : new QuietHours(HOUR.format(rs.getObject("quiet_from", LocalTime.class)),
+                                            HOUR.format(rs.getObject("quiet_until", LocalTime.class))),
+                            rs.getString("quiet_set_by"), stillToCome ? once : null,
+                            stillToCome ? rs.getString("quiet_once_set_by") : null);
+                })
                 .optional().orElse(new PreferencesView(null, null, null));
     }
 
@@ -100,7 +107,9 @@ public class Preferences {
     /** A time of the day as it is given and shown; 24:00 is not one. */
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm")
             .withResolverStyle(java.time.format.ResolverStyle.STRICT);
-    private static final Set<String> FIELDS = Set.of("proactivity", "time_zone", "quiet_hours");
+    private static final Set<String> FIELDS = Set.of("proactivity", "time_zone", "quiet_hours", "quiet_until");
+    /** How far ahead a user can ask for quiet until a time. */
+    public static final java.time.Duration MAX_QUIET_AHEAD = java.time.Duration.ofDays(30);
 
     /**
      * The hours in which a user wants quiet, as times of their day.
@@ -134,6 +143,31 @@ public class Preferences {
                 .optional().flatMap(found -> found);
     }
 
+    /**
+     * Until when the user asked for quiet, once; empty when they did not, or the time has come.
+     */
+    public Optional<Instant> quietOnce(String appId, String userId) {
+        Instant now = clock.now();
+        return jdbc.sql("SELECT quiet_once_until FROM app_user WHERE app_id = :appId AND user_id = :userId")
+                .param("appId", appId).param("userId", userId)
+                .query((rs, row) -> Optional.ofNullable(Db.instant(rs, "quiet_once_until")))
+                .optional().flatMap(found -> found).filter(until -> until.isAfter(now));
+    }
+
+    /**
+     * Until when the user wants quiet now: the end of the quiet hours that it is within, or the time
+     * until which they asked for quiet once, whichever is later; empty when they want none now.
+     */
+    public Optional<Instant> quietUntil(String appId, String userId) {
+        Instant now = clock.now();
+        Optional<Instant> hours = quietHours(appId, userId).flatMap(quiet -> quiet.endsAfter(now));
+        Optional<Instant> once = quietOnce(appId, userId);
+        if (hours.isEmpty() || once.isEmpty()) {
+            return hours.isPresent() ? hours : once;
+        }
+        return Optional.of(hours.get().isAfter(once.get()) ? hours.get() : once.get());
+    }
+
     /** Where the user is; empty when nobody said. */
     public Optional<ZoneId> zone(String appId, String userId) {
         return jdbc.sql("SELECT time_zone FROM app_user WHERE app_id = :appId AND user_id = :userId")
@@ -151,20 +185,23 @@ public class Preferences {
     public PreferencesView change(String appId, String userId, JsonNode body, String by) {
         Names.userId(userId);
         if (body == null || !body.isObject()) {
-            throw AgentException.invalid("a JSON object is required: any of proactivity, time_zone and quiet_hours");
+            throw AgentException.invalid("a JSON object is required: any of proactivity, time_zone, quiet_hours and quiet_until");
         }
         for (String name : body.propertyNames()) {
             if (!FIELDS.contains(name)) {
-                throw AgentException.invalid("unknown field " + name + ": a user's settings are proactivity, time_zone and quiet_hours");
+                throw AgentException.invalid("unknown field " + name + ": a user's settings are proactivity, time_zone, quiet_hours "
+                        + "and quiet_until");
             }
         }
         if (body.isEmpty()) {
-            throw AgentException.invalid("nothing to change: give proactivity, time_zone, quiet_hours, or several of them");
+            throw AgentException.invalid("nothing to change: give proactivity, time_zone, quiet_hours, quiet_until, or several "
+                    + "of them");
         }
         String proactivity = textOrNull(body, "proactivity");
         check(proactivity);
         ZoneId zone = body.hasNonNull("time_zone") ? zoneOf(textOrNull(body, "time_zone")) : null;
         Hours hours = body.hasNonNull("quiet_hours") ? hoursOf(body.get("quiet_hours")) : null;
+        Instant once = body.hasNonNull("quiet_until") ? momentOf(textOrNull(body, "quiet_until")) : null;
         return tx.execute(status -> {
             users.ensure(appId, userId);
             users.lock(appId, userId);
@@ -175,8 +212,50 @@ public class Preferences {
             String zoneThen = body.has("time_zone") ? (zone == null ? null : zone.getId()) : before.timeZone();
             QuietHours hoursThen = body.has("quiet_hours") ? (hours == null ? null : hours.view()) : before.quietHours();
             quietIn(appId, userId, zoneThen, hoursThen, by);
+            if (body.has("quiet_until")) {
+                quietOnceIn(appId, userId, once, by);
+            }
             return get(appId, userId);
         });
+    }
+
+    /**
+     * Has the user's agents hold back what they would do unasked until a time, once, or ends that: in
+     * the caller's transaction and under the user's lock. Setting what is set already changes nothing
+     * and records nothing. What waits for the user is looked at again at once.
+     *
+     * @param until the time, within {@link #MAX_QUIET_AHEAD} from now; {@code null} to end it
+     */
+    public PreferencesView quietOnceIn(String appId, String userId, Instant until, String by) {
+        Instant now = clock.now();
+        if (until != null && (!until.isAfter(now) || until.isAfter(now.plus(MAX_QUIET_AHEAD)))) {
+            throw AgentException.invalid("quiet_until is a moment in the future, at most " + MAX_QUIET_AHEAD.toDays()
+                    + " days ahead; null ends it");
+        }
+        PreferencesView before = get(appId, userId);
+        if (java.util.Objects.equals(before.quietUntil(), until)) {
+            return before;
+        }
+        jdbc.sql("""
+                UPDATE app_user SET quiet_once_until = :until, quiet_once_set_by = :by
+                 WHERE app_id = :appId AND user_id = :userId
+                """)
+                .param("until", Db.ts(until)).param("by", until == null ? null : by)
+                .param("appId", appId).param("userId", userId)
+                .update();
+        spending.lookAgain(appId, userId);
+        PreferencesView changed = get(appId, userId);
+        outbound.record(appId, userId, Update.PREFERENCES_UPDATED, changed);
+        return changed;
+    }
+
+    /** @throws AgentException when it is no moment: a date and a time with an offset, as in ISO-8601 */
+    public static Instant momentOf(String given) {
+        try {
+            return java.time.OffsetDateTime.parse(given == null ? "" : given).toInstant();
+        } catch (java.time.DateTimeException e) {
+            throw AgentException.invalid("quiet_until is a moment in ISO-8601 with an offset, such as 2026-11-23T15:00:00+01:00");
+        }
     }
 
     /**

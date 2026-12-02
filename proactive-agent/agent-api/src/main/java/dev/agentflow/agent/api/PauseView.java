@@ -9,7 +9,8 @@ import java.time.Instant;
  * every conversation.
  *
  * @param paused whether it rests now
- * @param reason why: {@code quiet_hours} in the user's quiet hours, {@code daily_limit} while what the
+ * @param reason why: {@code quiet_hours} in the user's quiet hours, or until the time that they
+ *     asked for quiet until, {@code daily_limit} while what the
  *     user or the application may cost in a day is reached, {@code activity_limit} while the user's
  *     agents have begun as many turns unasked within the hour as they may; absent when it does not
  *     rest, and for the user's own client unless it is the quiet hours

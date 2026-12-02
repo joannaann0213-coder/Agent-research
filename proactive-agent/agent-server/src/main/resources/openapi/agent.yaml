@@ -1365,9 +1365,14 @@ paths:
         so, and tells the user only what cannot wait. A change of the quiet hours or of the time
         zone applies at once, also to what waits already.
 
+        `quiet_until` is a moment until which the user wants quiet, once: "do not disturb me for
+        two hours". Until then their agents' own work rests exactly as in the quiet hours, and what
+        waited comes in one turn afterwards. It needs no time zone, is over by itself when the
+        time has come, and can be at most 30 days ahead; `null` ends it before.
+
         An API key or the user's own token may call this. The main agent sets quiet hours too, and
-        where the user is, when the user tells it so in the conversation. A change is recorded as
-        a `preferences.updated` update.
+        where the user is, and quiet until a time, when the user tells it so in the conversation.
+        A change is recorded as a `preferences.updated` update.
       requestBody:
         required: true
         content:
@@ -1386,6 +1391,10 @@ paths:
                 summary: The user wants to hear from their agents at any hour again
                 value:
                   quiet_hours: null
+              quietForNow:
+                summary: The user does not want to be disturbed until three this afternoon
+                value:
+                  quiet_until: '2026-11-23T15:00:00+01:00'
       responses:
         '200':
           description: The user's settings as they are now.
@@ -1428,7 +1437,8 @@ paths:
       summary: Whether the agents' own work for a user rests now
       description: |
         Says whether what the user's agents would do unasked is put aside now, why, and how much
-        waits. It rests in the user's quiet hours (`quiet_hours`), while what the user or the
+        waits. It rests in the user's quiet hours and until a time that they asked for quiet
+        until (both `quiet_hours`), while what the user or the
         application may cost in a day is reached (`daily_limit`), and while the user's agents have
         begun as many turns unasked within the hour as they may (`activity_limit`): that many, 60
         unless the service is configured otherwise, is not what a user would want of their agents,
@@ -3670,6 +3680,13 @@ components:
               pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
               description: When they end; another time than `from`.
               example: '08:00'
+        quiet_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            A moment until which the user wants quiet, once: in the future, at most 30 days ahead.
+            `null` ends it.
 
     QuietHours:
       type: object
@@ -3722,6 +3739,16 @@ components:
           description: |
             Who set the quiet hours last: `user`, `app`, or `agent` when the user told the main
             agent in the conversation. Absent when there are none.
+        quiet_until:
+          type: string
+          format: date-time
+          description: |
+            Until when the user asked for quiet, once. Absent when they did not, or the time has
+            come.
+        quiet_until_set_by:
+          type: string
+          enum: [user, app, agent]
+          description: Who set `quiet_until`. Absent with it.
 
     PauseView:
       type: object
@@ -3734,7 +3761,8 @@ components:
           type: string
           enum: [quiet_hours, daily_limit, activity_limit]
           description: |
-            Why: `quiet_hours` in the user's quiet hours, `daily_limit` while what the user or the
+            Why: `quiet_hours` in the user's quiet hours, or until the time that they asked for
+            quiet until (`quiet_until`), `daily_limit` while what the user or the
             application may cost in a day is reached, `activity_limit` while the user's agents have
             begun as many turns unasked within the hour as they may. Absent when it does not rest,
             and for the user's own client unless it is `quiet_hours`.
@@ -3742,7 +3770,7 @@ components:
           type: string
           format: date-time
           description: |
-            When the service looks again at the earliest: the end of the quiet hours, the next
+            When the service looks again at the earliest: the end of the quiet the user wants, the next
             full hour for what the day may cost, which may hold on then, or the moment the hour
             has room for another turn. Absent when it does not rest.
         waiting:

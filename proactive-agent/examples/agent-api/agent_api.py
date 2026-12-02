@@ -167,6 +167,13 @@ class AgentApi:
             change["time_zone"] = time_zone
         return self.request("PATCH", f"/v1/users/{user_id}/preferences", change)
 
+    def quiet_until(self, user_id: str, until: str | None) -> dict:
+        """
+        Once: the user does not want to be disturbed until a moment, such as "2026-11-23T15:00:00+01:00".
+        None ends it before its time.
+        """
+        return self.request("PATCH", f"/v1/users/{user_id}/preferences", {"quiet_until": until})
+
     def pause(self, user_id: str) -> dict:
         """Whether the agents' own work for the user rests now, why, and how much waits for it."""
         return self.request("GET", f"/v1/users/{user_id}/pause")

@@ -684,6 +684,10 @@ curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
 curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' -d '{"quiet_hours": null}'
 
+# Once: the user does not want to be disturbed until three this afternoon.
+curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"quiet_until": "2026-11-23T15:00:00+01:00"}'
+
 # Does the agents' own work for the user rest now, why, and how much waits?
 curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 ```
@@ -694,6 +698,10 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
   end on the next morning. Quiet hours need a time zone, set before or with them. An API key or the
   user's own token may call it; `quiet_hours_set_by` says who set the hours last, `user`, `app` or
   `agent`, and a change is a `preferences.updated` update.
+- `quiet_until` is for quiet once: "do not disturb me for two hours", "not before Monday". It is a
+  moment, at most 30 days ahead, and needs no time zone; until then the agents' own work rests as
+  in the quiet hours, and it is over by itself when the time has come. `null` ends it before. With
+  quiet hours as well, the quiet lasts until the later of the two.
 - In the quiet hours, what an agent would do unasked is put aside, as it is at a limit on
   [what the user may cost](#what-users-may-cost): events that are not `urgent`, schedules and
   follow-ups that fall due, and a worker's turn on work that nobody asked for. Nothing is lost for
@@ -714,7 +722,8 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
   travelling, and asks when a time of their day matters and nobody has said; the quiet hours are
   times of the user's day, and move with them.
 - `GET /v1/users/{user_id}/pause` says whether the agents' own work for the user rests now:
-  `paused`, the `reason` (`quiet_hours` or `daily_limit`), `until` when the service looks again at
+  `paused`, the `reason` (`quiet_hours`, which is also the reason until a `quiet_until`, or
+  `daily_limit`), `until` when the service looks again at
   the earliest, and `waiting`, how many pieces of work are put aside. Look here when an event was
   accepted and nothing came of it yet. An API key or the user's own token may call it; the user's
   own client is told the reason only when it is their quiet hours. `waiting` in the spending calls

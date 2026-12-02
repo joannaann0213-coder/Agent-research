@@ -127,6 +127,7 @@ class TurnTools {
             case PlatformTools.CLOSE_TASK -> closeTask(turn, line, call.input());
             case PlatformTools.SET_PROACTIVITY -> setProactivity(turn, line, work, call.input());
             case PlatformTools.SET_QUIET_HOURS -> setQuietHours(turn, line, work, call.input());
+            case PlatformTools.SET_QUIET_UNTIL -> setQuietUntil(turn, line, work, call.input());
             default -> Answer.failed("This tool is not available.");
         };
     }
@@ -728,6 +729,63 @@ class TurnTools {
                     + "hours your work of your own for the user rests; what they ask you for, and what cannot wait, does not.");
         });
     }
+
+    /**
+     * Has the user's agents rest until a time, once, or ends that. Only in a turn that the user
+     * started, like their quiet hours: it is the user's to say.
+     */
+    private Answer setQuietUntil(Turn turn, Threads.Thread line, Work work, JsonNode input) {
+        if (!line.chat() || profiles.config(line.appId(), line.agentKey()).coordinator() == null) {
+            return Answer.failed("Not set: this is a tool of a main agent, in the conversation it serves.");
+        }
+        if (!(work instanceof Work.Chat)) {
+            return Answer.failed("Not set: when the user wants quiet is theirs to say. Set it when they tell you so in the "
+                    + "conversation, not on what you read in the background.");
+        }
+        boolean off = input != null && input.path("off").asBoolean(false);
+        JsonNode minutes = input == null ? null : input.get("for_minutes");
+        String until = input == null ? null : input.path("until").asString(null);
+        boolean byMinutes = minutes != null && !minutes.isNull();
+        if ((off ? 1 : 0) + (byMinutes ? 1 : 0) + (until != null ? 1 : 0) != 1) {
+            return Answer.failed("Not set: give for_minutes, or until, or off to end it; exactly one of them.");
+        }
+        Instant now = clock.now();
+        Instant end;
+        if (off) {
+            end = null;
+        } else if (byMinutes) {
+            if (!minutes.canConvertToLong() || minutes.asLong() < 1) {
+                return Answer.failed("Not set: for_minutes is a whole number of minutes, at least 1.");
+            }
+            end = now.plus(Duration.ofMinutes(Math.min(minutes.asLong(), Preferences.MAX_QUIET_AHEAD.toMinutes() + 1)));
+        } else {
+            try {
+                end = Preferences.momentOf(until);
+            } catch (AgentException e) {
+                return Answer.failed("Not set: until is a moment in ISO-8601 with a time zone offset, for example "
+                        + "2026-11-23T15:00:00+01:00.");
+            }
+        }
+        if (end != null && (!end.isAfter(now) || end.isAfter(now.plus(Preferences.MAX_QUIET_AHEAD)))) {
+            return Answer.failed("Not set: the time is in the future, at most " + Preferences.MAX_QUIET_AHEAD.toDays()
+                    + " days from now (it is " + now + "). For hours that repeat every day, use set_quiet_hours.");
+        }
+        return tx.execute(status -> {
+            users.lock(line.appId(), line.userId());
+            turns.stillHeld(turn);
+            preferences.quietOnceIn(line.appId(), line.userId(), end, Preferences.BY_AGENT);
+            if (end == null) {
+                return Answer.ok("Ended: the user wants to hear from you again. Any quiet hours of theirs stay as they are.");
+            }
+            Optional<java.time.ZoneId> zone = preferences.zone(line.appId(), line.userId());
+            return Answer.ok("Set: quiet until " + zone.map(where -> QUIET_END.format(end.atZone(where)) + ", the user's time")
+                    .orElse(QUIET_END.format(end.atZone(java.time.ZoneOffset.UTC)) + " UTC") + ". Until then your work of your "
+                    + "own for the user rests; what they ask you for, and what cannot wait, does not.");
+        });
+    }
+
+    private static final java.time.format.DateTimeFormatter QUIET_END =
+            java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM uuuu, HH:mm", java.util.Locale.ENGLISH);
 
     /**
      * What a call is told when the same call of an earlier attempt of this turn did something else:

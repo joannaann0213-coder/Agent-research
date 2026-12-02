@@ -203,8 +203,8 @@ aside in the service's own table `held_work`, and the run is acknowledged; no tu
 it. A run that waited in the Inbox would be handed back only so often before the Inbox gave it up,
 and would hold up whatever else comes in on its line, the report of a task that the user asked for
 among it. Each piece that waits says why, and when to look again: for a limit, when the next hour
-begins; for the user's quiet hours, when they end. A user's quiet hours hold the same work back in
-the same way, and are looked at first, because they say the most about when the work goes on. What
+begins; for the user's quiet hours, when they end. A user's quiet hours, and a time until which
+they asked for quiet once, hold the same work back in the same way, and are looked at first, because they say the most about when the work goes on. What
 holds a piece back may change while it waits, a limit after the night for instance: each piece says
 what holds it back now, which `GET /v1/users/{user_id}/pause` shows, and whether it waited through
 quiet hours at any time. If it did, the turn that takes it up is asked to tell the user of all of it

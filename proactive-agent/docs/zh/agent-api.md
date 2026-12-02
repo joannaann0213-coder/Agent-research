@@ -540,6 +540,10 @@ curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
 curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' -d '{"quiet_hours": null}'
 
+# 一次性的：用户今天下午三点之前不想被打扰。
+curl -s -X PATCH $API/v1/users/u42/preferences -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"quiet_until": "2026-11-23T15:00:00+01:00"}'
+
 # agent 为这个用户主动做的事现在是否停着、为什么、有多少在等？
 curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 ```
@@ -547,6 +551,8 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 - `PATCH /v1/users/{user_id}/preferences` 只改请求里写到的设置，其余不动；字段传 `null` 就是取消这项设置。`time_zone` 是时区名。`quiet_hours` 有
   `from` 和 `until`，24 小时制，晚上开始的时段在第二天早上结束。静默时段需要时区，可以先设，也可以一起设。API key 和用户自己的 token 都能调用；
   `quiet_hours_set_by` 说明最后是谁设的：`user`、`app` 或 `agent`。每次变化是一条 `preferences.updated` 更新。
+- `quiet_until` 用于一次性的勿扰：“两小时内别打扰我”“周一之前别找我”。它是一个时刻，最多提前 30 天，不需要时区；到那之前 agent
+  主动要做的事和静默时段里一样先停下，时间一到自动结束。传 `null` 可以提前结束。同时还有静默时段的话，以两者中较晚的结束时间为准。
 - 在静默时段里，agent 主动要做的事先放在一边，做法和到了[费用上限](#用户可以花多少)时一样：不是 `urgent` 的事件、到点的定时计划和跟进，以及没人要求过的任务上的
   worker 回合。什么都不会丢。时段结束后，主 agent 在一个回合里拿到等着的全部内容，被告知它们从什么时候开始等的；需要告诉用户的话，合成一条消息。
   不是主 agent 的 agent 按主题各有一条工作线，各自拿到自己那条线上等着的内容。
@@ -556,7 +562,7 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
 - agent 自己没有时钟，所以能联系到用户的 agent 每个回合开头都会被告知现在几点。服务知道用户在哪里之后，说的是用户当地的时间，不管有没有静默时段：
   这样“明天九点”指的就是用户的九点。在那之前说的是 UTC 时间，并说明服务不知道用户在哪里，所以应用一知道用户的时区就应该传 `time_zone`。
   用户说了自己在哪里、或者正在出差旅行时，主 agent 会自己记下来；没人说过、而用户当地的时间又要紧时，它会问。静默时段是用户当地的时间，会跟着用户走。
-- `GET /v1/users/{user_id}/pause` 说明 agent 为这个用户主动做的事现在是否停着：`paused`、原因 `reason`（`quiet_hours` 或 `daily_limit`）、服务最早什么时候再看
+- `GET /v1/users/{user_id}/pause` 说明 agent 为这个用户主动做的事现在是否停着：`paused`、原因 `reason`（`quiet_hours`，`quiet_until` 期间也是这个原因；或 `daily_limit`）、服务最早什么时候再看
   `until`，以及有多少份工作放在一边 `waiting`。事件已被接受却迟迟没有动静时，先看这里。API key 和用户自己的 token 都能调用；用户自己的客户端只有在原因是静默时段时才会看到
   `reason`。花费接口里的 `waiting` 只统计被上限挡住的。
 - 静默时段或时区一改就生效，对已经在等的工作也一样：服务会在一分钟内（`agent.held-work.recheck`）重新查看。

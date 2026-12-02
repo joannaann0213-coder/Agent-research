@@ -1290,10 +1290,12 @@ public class TurnRunner {
      *
      * @param zone where the user is; {@code null} when the service does not know, and times are told in UTC
      * @param now what time it is
-     * @param hours the user's quiet hours, when they have some; else {@code null}
-     * @param quietNow that it is within the user's quiet hours, and until when; else {@code null}
+     * @param hours the user's quiet hours, when they have some, and until when they asked for quiet once, when they
+     *     did; else {@code null}
+     * @param quietNow that the user wants quiet now, and until when; else {@code null}
+     * @param forThen what a follow-up is set for that is to come when the quiet is over
      */
-    private record TimeThere(java.time.ZoneId zone, String now, String hours, String quietNow) {
+    private record TimeThere(java.time.ZoneId zone, String now, String hours, String quietNow, String forThen) {
 
         /** A moment as the turn is told of it: in the user's time, or in UTC. */
         String when(Instant moment) {
@@ -1312,11 +1314,20 @@ public class TurnRunner {
                 return hours == null ? now : now + " " + hours;
             }
             return quietNow + (askedForNow ? " What they asked for at this hour, do as they asked. Of anything else, tell "
-                    + "them now only what cannot wait until then; for what can, set a follow-up for when the hours are over."
-                    : " Tell them now only what cannot wait until then; for what can, set a follow-up for when the hours are "
-                    + "over.");
+                    + "them now only what cannot wait until then; for what can, set a follow-up for " + forThen + "."
+                    : " Tell them now only what cannot wait until then; for what can, set a follow-up for " + forThen + ".");
+        }
+
+        /** A moment that is to come, as the turn is told of it: the time alone when it is today. */
+        String until(Instant moment, Instant now) {
+            java.time.ZoneId where = zone != null ? zone : java.time.ZoneOffset.UTC;
+            boolean today = moment.atZone(where).toLocalDate().equals(now.atZone(where).toLocalDate());
+            String time = today ? TIME.format(moment.atZone(where)) : DAY_AND_TIME.format(moment.atZone(where));
+            return zone != null ? time : time + " UTC";
         }
     }
+
+    private static final java.time.format.DateTimeFormatter TIME = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
 
     /**
      * What time it is where the user is, and when they want quiet. Times that the user names are
@@ -1327,22 +1338,39 @@ public class TurnRunner {
     private Optional<TimeThere> timeFor(Threads.Thread thread) {
         Optional<java.time.ZoneId> zone = preferences.zone(thread.appId(), thread.userId());
         Instant now = clock.now();
+        Optional<Instant> once = preferences.quietOnce(thread.appId(), thread.userId());
         if (zone.isEmpty()) {
-            return !config.isTellUtcTime() ? Optional.empty() : Optional.of(new TimeThere(null, "It is "
-                    + DAY_AND_TIME.format(now.atZone(java.time.ZoneOffset.UTC)) + " UTC; where the user is, and so what time "
-                    + "it is for them, the service does not know.", null, null));
+            if (!config.isTellUtcTime()) {
+                return Optional.empty();
+            }
+            // Quiet hours are times of the user's day, and need to know where they are; quiet until a time does not.
+            TimeThere unplaced = new TimeThere(null, "It is " + DAY_AND_TIME.format(now.atZone(java.time.ZoneOffset.UTC))
+                    + " UTC; where the user is, and so what time it is for them, the service does not know.", null, null, null);
+            if (once.isEmpty()) {
+                return Optional.of(unplaced);
+            }
+            String asked = "The user asked for quiet until " + unplaced.until(once.get(), now) + ".";
+            return Optional.of(new TimeThere(null, unplaced.now(), asked, unplaced.now() + " " + asked, "when that time has come"));
         }
         java.time.ZonedDateTime there = now.atZone(zone.get());
         String where = zone.get().getId() + ", UTC" + (there.getOffset().getTotalSeconds() == 0 ? "" : there.getOffset().getId());
         String time = "For the user it is " + DAY_AND_TIME.format(there) + " (" + where + ")";
         Optional<Preferences.Quiet> quiet = preferences.quietHours(thread.appId(), thread.userId());
-        if (quiet.isEmpty()) {
-            return Optional.of(new TimeThere(zone.get(), time + ".", null, null));
+        TimeThere placed = new TimeThere(zone.get(), time + ".", null, null, null);
+        String hours = quiet.map(set -> "Their quiet hours are from " + set.from() + " until " + set.until() + ".").orElse(null);
+        String asked = once.map(until -> "They asked for quiet until " + placed.until(until, now) + ".").orElse(null);
+        String settings = hours == null ? asked : asked == null ? hours : hours + " " + asked;
+        Optional<Instant> hoursEnd = quiet.flatMap(set -> set.endsAfter(now));
+        if (hoursEnd.isEmpty() && once.isEmpty()) {
+            return Optional.of(new TimeThere(zone.get(), time + ".", settings, null, null));
         }
-        String quietNow = quiet.get().endsAfter(now).isEmpty() ? null : time + ", within their quiet hours, which last until "
-                + quiet.get().until() + ".";
-        return Optional.of(new TimeThere(zone.get(), time + ".", "Their quiet hours are from " + quiet.get().from() + " until "
-                + quiet.get().until() + ".", quietNow));
+        if (once.isEmpty() || hoursEnd.isPresent() && !hoursEnd.get().isBefore(once.get())) {
+            // The quiet hours are what lasts longest: what was asked for once ends within them.
+            return Optional.of(new TimeThere(zone.get(), time + ".", settings, time + ", within their quiet hours, which last "
+                    + "until " + quiet.get().until() + ".", "when the hours are over"));
+        }
+        return Optional.of(new TimeThere(zone.get(), time + ".", settings, time + ", and they asked for quiet until "
+                + placed.until(once.get(), now) + ".", "when that time has come"));
     }
 
     /** For a main agent: what it is told about how much its user wants to hear from it; {@code null} for any other agent. */

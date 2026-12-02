@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Whether the agents' own work for a user rests now, and until when. It rests in the user's quiet
- * hours, while what the user costs is at a limit, and while the user's agents have begun as many
+ * hours and until a time that they asked for quiet until, while what the user costs is at a limit, and while the user's agents have begun as many
  * turns unasked within the hour as they may. What the user asked for or waits for, and what the
  * application calls urgent, is never put off for it: that is for the caller to tell apart.
  */
@@ -64,8 +64,9 @@ public class Pauses {
 
     public Optional<Pause> of(String appId, String userId) {
         Instant now = clock.now();
-        // First, because it says the most about when the work goes on: at the end of the user's quiet hours.
-        Optional<Instant> quietUntil = preferences.quietHours(appId, userId).flatMap(quiet -> quiet.endsAfter(now));
+        // First, because it says the most about when the work goes on: when the user wants quiet no longer, which is at
+        // the end of their quiet hours, or at the time until which they asked for quiet once.
+        Optional<Instant> quietUntil = preferences.quietUntil(appId, userId);
         if (quietUntil.isPresent()) {
             return Optional.of(new Pause(QUIET, quietUntil.get()));
         }
