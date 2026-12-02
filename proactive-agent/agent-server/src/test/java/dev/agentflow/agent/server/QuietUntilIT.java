@@ -250,6 +250,10 @@ class QuietUntilIT extends AgentTestBase {
         acme.patch(PREFERENCES, json("{\"time_zone\": \"Europe/Berlin\", \"quiet_hours\": {\"from\": \"22:00\", \"until\": \"08:00\"}, "
                 + "\"quiet_until\": \"2026-11-20T23:30:00+01:00\"}")).as(PreferencesView.class);
 
+        assertThat(acme.patch(PREFERENCES, json("{\"proactivity\": \"quiet\"}")).as(PreferencesView.class).quietUntil())
+                .as("what a request leaves out stays as it is").isEqualTo(Instant.parse("2026-11-20T22:30:00Z"));
+        acme.patch(PREFERENCES, json("{\"proactivity\": null}")).as(PreferencesView.class);
+
         event("order.shipped", "order-1", null);
         untilQuiet();
         assertThat(pause()).as("in the morning: quiet until half past eleven at night, as asked")
@@ -276,8 +280,9 @@ class QuietUntilIT extends AgentTestBase {
         assertThat(told.getLast()).contains("For the user it is Friday, 20 November 2026, 23:00 (Europe/Berlin, UTC+01:00), and "
                 + "they asked for quiet until Monday, 23 November 2026, 09:00. Tell them now only what cannot wait until then; "
                 + "for what can, set a follow-up for when that time has come.");
-        assertThat(preferences()).isEqualTo(new PreferencesView(null, null, null, "Europe/Berlin", new QuietHours("22:00", "08:00"),
-                "app", Instant.parse("2026-11-23T08:00:00Z"), "app"));
+        assertThat(preferences()).extracting(PreferencesView::timeZone, PreferencesView::quietHours, PreferencesView::quietHoursSetBy,
+                PreferencesView::quietUntil, PreferencesView::quietUntilSetBy)
+                .containsExactly("Europe/Berlin", new QuietHours("22:00", "08:00"), "app", Instant.parse("2026-11-23T08:00:00Z"), "app");
     }
 
     @Test
@@ -335,11 +340,26 @@ class QuietUntilIT extends AgentTestBase {
     @Test
     void aCallThatSaysNoTimeToCome_orMoreThanOneThing_isRefused_andSoIsWhatAnEventSays() {
         aMainAgentWithATracker();
-        for (String wrong : List.of("quiet somehow", "quiet for 0", "quiet for soon", "quiet for 30 until 2026-11-20T12:00:00Z",
-                "quiet until 2026-11-20T09:00:00Z", "quiet until noon", "quiet until 2026-12-21T10:00:00Z", "quiet for 50000")) {
+        for (String wrong : List.of("quiet somehow", "quiet for 30 until 2026-11-20T12:00:00Z")) {
             userSays(acme, "u42", wrong);
             untilQuiet();
-            assertThat(repliesTo(acme, "u42")).last().asString().as(wrong).startsWith("error: Not set: ");
+            assertThat(repliesTo(acme, "u42")).last().asString().as(wrong)
+                    .isEqualTo("error: Not set: give for_minutes, or until, or off to end it; exactly one of them.");
+        }
+        for (String wrong : List.of("quiet for 0", "quiet for soon")) {
+            userSays(acme, "u42", wrong);
+            untilQuiet();
+            assertThat(repliesTo(acme, "u42")).last().asString().as(wrong)
+                    .isEqualTo("error: Not set: for_minutes is a whole number of minutes, at least 1.");
+        }
+        userSays(acme, "u42", "quiet until noon");
+        untilQuiet();
+        assertThat(repliesTo(acme, "u42")).last().asString().startsWith("error: Not set: until is a moment in ISO-8601");
+        for (String wrong : List.of("quiet until 2026-11-20T09:00:00Z", "quiet until 2026-12-21T10:00:00Z", "quiet for 50000")) {
+            userSays(acme, "u42", wrong);
+            untilQuiet();
+            assertThat(repliesTo(acme, "u42")).last().asString().as(wrong)
+                    .startsWith("error: Not set: the time is in the future, at most 30 days from now");
         }
         assertThat(preferences().quietUntil()).isNull();
 

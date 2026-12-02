@@ -271,7 +271,7 @@ public class Schedules {
         Schedule schedule = find(appId, userId, scheduleId)
                 .orElseThrow(() -> AgentException.notFound("no schedule " + scheduleId + " for this user"));
         boolean cancelled = jdbc.sql("""
-                UPDATE schedule SET state = 'cancelled', ended_at = :now
+                UPDATE schedule SET state = 'cancelled', ended_at = :now, retime = false
                  WHERE app_id = :appId AND user_id = :userId AND schedule_id = :scheduleId AND state = 'active'
                 """)
                 .param("now", Db.ts(clock.now())).param("appId", appId).param("userId", userId).param("scheduleId", scheduleId)
@@ -435,15 +435,13 @@ public class Schedules {
 
     /**
      * The user is somewhere else now, or it has become known where they are: the schedules of theirs
-     * that follow them are to read their rules there. Their timers are replaced by the next
-     * {@link #retimeDue}, not here: in the caller's transaction.
+     * that follow them are looked at by the next {@link #retimeDue}, which replaces the timers of
+     * those that read their rules somewhere else than the user is by then. Not here: this is in the
+     * caller's transaction, and the timers are the Inbox's.
      */
     public void zoneChanged(String appId, String userId) {
-        jdbc.sql("""
-                UPDATE schedule SET retime = (time_zone IS DISTINCT FROM :zone)
-                 WHERE app_id = :appId AND user_id = :userId AND follows_user AND state = 'active'
-                """)
-                .param("zone", zoneOf(appId, userId)).param("appId", appId).param("userId", userId)
+        jdbc.sql("UPDATE schedule SET retime = true WHERE app_id = :appId AND user_id = :userId AND follows_user AND state = 'active'")
+                .param("appId", appId).param("userId", userId)
                 .update();
     }
 
