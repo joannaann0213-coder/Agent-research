@@ -496,6 +496,13 @@ public class AgentProperties {
         private int maxUnaskedPerHour = 60;
 
         /**
+         * Whether a turn is told the time in UTC when the service does not know where the user is. An
+         * agent has no clock of its own: without this, such a turn knows neither the hour nor the day.
+         * Where the service knows the user's time zone, a turn is told the time there in any case.
+         */
+        private boolean tellUtcTime = true;
+
+        /**
          * How long a turn that gave way stays out of the way before it starts over. Longer than the
          * Inbox's quiet window, so that the user's message is claimed first.
          */
@@ -570,6 +577,14 @@ public class AgentProperties {
 
         public int getMaxUnaskedPerHour() {
             return maxUnaskedPerHour;
+        }
+
+        public boolean isTellUtcTime() {
+            return tellUtcTime;
+        }
+
+        public void setTellUtcTime(boolean tellUtcTime) {
+            this.tellUtcTime = tellUtcTime;
         }
 
         public void setMaxUnaskedPerHour(int maxUnaskedPerHour) {

@@ -1241,14 +1241,13 @@ public class TurnRunner {
         for (Work.Due item : task.scheduled()) {
             text.append(text.charAt(text.length() - 1) == '\n' ? "" : "\n")
                     .append("It is time for \"").append(item.schedule().name()).append("\", which the application scheduled")
-                    .append(!item.late() ? "" : " for " + (time == null ? item.dueAt().toString()
-                            : DAY_AND_TIME.format(item.dueAt().atZone(time.zone())) + " (the user's time)")
+                    .append(!item.late() ? "" : " for " + (time == null ? item.dueAt().toString() : time.when(item.dueAt()))
                             + "; it comes late, because "
                             + (item.waited() ? "your work for this user was paused then" : "the service was not running then"))
                     .append(". The application's instructions for it: ").append(item.schedule().instructions());
         }
         if (task.waited() != null) {
-            text.append('\n').append(waited(task.waited(), time == null ? null : time.zone(), true));
+            text.append('\n').append(waited(task.waited(), time, true));
         }
         if (time != null) {
             // Whether something is worth telling now depends on what time it is for them. What they asked for at this
@@ -1267,13 +1266,12 @@ public class TurnRunner {
      * doing as it stands. After the user's quiet hours, whatever they should hear of it comes in one
      * message, not in one for each thing that happened in the night.
      *
-     * @param zone where the user is, to say since when in their time; {@code null} when the service does not know
+     * @param time how the turn is told of times, to say since when in the same way; {@code null} when it is told of none
      * @param tellsTheUser whether the agent of the turn is one that tells the user things; a worker is not
      */
-    private static String waited(Work.Waited waited, java.time.ZoneId zone, boolean tellsTheUser) {
-        String since = "Some of this has waited since " + (zone == null
-                ? waited.since().truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString()
-                : DAY_AND_TIME.format(waited.since().atZone(zone)) + " (the user's time)");
+    private static String waited(Work.Waited waited, TimeThere time, boolean tellsTheUser) {
+        String since = "Some of this has waited since " + (time == null
+                ? waited.since().truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString() : time.when(waited.since()));
         if (waited.throughQuietHours()) {
             return since + ", through the user's quiet hours, which are over now. Check what is still worth doing before "
                     + "you do it." + (tellsTheUser ? " If the user needs to know of any of it, tell them of all of it in one "
@@ -1287,14 +1285,21 @@ public class TurnRunner {
             java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM uuuu, HH:mm", java.util.Locale.ENGLISH);
 
     /**
-     * What a turn is told about the time where the user is, in sentences.
+     * What a turn is told about the time, in sentences: where the user is, when the service knows
+     * where that is, and else in UTC.
      *
-     * @param zone where the user is
-     * @param now what time it is for the user
+     * @param zone where the user is; {@code null} when the service does not know, and times are told in UTC
+     * @param now what time it is
      * @param hours the user's quiet hours, when they have some; else {@code null}
      * @param quietNow that it is within the user's quiet hours, and until when; else {@code null}
      */
     private record TimeThere(java.time.ZoneId zone, String now, String hours, String quietNow) {
+
+        /** A moment as the turn is told of it: in the user's time, or in UTC. */
+        String when(Instant moment) {
+            return zone != null ? DAY_AND_TIME.format(moment.atZone(zone)) + " (the user's time)"
+                    : DAY_AND_TIME.format(moment.atZone(java.time.ZoneOffset.UTC)) + " UTC";
+        }
 
         /**
          * For a turn in the background, which may be about to tell the user something.
@@ -1314,16 +1319,19 @@ public class TurnRunner {
     }
 
     /**
-     * What time it is where the user is, and when they want quiet; empty when the service does not
-     * know where the user is. Times that the user names are times of their day, and whether something
-     * is worth telling them now depends on what time it is for them.
+     * What time it is where the user is, and when they want quiet. Times that the user names are
+     * times of their day, and whether something is worth telling them now depends on what time it is
+     * for them. Where the service does not know where the user is, it says what time it is in UTC,
+     * and that it does not know: an agent has no clock of its own. Empty when even that is turned off.
      */
     private Optional<TimeThere> timeFor(Threads.Thread thread) {
         Optional<java.time.ZoneId> zone = preferences.zone(thread.appId(), thread.userId());
-        if (zone.isEmpty()) {
-            return Optional.empty();
-        }
         Instant now = clock.now();
+        if (zone.isEmpty()) {
+            return !config.isTellUtcTime() ? Optional.empty() : Optional.of(new TimeThere(null, "It is "
+                    + DAY_AND_TIME.format(now.atZone(java.time.ZoneOffset.UTC)) + " UTC; where the user is, and so what time "
+                    + "it is for them, the service does not know.", null, null));
+        }
         java.time.ZonedDateTime there = now.atZone(zone.get());
         String where = zone.get().getId() + ", UTC" + (there.getOffset().getTotalSeconds() == 0 ? "" : there.getOffset().getId());
         String time = "For the user it is " + DAY_AND_TIME.format(there) + " (" + where + ")";
@@ -1502,7 +1510,7 @@ public class TurnRunner {
                     + said(thread, chat.messages(), chat.news());
             case Work.Task task -> recalled(thread) + (turn.yields() == 0 ? "" : AGAIN)
                     + background(task, howForward(thread), timeFor(thread).orElse(null));
-            case Work.Job job -> assigned(job, preferences.zone(thread.appId(), thread.userId()).orElse(null));
+            case Work.Job job -> assigned(job, timeFor(thread).orElse(null));
         };
     }
 
@@ -1516,7 +1524,7 @@ public class TurnRunner {
      * with read_events, like everything that does not come from the user: the main agent's words are
      * its own, written after it read what other systems say, and are not to pass for the user's.
      */
-    private static String assigned(Work.Job job, java.time.ZoneId zone) {
+    private static String assigned(Work.Job job, TimeThere time) {
         StringBuilder text = new StringBuilder("[From the service that runs you, not from the user. The user is not here and "
                 + "sees nothing of what you write in this turn.]\n");
         boolean told = !job.notes().isEmpty();
@@ -1555,7 +1563,7 @@ public class TurnRunner {
                     .append(". Call read_events to see ").append(followups == 1 ? "your note" : "your notes").append(".");
         }
         if (job.waited() != null) {
-            text.append('\n').append(waited(job.waited(), zone, false));
+            text.append('\n').append(waited(job.waited(), time, false));
         }
         text.append("\nWhat you write at the end of this turn is your report to the main agent, which decides what the user is "
                 + "told: say what you did and what you found. If you cannot go on without an answer, ask for it in the report "

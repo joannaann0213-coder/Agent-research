@@ -379,6 +379,8 @@ turn. The level changes how often it works and how much it says, never what it k
   agent, which records them with `set_quiet_hours` and asks where the user is when the service does
   not know. With the same tool it records where the user is when they say so, or that they have
   moved: its turns are then told what time it is for them, and the quiet hours move with them.
+  Until somebody has said where the user is, its turns are told the time in UTC, and it asks the
+  user where they are when a time of their day matters for what they want, and not otherwise.
 - **What the service sees to itself.** Which notes wake the main agent, how many notifications a day
   brings, and that a user who wants it quiet is offered nothing. How it words what it tells the user
   is the model's.

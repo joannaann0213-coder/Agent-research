@@ -29,6 +29,10 @@ agent:
   cma:
     # The tests bring their own scripted stand-in (see AgentTestBeans); nothing calls the real service.
     mode: demo
+  # The tests look at what a turn is given, word for word, for users of whom nobody said where they are. What a turn
+  # is told about the time then has tests of its own (WhatTimeItIsIT), which turn this on.
+  turn:
+    tell-utc-time: false
   # Tests make many requests at one moment of their clock. RateLimitIT lowers these to see the limit work.
   limits:
     app-per-second: 1000000

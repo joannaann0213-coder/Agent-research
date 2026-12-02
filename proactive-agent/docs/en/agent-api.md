@@ -706,9 +706,12 @@ curl -s $API/v1/users/u42/pause -H "Authorization: Bearer $KEY"
   event that the application calls `urgent`. A turn that runs in the quiet hours is told so: to do
   what the user asked for at that hour, and of anything else to tell them only what cannot wait
   until the hours are over.
-- Once the service knows where the user is, every turn of their agent begins with what time it is
-  for them, quiet hours or not: "tomorrow at nine" then means the user's nine. A main agent records
-  where the user is itself when the user says so, or that they are travelling; the quiet hours are
+- An agent has no clock of its own, so every turn of an agent that can reach the user begins with
+  what time it is. Once the service knows where the user is, that is the user's time, quiet hours or
+  not: "tomorrow at nine" then means the user's nine. Until then it is the time in UTC, with a word
+  that the service does not know where the user is, so send `time_zone` as soon as your application
+  knows it. A main agent records where the user is itself when the user says so, or that they are
+  travelling, and asks when a time of their day matters and nobody has said; the quiet hours are
   times of the user's day, and move with them.
 - `GET /v1/users/{user_id}/pause` says whether the agents' own work for the user rests now:
   `paused`, the `reason` (`quiet_hours` or `daily_limit`), `until` when the service looks again at
