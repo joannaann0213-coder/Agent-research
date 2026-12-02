@@ -300,7 +300,10 @@ are decided by this service before a turn begins. What the model makes of what i
 only been scripted: that it reads the time of the user's day at the start of a turn and reckons
 with it, that in the quiet hours it tells the user only what cannot wait, that after them it puts
 what waited into one message, and that it records the hours with `set_quiet_hours` when the user
-says so and asks where they are when it has to.
+says so and asks where they are when it has to. The same holds for what it is told where nobody
+said where the user is, the time in UTC: that it asks the user where they are when a time of their
+day matters and not otherwise, and that a user who asks not to be disturbed for a while gets
+`set_quiet_until` and not quiet hours for every day.
 
 ## What is not tested
 
