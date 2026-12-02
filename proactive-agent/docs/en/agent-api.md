@@ -241,7 +241,12 @@ it does not see the rest.
 ## Schedules and follow-ups
 
 `POST /v1/users/{user_id}/schedules` has the agent do something at a given time, with your
-instructions: once (`at`), or again and again on a `cron` rule read in the user's `time_zone`.
+instructions: once (`at`), or again and again on a `cron` rule. A rule is read in the time zone
+that the schedule names (`time_zone`). When it names none, the schedule follows the user: "every
+morning at seven" is seven where the user is, by [their settings](#quiet-hours), and still is
+after they have moved, within half a minute of the service hearing of it; while nobody said where
+the user is, the rule is read in UTC. Name a zone only for what is to stay where it is, such as the
+opening of a market.
 
 ```json
 {

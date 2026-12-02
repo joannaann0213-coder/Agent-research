@@ -159,6 +159,13 @@ result of its `read_events` tool, never as a message, because the agent takes a 
 of whoever it works for and the content of an event is not that. Instructions of a schedule that the
 application set up are the application's, and come in the notice.
 
+A schedule is a timer of the Inbox, which reads a cron rule in one time zone. A schedule that names
+none follows its user: its timer reads the rule where the user is, and when the user's time zone
+changes, the schedule is marked in the same transaction and a sweep (`agent.sweep.interval`)
+replaces its timer, cancelling the old one and making the new one under a key that names the zone.
+Each step can be taken again, so a pass that is cut short is finished by the next: a timer that is
+cancelled stays so, and one that was made is found by its key.
+
 The agent tells the user with `notify_user`, or ends the turn without it; what it writes at the end
 of the turn is kept as a note on the turn and shown to nobody. A notification is keyed by the run and
 the call's place in it, so a run that is delivered again, or a turn that starts over in a new

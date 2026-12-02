@@ -12,6 +12,7 @@ import dev.agentflow.agent.server.core.Db;
 import dev.agentflow.agent.server.core.Names;
 import dev.agentflow.agent.server.delivery.Outbound;
 import dev.agentflow.agent.server.profile.AgentProfiles;
+import dev.agentflow.agent.server.schedules.Schedules;
 import dev.agentflow.agent.server.time.AgentClock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -50,10 +51,12 @@ public class Preferences {
     private final String serviceDefault;
     private final AgentProperties.Notify notify;
     private final Spending spending;
+    private final Schedules schedules;
 
     public Preferences(JdbcClient jdbc, TransactionTemplate tx, Users users, AgentProfiles profiles, Outbound outbound,
-            AgentClock clock, Spending spending, AgentProperties properties) {
+            AgentClock clock, Spending spending, Schedules schedules, AgentProperties properties) {
         this.spending = spending;
+        this.schedules = schedules;
         this.jdbc = jdbc;
         this.tx = tx;
         this.users = users;
@@ -286,6 +289,10 @@ public class Preferences {
                 .param("by", hours == null ? null : by)
                 .param("appId", appId).param("userId", userId)
                 .update();
+        if (!java.util.Objects.equals(before.timeZone(), timeZone)) {
+            // What the user set up for a time of their day follows them.
+            schedules.zoneChanged(appId, userId);
+        }
         spending.lookAgain(appId, userId);
         PreferencesView now = get(appId, userId);
         outbound.record(appId, userId, Update.PREFERENCES_UPDATED, now);

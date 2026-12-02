@@ -86,7 +86,7 @@ public class Schedules {
     public record Schedule(String appId, String userId, String scheduleId, String createdBy, String kind, String name,
             String instructions, String note, int chain, String mergeKey, String agentKey, String conversationId,
             Instant fireAt, String cron, String timeZone, String fingerprint, String timerId, String state,
-            Instant lastFiredAt, Instant createdAt, String subject, boolean asked) {
+            Instant lastFiredAt, Instant createdAt, String subject, boolean asked, boolean followsUser) {
 
         public boolean followup() {
             return BY_AGENT.equals(createdBy);
@@ -100,7 +100,8 @@ public class Schedules {
         /** The same schedule, with the subject that its work is kept under when a main agent hands it to a worker. */
         public Schedule withSubject(String ofLine) {
             return new Schedule(appId, userId, scheduleId, createdBy, kind, name, instructions, note, chain, mergeKey, agentKey,
-                    conversationId, fireAt, cron, timeZone, fingerprint, timerId, state, lastFiredAt, createdAt, ofLine, asked);
+                    conversationId, fireAt, cron, timeZone, fingerprint, timerId, state, lastFiredAt, createdAt, ofLine, asked,
+                    followsUser);
         }
 
         /** The subject of the line it falls due on, when that is a subject's line; {@code null} otherwise. */
@@ -202,7 +203,9 @@ public class Schedules {
             asked.put("asked_by_user", true);
         }
         String fingerprint = Hashing.sha256Hex(CanonicalJson.of(asked).getBytes(StandardCharsets.UTF_8));
-        String zoneId = zone;
+        // A rule that names no time zone follows the user: it is read where they are, also after they move.
+        boolean followsUser = !once && request.timeZone() == null;
+        String named = zone;
 
         Optional<Schedule> earlier = tx.execute(status -> {
             users.ensure(appId, userId);
@@ -224,10 +227,16 @@ public class Schedules {
                 case Lines.Hub hub -> hub.line();
             };
             String worker = route instanceof Lines.Hub hub ? hub.worker() : null;
+            String zoneId = followsUser ? zoneOf(appId, userId) : named;
             insert(appId, userId, scheduleId, BY_APP, once ? CreateTimerRequest.ONCE : CreateTimerRequest.CRON, name,
                     instructions, null, 0, line.mergeKey(), worker == null ? line.agentKey() : worker, conversationId,
                     once ? request.at() : null, once ? null : request.cron().trim(), zoneId, fingerprint,
                     worker == null ? null : subject);
+            if (followsUser) {
+                jdbc.sql("UPDATE schedule SET follows_user = true WHERE app_id = :appId AND user_id = :userId AND schedule_id = :scheduleId")
+                        .param("appId", appId).param("userId", userId).param("scheduleId", scheduleId)
+                        .update();
+            }
             if (askedByUser) {
                 // What the user set up themselves is what they wait for when it is due, like a follow-up that a
                 // turn of theirs set: nothing that holds the agent's own work back holds it back.
@@ -375,12 +384,7 @@ public class Schedules {
         if (schedule.timerId() != null) {
             return schedule;
         }
-        ObjectNode payload = InboxJson.mapper().createObjectNode();
-        payload.put("schedule_id", schedule.scheduleId());
-        // A worker's follow-up runs where the worker runs; everything else in the background.
-        Lane lane = schedule.mergeKey().startsWith(Threads.WORK_PREFIX) ? workLane : Lane.BACKGROUND;
-        CreateTimerRequest request = new CreateTimerRequest(schedule.kind(), schedule.fireAt(), schedule.cron(),
-                schedule.timeZone(), schedule.scheduleId(), schedule.mergeKey(), lane, payload);
+        CreateTimerRequest request = timerOf(schedule, schedule.timeZone());
         ApiResult<TimerView> created;
         try {
             created = inbox.createTimer(schedule.appId(), schedule.userId(), request);
@@ -400,6 +404,119 @@ public class Schedules {
                 .param("scheduleId", schedule.scheduleId())
                 .update();
         return find(schedule.appId(), schedule.userId(), schedule.scheduleId()).orElseThrow();
+    }
+
+    /**
+     * The timer of a schedule, as the Inbox is asked for it.
+     *
+     * @param zone where a rule is read
+     */
+    private CreateTimerRequest timerOf(Schedule schedule, String zone) {
+        ObjectNode payload = InboxJson.mapper().createObjectNode();
+        payload.put("schedule_id", schedule.scheduleId());
+        // A worker's follow-up runs where the worker runs; everything else in the background.
+        Lane lane = schedule.mergeKey().startsWith(Threads.WORK_PREFIX) ? workLane : Lane.BACKGROUND;
+        // The Inbox knows a timer by its key. A schedule that follows its user has a timer for each place its rule
+        // was read in, one after the other: the key says which.
+        String key = schedule.followsUser() ? schedule.scheduleId() + "@" + zone : schedule.scheduleId();
+        return new CreateTimerRequest(schedule.kind(), schedule.fireAt(), schedule.cron(), zone, key, schedule.mergeKey(), lane,
+                payload);
+    }
+
+    // ================================================================ schedules that follow their user
+
+    /** Where the user is, as the name of a time zone; UTC while nobody said. */
+    private String zoneOf(String appId, String userId) {
+        return jdbc.sql("SELECT time_zone FROM app_user WHERE app_id = :appId AND user_id = :userId")
+                .param("appId", appId).param("userId", userId)
+                .query((rs, row) -> Optional.ofNullable(rs.getString("time_zone")))
+                .optional().flatMap(found -> found).orElse("UTC");
+    }
+
+    /**
+     * The user is somewhere else now, or it has become known where they are: the schedules of theirs
+     * that follow them are to read their rules there. Their timers are replaced by the next
+     * {@link #retimeDue}, not here: in the caller's transaction.
+     */
+    public void zoneChanged(String appId, String userId) {
+        jdbc.sql("""
+                UPDATE schedule SET retime = (time_zone IS DISTINCT FROM :zone)
+                 WHERE app_id = :appId AND user_id = :userId AND follows_user AND state = 'active'
+                """)
+                .param("zone", zoneOf(appId, userId)).param("appId", appId).param("userId", userId)
+                .update();
+    }
+
+    /**
+     * Replaces the timers of schedules whose users have moved by timers that read the rules where the
+     * users are now. A schedule that cannot be given its new timer now keeps waiting for it, and is
+     * tried again with the next pass.
+     *
+     * @return how many schedules read their rule somewhere else now
+     */
+    public int retimeDue(int limit) {
+        List<Schedule> due = jdbc.sql(SELECT + " WHERE retime AND state = 'active' ORDER BY created_at, schedule_id LIMIT :limit")
+                .param("limit", limit)
+                .query(Schedules::row)
+                .list();
+        int retimed = 0;
+        for (Schedule schedule : due) {
+            try {
+                if (retime(schedule)) {
+                    retimed++;
+                }
+            } catch (RuntimeException e) {
+                log.warn("schedule {} of user {} of {} could not be moved to where its user is now, and is tried again: {}",
+                        schedule.scheduleId(), schedule.userId(), schedule.appId(), e.toString());
+            }
+        }
+        return retimed;
+    }
+
+    /**
+     * Gives a schedule a timer that reads its rule where the user is now, in place of the one it has.
+     * Every step can be taken again: a timer that is cancelled already stays so, and a timer that was
+     * made already is found by its key.
+     */
+    private boolean retime(Schedule schedule) {
+        String zone = zoneOf(schedule.appId(), schedule.userId());
+        if (zone.equals(schedule.timeZone())) {
+            // The user is back where the timer reads the rule, or was never anywhere else.
+            jdbc.sql("UPDATE schedule SET retime = false WHERE app_id = :appId AND user_id = :userId AND schedule_id = :scheduleId")
+                    .param("appId", schedule.appId()).param("userId", schedule.userId()).param("scheduleId", schedule.scheduleId())
+                    .update();
+            return false;
+        }
+        if (schedule.timerId() != null) {
+            ApiResult<Void> cancelled = inbox.cancelTimer(schedule.appId(), schedule.userId(), schedule.timerId());
+            if (!cancelled.ok() && cancelled.status() != 404) {
+                throw new IllegalStateException("the Inbox did not cancel timer " + schedule.timerId() + ": " + cancelled.status());
+            }
+        }
+        ApiResult<TimerView> created = inbox.createTimer(schedule.appId(), schedule.userId(), timerOf(schedule, zone));
+        if (!created.ok()) {
+            throw new IllegalStateException("the Inbox did not make the timer: " + created.status() + " " + refusal(created));
+        }
+        // If the user has moved again meanwhile, the schedule goes on waiting, now with this timer as the one to replace.
+        String state = jdbc.sql("""
+                UPDATE schedule s SET timer_id = :timerId, time_zone = :zone,
+                       retime = COALESCE((SELECT u.time_zone FROM app_user u
+                                           WHERE u.app_id = s.app_id AND u.user_id = s.user_id), 'UTC') <> :zone
+                 WHERE s.app_id = :appId AND s.user_id = :userId AND s.schedule_id = :scheduleId
+                RETURNING s.state
+                """)
+                .param("timerId", created.body().timerId()).param("zone", zone).param("appId", schedule.appId())
+                .param("userId", schedule.userId()).param("scheduleId", schedule.scheduleId())
+                .query(String.class)
+                .optional().orElse(null);
+        if (!ACTIVE.equals(state)) {
+            // Cancelled, or gone with its user, while this went on: the new timer has nothing to fire for.
+            inbox.cancelTimer(schedule.appId(), schedule.userId(), created.body().timerId());
+            return false;
+        }
+        log.info("schedule {} of user {} of {} reads its rule in {} now, where its user is", schedule.scheduleId(),
+                schedule.userId(), schedule.appId(), zone);
+        return true;
     }
 
     // ================================================================ for the turn
@@ -467,7 +584,7 @@ public class Schedules {
     private static final String SELECT = """
             SELECT app_id, user_id, schedule_id, created_by, kind, name, instructions, note, chain, merge_key, agent_key,
                    conversation_id, fire_at, cron, time_zone, fingerprint, timer_id, state, last_fired_at, created_at, subject,
-                   asked
+                   asked, follows_user
               FROM schedule
             """;
 
@@ -477,6 +594,6 @@ public class Schedules {
                 rs.getString("note"), rs.getInt("chain"), rs.getString("merge_key"), rs.getString("agent_key"),
                 rs.getString("conversation_id"), Db.instant(rs, "fire_at"), rs.getString("cron"), rs.getString("time_zone"),
                 rs.getString("fingerprint"), rs.getString("timer_id"), rs.getString("state"), Db.instant(rs, "last_fired_at"),
-                Db.instant(rs, "created_at"), rs.getString("subject"), rs.getBoolean("asked"));
+                Db.instant(rs, "created_at"), rs.getString("subject"), rs.getBoolean("asked"), rs.getBoolean("follows_user"));
     }
 }

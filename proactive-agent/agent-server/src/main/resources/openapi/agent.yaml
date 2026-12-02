@@ -3392,7 +3392,11 @@ components:
           description: When, for a schedule that repeats. Five fields, minute first, for example `0 8 * * 1-5`.
         time_zone:
           type: string
-          description: The IANA zone the cron rule is read in, for example `Asia/Shanghai`. UTC when absent. Only with `cron`.
+          description: |
+            The IANA zone the cron rule is read in, for example `Asia/Shanghai`. Only with `cron`.
+            When absent, the schedule follows the user: its rule is read in the user's time zone
+            (see the user's preferences), also after the user has moved, and in UTC while nobody
+            said where the user is. Name a zone only for a rule that is to stay where it is.
         subject:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,63}$'
@@ -3443,6 +3447,9 @@ components:
           type: string
         time_zone:
           type: string
+          description: |
+            Where the cron rule is read now. For a schedule that follows the user this is the
+            user's time zone, and changes when they move.
         subject:
           type: string
           description: |

@@ -9,6 +9,8 @@ import java.time.Instant;
  * @param subject the subject it runs on; for what a main agent's conversation hands to another
  *     agent, the subject its task is kept under
  * @param kind {@code once} or {@code cron}
+ * @param timeZone where the cron rule is read now: for a schedule that follows the user, the user's
+ *     time zone
  * @param name the application's name for it
  * @param instructions the application's instructions
  * @param note for a follow-up: the agent's note to itself

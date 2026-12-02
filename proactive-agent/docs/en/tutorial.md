@@ -403,8 +403,8 @@ A user's own account, connected with OAuth in your app, goes to
 `PUT /v1/users/{user_id}/credentials/{name}` with `oauth` instead of `token`; see
 [the guide](agent-api.md#credentials-for-mcp-servers).
 
-A schedule has the agent do something at a given time: once (`at`), or by a `cron` rule read in the
-user's `time_zone`. The agent also sets follow-ups for itself, such as "remind me in an hour". When
+A schedule has the agent do something at a given time: once (`at`), or by a `cron` rule, read in
+the `time_zone` it names or else where the user is. The agent also sets follow-ups for itself, such as "remind me in an hour". When
 the user set a schedule up themselves, add `"asked_by_user": true`: it then comes at its time, in
 their quiet hours too.
 

@@ -14,8 +14,9 @@ import java.time.Instant;
  * @param at when, for a schedule that runs once
  * @param cron when, for a schedule that repeats: five fields, minute first, for example
  *     {@code 0 8 * * 1-5} for 8:00 on weekdays
- * @param timeZone the IANA zone the cron rule is read in, for example {@code Asia/Shanghai}; UTC
- *     when absent
+ * @param timeZone the IANA zone the cron rule is read in, for example {@code Asia/Shanghai}. When
+ *     absent the schedule follows the user: its rule is read in the user's time zone, also after
+ *     they have moved, and in UTC while nobody said where they are
  * @param subject the line the agent works on, as for events: runs of the same subject are handled by
  *     an agent that remembers the earlier ones; {@code schedule-<schedule_id>} when absent
  * @param agent the key of the agent that does it; {@code default} when absent. In a conversation

@@ -5,6 +5,7 @@ import dev.agentflow.agent.server.app.HeldWork;
 import dev.agentflow.agent.server.app.Retention;
 import dev.agentflow.agent.server.app.Spending;
 import dev.agentflow.agent.server.app.UserErasure;
+import dev.agentflow.agent.server.schedules.Schedules;
 import dev.agentflow.agent.server.tasks.Tasks;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -25,9 +26,11 @@ public class SweepLoop {
     private final Retention retention;
     private final Spending spending;
     private final HeldWork heldWork;
+    private final Schedules schedules;
 
     public SweepLoop(TurnSweeper sweeper, Tasks tasks, ActionDesk actions, UserErasure erasure, Retention retention,
-            Spending spending, HeldWork heldWork) {
+            Spending spending, HeldWork heldWork, Schedules schedules) {
+        this.schedules = schedules;
         this.sweeper = sweeper;
         this.tasks = tasks;
         this.actions = actions;
@@ -62,6 +65,12 @@ public class SweepLoop {
         retention.runOnce();
         spending.forgetOld();
         heldWork.forgetOld();
+    }
+
+    /** The schedules of a user who has moved read their rules where the user is now. */
+    @Scheduled(fixedDelayString = "${agent.sweep.interval:30s}")
+    void schedulesThatFollowTheirUsers() {
+        schedules.retimeDue(BATCH);
     }
 
     /** What was put aside goes on when what held it back is over. */
