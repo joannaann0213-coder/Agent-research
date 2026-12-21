@@ -1,18 +1,156 @@
-# History of the mobile-internet, feed/recommendation and cloud waves — fact file for the "Tech waves and AI agent profits" report
+# History of the mobile-internet (2007–2015), feed/recommendation (2012–2022) and cloud (2006–2022) waves — fact file for the "Tech waves and AI agent profits" report
 
-Researcher notes. Compiled 2026-12-21. Reader: US-stock investor, 3–5 year horizon, writing in December 2026.
+Researcher notes. First pass by an earlier researcher (Key Question 4 only); completed and reorganised 2026-12-21. Reader: US-stock investor, 3–5 year horizon, writing in December 2026.
 
-**How to read the labels.** Every line carries one of: **[FACT]** = stated by the cited source; **[INFERENCE]** = my arithmetic or reasoning from cited facts (arithmetic shown); **[OPINION]** = a judgement (mine or the named person's). Source-quality tags: *(primary)* = company filing, press release or management statement on an earnings call; *(secondary)* = Wikipedia, data vendor, press; `[search summary — not read in full]` = the figure comes from a web-search result summary of the linked page, which I could not open (the host is not reachable from this session). "XBRL dataset" = `data/fundamentals_annual.csv` in this folder, built from SEC `data.sec.gov` XBRL facts (each row there carries the accession number). "CMC" = companiesmarketcap.com (secondary data vendor). Transcripts on fool.com are the carrier; the management words are primary.
+**How to read the labels.** Every line carries one of: **[FACT]** = stated by the cited source; **[INFERENCE]** = my arithmetic or reasoning from cited facts (arithmetic shown); **[OPINION]** = a judgement (mine or the named person's). Source-quality tags: *(primary)* = company filing, press release or management statement on an earnings call; *(secondary)* = Wikipedia, data vendor, press; `[search summary — not read in full]` = the figure comes from a web-search result summary of the linked page, which I could not open (the host is not reachable from this session). "XBRL dataset" = `data/fundamentals_annual.csv` in this folder, built from SEC `data.sec.gov` XBRL facts (each row carries an accession number; I quote fiscal-year values as the dataset labels them — Apple/Qualcomm/Microsoft fiscal years end Sep/Sep/Jun; BlackBerry's FY ends Feb/Mar). "CMC dataset" = `data/marketcap_yearend.csv` / `marketcap_history_points.csv` (companiesmarketcap.com, secondary data vendor; year-end unless stated). Transcripts on fool.com are the carrier; the management words are primary. Search budget (14 searches) is exhausted; the Gaps lists say what I could not verify.
 
-**Not covered here by design:** stock-return calculations and post-2009 consolidated series for US filers (see `data_prices_returns.md` / `data_fundamentals.md` and the `data/` folder).
+**Not covered here by design:** stock-return calculations, drawdowns and vendor P/E history (see `data_prices_returns.md` and `data/`).
 
-(section q1 in progress)
+**Cross-cutting caveat on the 2026 transcripts.** All Q3-2026 figures below come from fool.com transcripts fetched on 2026-12-21; I did not cross-check them against the companies' press releases (the SEC document archive is not reachable).
 
-(section q2 in progress)
+## 1. Benchmarks: company financials at the decisive dates
 
-(section q3 in progress)
+### Takeaway
+Revenue grew fastest where the company owned the device or the data (Apple, Meta), while incumbents that sold the old product (Nokia handsets, BlackBerry) lost 90%+ of market value within 3–5 years of their own revenue peak; Qualcomm and Nokia show that a business can grow for a decade and the stock still be below its peak.
 
-(section q4 in progress)
+### Cited Findings
+**Apple**
+- [FACT] FY1997 (year to Sep 1997): net sales $7,081M (down 28% from $9,833M), net loss $(1,045)M. — [search summary — not read in full] of Apple FY1997 10-K, [annualreports.com PDF](https://www.annualreports.com/HostedData/AnnualReportArchive/a/NASDAQ_AAPL_1997.pdf)
+- [FACT] FY2001: net sales $5,363M (down 33%), net LOSS of about $25M (the brief's recollection of +$39M profit was not supported by the two sources the search returned). — [search summary — not read in full], [Lam Nguyen, Apple 2001 shareholder letter note](https://focusonrisksv.substack.com/p/apple-computer-inc-2001-shareholder) (secondary)
+- [FACT] Microsoft's $150M investment/Aug 1997 rescue: "The day before the announcement Apple had a market cap of $2.46 billion." — [Wikipedia, "History of Apple Inc." (secondary; cites Wolfram Alpha)](https://en.wikipedia.org/wiki/History_of_Apple_Inc.)
+- [FACT] Year-end market cap (CMC dataset): 1997 $1.7B; 2001 $7.7B; 2007 $174.0B; 2012 $499.7B; 2015 $583.6B; 2026 (as of 20 Dec 2026) $4,908B. — [companiesmarketcap.com/apple/marketcap](https://companiesmarketcap.com/apple/marketcap/) (secondary)
+- [FACT] Revenue / net income (XBRL dataset, $B): FY2007 24.58 / 3.50; FY2008 37.49 / 6.12; FY2010 65.22 / 14.01; FY2011 108.25 / 25.92; FY2012 156.51 / 41.73; FY2013 170.91 / 37.04; FY2015 233.72 / 53.39; FY2016 215.64 / 45.69; FY2026 478.83 / 132.18. — SEC XBRL via `data/fundamentals_annual.csv` (10-K filings)
+- [FACT] iPhone share of net sales: FY2012 "51% and 43% of the Company's total net sales for 2012 and 2011" (10-K wording; a restated series gives $78.7B of $156.5B = 50.3%); FY2015 iPhone net sales $155,041M of $233.7B ≈ 66.3% (peak share). FY2007: first 10-K showed only $123M of iPhone revenue (later restated to $630M); no filing-based share found. — [search summary — not read in full], [Apple FY2015 10-K via annualreports.com](https://www.annualreports.com/HostedData/AnnualReportArchive/a/NASDAQ_AAPL_2015.pdf), [applescoop.org](https://applescoop.org/story/how-much-apple-revenue-comes-from-iphone-every-year-since-2007) (secondary)
+- [INFERENCE] FY2007 iPhone share from the restated $630M ÷ $24.58B ≈ 2.6%, matching the "2.6%" figure the search summary quoted; treat as approximate.
+
+**Nokia**
+- [FACT] Net sales 2007 €51.1B (+24%); operating profit 2007 €7,985M (incl. €1,879M non-taxable gain on forming Nokia Siemens Networks). 2010: net sales €42.4B, operating profit €2,070M (2009: €1,197M). 2012 as originally filed: net sales €30.2B, operating loss €2.3B; restated for continuing operations (after devices sale), 2012 net sales were €15.4B. — [search summary — not read in full]: [Nokia Q4-2007 earnings release](https://www.nokia.com/system/files/files/q4-2007-earnings-release-pdf.pdf), [Nokia FY2010 20-F](https://www.sec.gov/Archives/edgar/data/924613/000095012311024458/u10545e20vf.htm), [FY2012 20-F](https://www.sec.gov/Archives/edgar/data/924613/000119312513095072/d484054d20f.htm), [FY2013 20-F](https://www.sec.gov/Archives/edgar/data/924613/000119312514169071/d682897d20f.htm)
+- [FACT] Market cap (CMC dataset, year-end): 2000 $204.3B (monthly peak $267.3B, Apr 2000); 2007 $152.2B; 2010 $38.5B; 2012 $14.5B; 2013 $30.1B; 2026 $47.2B (20 Dec). — [companiesmarketcap.com/nokia/marketcap](https://companiesmarketcap.com/nokia/marketcap/) (secondary)
+- [FACT] Mobile-device volume share (Nokia's own 20-F estimates): 38% in 2007, 39% in 2008 (468M devices of 1.21B market); 32% in 2010, 26% in 2011; 21% in 2012 per Strategy Analytics as cited in the FY2012 20-F (27% for 2011 on that basis). — [search summary — not read in full]: [Nokia FY2008 20-F](https://www.sec.gov/Archives/edgar/data/0000924613/000115697309000127/u06062e20vf.htm), [FY2011 20-F](https://www.sec.gov/Archives/edgar/data/0000924613/000119312512102386/d290219d20f.htm), [FY2012 20-F](https://www.sec.gov/Archives/edgar/data/0000924613/000119312513095072/d484054d20f.htm)
+- [FACT] Smartphone-only share is only available from uncited secondary sites (2007 ≈ 49.4%, 2008 43.7%, 2009 39.3%; IDC 2010 33.1% vs Gartner Symbian 37.6%; 2011 ≈16%, 2012 ≈5%). I treat these as unverified. — [search summary — not read in full]: [aitimeline.in](https://aitimeline.in/nokia-fall-13698/), [ngxptech.com](https://ngxptech.com/smartphone-market-share-2010-2025-trends-buying-guide/)
+- [FACT] 2000 context: "By 2000, Nokia … had a market share of 30% in the mobile phone market, almost twice as large as its nearest competitor"; 1998 sales were $20B with $2.6B profit. — [Wikipedia, "Nokia" (secondary)](https://en.wikipedia.org/wiki/Nokia)
+- [FACT] Sale of handsets to Microsoft: announced 2 Sep 2013 at €3.79B for the devices business plus €1.65B for a 10-year patent licence = over €5.4B (about $7.2B); closing slipped from end-March to April 2014 on Asian regulatory delays. In July 2015 Microsoft took a $7.6B write-down on the Nokia purchase and cut up to 7,800 jobs; in May 2016 it sold the feature-phone line/brand to a Finnish company (HMD). — [Wikipedia, "Microsoft Mobile" (secondary; cites Business Insider)](https://en.wikipedia.org/wiki/Microsoft_Mobile)
+- [FACT] Nokia Q2 2013: operating loss €115M on revenue −24% to €5.7B; "over the nine quarters prior … Nokia sustained €4.1 billion worth of operating losses". — [same Wikipedia page](https://en.wikipedia.org/wiki/Microsoft_Mobile)
+
+**BlackBerry (RIM)**
+- [FACT] Revenue / operating income / net income (XBRL dataset, fiscal years ending Feb/Mar, $B): FY2008 6.01 / 1.73 / 1.29; FY2009 11.06 / 2.72 / 1.89; FY2010 14.95 / 3.24 / 2.46; FY2011 19.91 / 4.64 / 3.41 (revenue peak); FY2012 18.42 / 1.50 / 1.16; FY2013 11.07 / −1.24 / −0.65; FY2014 6.81 / −7.16 / −5.87; FY2016 2.16 / −0.22 / −0.21; FY2026 0.55 / 0.05 / 0.05. — SEC XBRL via `data/fundamentals_annual.csv` (BB, 40-F/10-K filings)
+- [FACT] Market cap (CMC dataset): monthly peak $78.4B at end-May 2008; year-end 2007 $63.6B; 2008 $23.0B; 2010 $30.1B; 2011 $7.5B; 2013 $3.8B; 2016 $3.6B. The exact intraday stock-peak date/price was not retrieved. — [companiesmarketcap.com/blackberry/marketcap](https://companiesmarketcap.com/blackberry/marketcap/) (secondary)
+- [FACT] US share of smartphone subscribers (comScore): ~41.6% Dec 2009; 43% Jan 2010; 30.4% Jan 2011; 15.2% Jan 2012; 5.9% Jan 2013 (installed base, not sales). Global: ~20% around 2010; 13.6% of shipments Q1 2011 and under 3% in early 2013 (IDC via Statista). — [search summary — not read in full]: [TechCrunch 3 Jan 2022](https://techcrunch.com/2022/01/03/blackberry-phones-once-ruled-the-world-then-the-world-changed/), [Statista](https://www.statista.com/statistics/263395/rim-smartphones-shipped-worldwide-since-1st-quarter-2007/), [Harvard D3](https://d3.harvard.edu/platform-digit/submission/the-rise-and-fall-and-rise-again-of-blackberry/)
+- [FACT] "In 2010, BlackBerry was worth more than Adidas, MTV or Ben & Jerry's"; it "led the smartphone market in many countries, particularly the United States until the announcement of the iPhone 4 in 2010". — [Wikipedia, "BlackBerry Limited" (secondary)](https://en.wikipedia.org/wiki/BlackBerry_Limited)
+
+**Qualcomm**
+- [FACT] Fiscal 1999 revenue $3.9B (+18% from $3.3B) despite selling the CDMA infrastructure business; by segment (thousand $): QCT $1,133,422; QTL $454,163; QWS $939,780; QCP $1,409,934 (total $3,937,299). One quarter (Q3 FY1999) pre-tax: QCT ≈$129M, QTL ≈$113M. — [search summary — not read in full]: [Qualcomm Q4-1999 earnings release](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/qc-earnings-release-q4-1999.pdf), [FY2000 10-K](https://www.sec.gov/Archives/edgar/data/804328/000093639201500225/a76829e10-k.htm)
+- [FACT] Market cap (CMC dataset): 31 Dec 1998 $3.7B; 31 Mar 1999 $9.4B; 31 Dec 1999 $124.7B; 31 Mar 2000 $110.6B; 29 Dec 2000 $61.9B; 2007 $64.1B; 2014 $122.9B; 2015 $74.7B; 2026 $180.7B (monthly peak $264.6B, May 2026). — [companiesmarketcap.com/qualcomm/marketcap](https://companiesmarketcap.com/qualcomm/marketcap/) (secondary)
+- [INFERENCE] The "1999 stock move" is the 1998→1999 market-cap jump from $3.7B to $124.7B (≈34×; my arithmetic on year-end CMC values; share count changed only slightly, with splits). The widely quoted "+2,619%" figure was NOT confirmed by any source I could open.
+- [FACT] Revenue / operating income / net income (XBRL dataset, $B): FY2007 8.87 / 2.88 / 3.30; FY2008 11.14 / 3.73 / 3.16; FY2014 26.49 / 7.55 / 7.97; FY2015 25.28 / 5.78 / 5.27; FY2018 22.61 / 0.62 / −4.96; FY2022 44.20 / 15.86 / 12.94; FY2026 43.12 / 8.66 / 13.63. FY2000 financials not obtained.
+- [FACT] Licensing vs. chips today: Q4 FY2026 QTL EBT margin 70% on $1.3B revenue vs QCT 24% on $9.0B (see Key Question 4 below). Early years: CDMA "was later adopted as a 2G standard in North America, incorporating Qualcomm patents". — [Wikipedia, "Qualcomm" (secondary)](https://en.wikipedia.org/wiki/Qualcomm)
+- [INFERENCE] Profit split FY2026 Q4 (from the call's own figures): QTL ≈ $1.3B × 70% ≈ $0.9B; QCT ≈ $9.0B × 24% ≈ $2.2B → licensing ≈ 30% of segment pre-tax profit on 13% of revenue. Earlier-year splits not retrieved.
+
+**Netflix**
+- [FACT] Revenue / operating income / net income (XBRL dataset, $B): 2007 1.21 / 0.09 / 0.07; 2010 2.16 / 0.28 / 0.16; 2011 3.20 / 0.38 / 0.23; 2012 3.61 / 0.05 / 0.02; 2021 29.70 / 6.19 / 5.12; 2022 31.62 / 5.63 / 4.49; 2025 45.18 / 13.33 / 10.98. 2002 financials not obtained (XBRL starts 2007).
+- [FACT] Market cap (CMC dataset): 2002 $0.2B; 2007 $1.7B; end-Jul 2011 $14.0B; end-2011 $3.6B; 2012 $5.1B; Nov 2021 ≈$295–302B; end-2021 $267.5B; end-2022 $131.2B; 2026 (20 Dec) $252.7B. — [companiesmarketcap.com/netflix/marketcap](https://companiesmarketcap.com/netflix/marketcap/) (secondary)
+- [FACT] Timeline: streaming bundled free into disc plans Jan 2008; July 2011 split into separate streaming and DVD plans; House of Cards (first "Netflix Original") released 1 Feb 2013; Netflix "began its efforts into original content development" in 2011 (straight-to-series order March 2011). — [Wikipedia, "Netflix" (secondary)](https://en.wikipedia.org/wiki/Netflix)
+
+**Meta / Facebook**
+- [FACT] IPO 18 May 2012 at $38/share "valued the company at $104 billion, the largest valuation to date for a newly public company"; a week later the stock closed at $26.81, a P/E of 85 "despite a decline in both earnings and revenue in the first quarter of 2012". — [Wikipedia, "Initial public offering of Facebook" (secondary; cites Reuters, LA Times)](https://en.wikipedia.org/wiki/Initial_public_offering_of_Facebook)
+- [FACT] Market cap (CMC monthly points): $63.3B at end-May 2012, $46.4B at end-Sep 2012; end-2012 $63.1B; end-2013 $139.2B. — [companiesmarketcap.com/meta-platforms/marketcap](https://companiesmarketcap.com/meta-platforms/marketcap/) (secondary)
+- [FACT] Revenue / net income (XBRL dataset, $B): 2011 3.71 / 1.00; 2012 5.09 / 0.05; 2013 7.87 / 1.50; 2014 12.47 / 2.94; 2021 117.93 / 39.37; 2022 116.61 / 23.20; 2025 200.97 / 60.46.
+- [FACT] Mobile share of advertising revenue (company statements, via search summary): Q3 2012 ≈14%; Q4 2012 ≈23% ($305M); Q1 2013 ≈30%; Q2 2013 ≈41%; Q3 2013 ≈49%; Q4 2013 ≈53%; Q2 2014 ≈62%; Q3 2014 ≈66%; Q4 2014 ≈69%; full-year 2012 ≈11%, 2013 ≈45%, 2014 ≈65% (Q1 2014 not found). — [search summary — not read in full]: [Facebook FY2014 10-K](https://www.sec.gov/Archives/edgar/data/0001326801/000132680115000006/fb-12312014x10k.htm), [Q4-2013 results PDF](https://s21.q4cdn.com/399680738/files/doc_news/2014/FB_News_2014_1_29_Financial_Releases.pdf), [TNW 30 Jan 2013](https://thenextweb.com/facebook/2013/01/30/facebook-mobile-ad-revenue-q4-2013/)
+- [FACT] Acquisitions: Instagram deal "officially closed" 6 Sep 2012 for "$300 million in cash and 23 million shares"; WhatsApp bought Feb 2014 for "approximately US$19.3 billion", after a $1.5B-valuation financing a year earlier. — [Wikipedia, "Instagram"](https://en.wikipedia.org/wiki/Instagram), [Wikipedia, "WhatsApp"](https://en.wikipedia.org/wiki/WhatsApp) (secondary)
+
+**ByteDance (private — all figures press/estimate)**
+- [FACT] 2025 revenue ≈ $186B (Sacra estimate, up ≈20% from ≈$155B in 2024); Q1 2025 >$43B and Q2 ≈$48B (Reuters, via summary). 2025 profit estimates conflict: Wikipedia's infobox shows net income of $42B (2025); another report says IFRS net profit fell >70% from ≈$33B (2024) to just over $9B while adjusted profit was $42–48B. First-half 2026 profit "drops to $20 billion, weighed down by AI spending" (The Information, 15 Sep 2026, cited by Wikipedia). — [Wikipedia, "ByteDance" (secondary)](https://en.wikipedia.org/wiki/ByteDance); [search summary — not read in full]: [BigGo Finance](https://finance.biggo.com/news/4ae2d9f4-4595-4186-a2e5-9de369ad237b), [Substack "six valuations"](https://marianogrosmanipo.substack.com/p/bytedance-has-six-valuations-right)
+- [FACT] Valuation marks: Mar 2025 employee buyback $189.90/share (≈$315B); Aug 2025 buyback $200.41 (>$330B; Reuters via Yahoo Finance); $480B secondary deal Nov 2025; secondary trades up to $550–600B; a buyback of up to $6B reported for Nov 2026 at ≈$400B. Company-set buyback prices are not market-cleared. — [search summary — not read in full]: [Yahoo Finance/Reuters](https://finance.yahoo.com/news/exclusive-tiktok-owner-bytedance-sets-142117183.html)
+- [FACT] US TikTok outcome: the joint venture "TikTok USDS Joint Venture LLC" closed 22 Jan 2026 (the day before the executive-order ban would bite): Oracle, Silver Lake and MGX 15% each (45%), other new investors to total 50%, affiliates of existing ByteDance investors 30.1%, ByteDance 19.9%; Adam Presser CEO; Oracle is security partner. Price undisclosed; VP Vance said in Sep 2025 it would value US operations at ≈$14B. — [search summary — not read in full]: [Axios 23 Jan 2026](https://axios.com/2026/01/23/tiktok-deal-trump-app-ban), [Search Engine Journal](https://www.searchenginejournal.com/tiktok-us-deal-closes-after-years-of-regulatory-uncertainty/565688/)
+- [FACT] Early history: 2016–17 acquisitions and launches included a ≈$1B Musical.ly takeover (Yicai, cited by Wikipedia); backers include Susquehanna, Sequoia, SoftBank, KKR, General Atlantic. — [Wikipedia, "ByteDance"](https://en.wikipedia.org/wiki/ByteDance)
+
+**Snap and Twitter**
+- [FACT] Snap revenue / net income (XBRL dataset, $B): 2015 0.06 / −0.37; 2016 0.40 / −0.51; 2017 0.82 / −3.45; 2018 1.18 / −1.26; 2021 4.12 / −0.49; 2022 4.60 / −1.43; 2023 4.61 / −1.32; 2025 5.93 / −0.46. Snap has never reported a full-year GAAP profit in this dataset; Q3 2026 was the first GAAP-profit quarter cited (see Q4).
+- [FACT] Snap market cap (CMC): Mar 2017 $26.6B; end-2017 $17.6B; monthly peak $131.4B (24 Sep 2021); end-2021 $75.7B; end-2022 $14.4B; 2026 (20 Dec) $9.6B. — [companiesmarketcap.com/snap/marketcap](https://companiesmarketcap.com/snap/marketcap/) (secondary)
+- [FACT] Twitter revenue / net income (XBRL dataset, $B): 2012 0.32 / −0.08; 2013 0.66 / −0.65; 2015 2.22 / −0.52; 2017 2.44 / −0.11; 2018 3.04 / +1.21; 2019 3.46 / +1.47; 2020 3.72 / −1.14; 2021 5.08 / −0.22. Operating income was positive only in 2017–2020 (peak $0.45B in 2018).
+- [FACT] Musk offered $54.20/share (≈$43B) on 14 Apr 2022; deal agreed 25 Apr 2022 at "$44bn". — [Wikipedia, "Acquisition of Twitter by Elon Musk" (secondary; cites Bloomberg, BBC)](https://en.wikipedia.org/wiki/Acquisition_of_Twitter_by_Elon_Musk)
+
+### Inferences
+- [INFERENCE] Nokia: 2007 operating profit €7,985M on €51.1B sales = 15.6% margin, but about €1.9B of that was a one-off gain; ex-gain ≈ €6.1B (11.9%). By 2010 operating profit was €2.07B on €42.4B (4.9%). Market cap fell from $152B (2007) to $14.5B (2012), about −90%, while Nokia still held 32% of global handset volume in 2010.
+- [INFERENCE] BlackBerry: revenue peaked FY2011 (to Feb 2011, $19.9B) but the market cap had already peaked in May 2008 ($78.4B); at the revenue peak the market cap was $7.5B (end-2011 CMC figure). The stock discounted the loss before the P&L showed it.
+- [INFERENCE] Apple: net income grew ≈12× FY2007→FY2012 ($3.50B→$41.73B), market cap ≈2.9× ($174B→$500B) — the multiple fell from ≈50× trailing earnings to ≈12×.
+- [INFERENCE] Qualcomm 2000→2014: market cap $61.9B (Dec 2000) → $122.9B (Dec 2014); FY2014 net income $7.97B vs FY2007 $3.30B.
+
+### Gaps
+- Apple FY2001 market cap/Microsoft $150M primary documents; Apple FY2007 iPhone share from a filing; Nokia 2000 net sales/operating profit; Nokia 2013 unit share; Nokia 2012–13 smartphone share from a primary source.
+- BlackBerry stock peak date/price (June 2008 intraday), co-CEO statements, BB10 timeline; BlackBerry 2008 and 2013 US share.
+- Qualcomm FY2000 revenue/EPS and the verified "+2,619%" number; licensing-vs-chip profit split for FY1999, FY2007, FY2015 (only Q3 FY1999 and Q4 FY2026 found).
+- Netflix 2002 financials; Meta Q1-2014 mobile share; ByteDance 2018–2024 revenue/profit/valuation series (only 2024–2026 found); Snap/Twitter IPO-day and peak market caps for Twitter (CMC dataset has no TWTR cap).
+
+
+
+## 2. Profit pools: who captured the value of the mobile wave
+
+### Takeaway
+In mobile the profit went to whoever owned the integrated device-plus-ecosystem (Apple, then Samsung): Canaccord's estimates show Nokia with ≈67% of handset-industry operating profit in 2007 and Apple + Samsung with ≈100%+ by 2012–13, with every other vendor at or below zero. Beneath the device sit two toll collectors — Qualcomm (licensing at ≈70% margin) and Google (≈$20B a year to be Safari's default search) — while foundry value (TSMC) accrued later.
+
+### Cited Findings
+- [FACT] Canaccord Genuity (analyst Michael Walkley): in 2007 Nokia held 67% of industry operating profit while Apple/iPhone had 4%. — [search summary — not read in full], [Yahoo/AppleInsider "Apple, Samsung now account for 103%"](https://www.yahoo.com/news/apple-samsung-now-account-astounding-103-mobile-industry-192859852.html) (secondary press)
+- [FACT] Asymco (Q2 2011, eight vendors: Nokia, Samsung, LG, Sony-Ericsson, Motorola, HTC, Apple, RIM): Apple took about two-thirds of available mobile-phone profit. — [search summary — not read in full], [Asymco 29 Jul 2011](https://asymco.com/2011/07/29/apple-captured-two-thirds-of-available-mobile-phone-profits-in-q2/)
+- [FACT] Canaccord, Sept-2011 quarter: Apple's iPhone took 52% of mobile profits "with 4% market share" (of units). — [search summary — not read in full], [AppleInsider 4 Nov 2011](https://appleinsider.com/articles/11/11/04/with_4_market_share_apples_iphone_rakes_in_52_of_mobile_profits.html)
+- [FACT] Canaccord, calendar 2012: Apple 69% and Samsung 34% = 103% (competitors' losses push the sum above 100% because the method adds each vendor's mobile operating margin). — [search summary — not read in full], [Yahoo News](https://www.yahoo.com/news/apple-samsung-now-account-astounding-103-mobile-industry-192859852.html)
+- [FACT] Canaccord, March-2013 quarter: Apple 57%, Samsung 43% (= 100%). September-2013 quarter: Apple 56%, Samsung 53% (= 109%), with Nokia, LG and HTC each at −1%. — [search summary — not read in full], [AppleInsider 6 May 2013](https://appleinsider.com/articles/13/05/06/apple-takes-57-of-handset-profits-samsung-accounts-for-remaining-43), [AppleInsider 14 Nov 2013](https://appleinsider.com/articles/13/11/14/apple-samsung-take-massive-109-of-mobile-industry-profits-while-competitors-lose-money)
+- [FACT] An earlier Canaccord/TechCrunch-reported study put Apple at 72% of all handset profits (period not retrieved). — [search summary — not read in full], [TechCrunch](https://techcrunch.com/?p=753633)
+- [FACT] Google paid Apple $20B in 2022 to be Safari's default search engine (Eddy Cue testimony in the DOJ case); Google paid Apple "more than $1 billion a month" by May 2021; it shared 36% of Safari search revenue; total default-deal payments to Apple and others were $26.3B in 2021 (per the DOJ). Microsoft had offered 90% of Bing ad revenue to Apple. Apple first made Google the default in 2002 "for free". — [search summary — not read in full], [AppleInsider 2 May 2024](https://appleinsider.com/articles/24/05/02/google-paid-apple-20-billion-to-be-default-search-engine-in-2022), [MacRumors 1 May 2024](https://www.macrumors.com/2024/05/01/google-default-search-engine-safari-20-billion/)
+- [FACT] Apple's Q4 FY2026 Services line includes "third-party licensing" with a sequential headwind guided for December 2026; Services revenue $31.6B in the Sep-2026 quarter at 76.0% gross margin vs 47.9% company margin; App Store faces a US court ruling on link-out transactions. — [Apple Q4 FY2026 call](https://www.fool.com/earnings/call-transcripts/2026/11/02/apple-aapl-q4-2026-earnings-call-transcript/) (primary)
+- [FACT] Qualcomm licensing: QTL revenue $1.3B at a 70% EBT margin vs QCT $9.0B at 24% in Q4 FY2026; long-term licences completed with Apple, Huawei and Transsion; next renewal cycle begins fiscal 2030. — [Qualcomm Q4 FY2026 call](https://www.fool.com/earnings/call-transcripts/2026/11/05/qualcomm-qcom-q4-2026-earnings-call-transcript/) (primary)
+- [FACT] TSMC (foundry for Apple, Qualcomm, Nvidia, AMD, MediaTek among others): Q3 2026 revenue $46.7B, gross margin 66.4%, operating margin 58.7%; smartphone platform only 21% of revenue vs HPC (AI) 68%. — [TSMC Q3 2026 call, 15 Oct 2026](https://www.fool.com/earnings/call-transcripts/2026/10/15/tsmc-tsm-q3-2026-earnings-call-transcript/) (primary); customers per [Wikipedia, "TSMC" (secondary)](https://en.wikipedia.org/wiki/TSMC)
+- [FACT] Digital-ad pool: eMarketer's July 2025 forecast has Amazon, Google and Meta falling from 73.9% to 71.9% of US digital ad spend between 2020 and 2025; Google 28.4% of US digital ad spend in 2021 (as a company share); Amazon 10.7% (2021) → 17.3% (2026F) vs Meta 20.9% (2026F). Another eMarketer figure puts the triopoly at 61.7% of total US digital ad dollars. The bases differ and are not comparable. — [search summary — not read in full], [eMarketer "Triopoly's market share dip"](https://www.emarketer.com/content/triopoly-s-market-share-dip-exposes-new-digital-trends), [Marketing Charts](https://www.marketingcharts.com/advertising-trends/spending-and-spenders-233301)
+- [FACT] Revenue scale of the ad winners (XBRL dataset, $B): Alphabet 2012 46.04 → 2025 402.84; Meta 2012 5.09 → 2025 200.97; Amazon total revenue 2025 716.92 (ads are inside it; not broken out in the dataset). Meta Q3 2026 ad revenue $63.1B (+26%). — SEC XBRL via `data/fundamentals_annual.csv`; [Meta Q3 2026 call](https://www.fool.com/earnings/call-transcripts/2026/10/21/meta-meta-q3-2026-earnings-call-transcript/)
+
+### Inferences
+- [INFERENCE] The profit-pool shift is a stage story: 2007 → the radio/handset maker (Nokia) earns two-thirds; 2011–13 → the integrated platform owner earns 100%+ because others lose money; 2026 → the pool has moved again (TSMC and AI data-centre suppliers earn ≈58–66% margins while Apple's iPhone earns the device pool and pays higher memory prices; see Key Question 4). Expect the same re-division in the AI wave: the layer that is scarce (today: accelerators, memory, advanced foundry) takes the profit first.
+- [INFERENCE] Google's $20B (2022) vs Apple's 2022 net income of $99.8B (XBRL dataset) means the payment alone was ≈20% of Apple's net income — a toll Apple earns without owning search. Apple's Services gross margin of 76% is the visible form of this.
+
+### Gaps
+- Counterpoint/Asymco series after 2013 (Apple's share of handset profit 2014–2026) — not found; App Store developer payouts and Apple's commission take (Apple's own statements) — search returned only the Google payment; Qualcomm royalty dollars by year; carrier profit share; digital-ad share by company for 2012, 2015, 2019 (only 2020–2026F eMarketer shares found).
+
+
+
+## 3. Why each won or lost (dated evidence)
+
+### Takeaway
+Winners controlled the ecosystem layer (Apple: App Store July 2008; Meta: the mobile feed plus ad-ranking AI; Qualcomm: licensed patents on a standard) while losers ran a better old product (Nokia's Symbian handsets, BlackBerry's keyboard) or sub-scale feeds (Snap, Twitter) that never reached the ad volume to earn a profit; Nokia's CEO said it himself in February 2011: "our competitors … are taking our market share with an entire ecosystem".
+
+### Cited Findings
+- [FACT] Apple: launched the App Store in July 2008 — "popularized manufacturer-hosted online distribution for third-party applications … Up until that point, smartphone application distribution depended on third-party sources". — [Wikipedia, "Smartphone" (secondary)](https://en.wikipedia.org/wiki/Smartphone); [Wikipedia, "Apple Inc."](https://en.wikipedia.org/wiki/Apple_Inc.)
+- [FACT] Apple's own modem/chip control: Qualcomm calls "the loss of Apple as a customer" one of its three overhangs; Apple product revenue is "continued ramp down" in Q1 FY2027 (Qualcomm call, Q4 FY2026). — [Qualcomm call](https://www.fool.com/earnings/call-transcripts/2026/11/05/qualcomm-qcom-q4-2026-earnings-call-transcript/) (primary)
+- [FACT] Apple's carrier-subsidy mechanism and integration advantages were not sourced in this pass (see Gaps).
+- [FACT] Nokia Symbian: Nokia co-founded Symbian Ltd in 1998; first Symbian phone (Nokia 9210 Communicator) in 2001; in Oct 2008 the touch-centric Nokia 5800 shipped with S60 5th Edition. In Q1 2004 Nokia's handset share had already slipped to 28.9% from 34.6% a year earlier. — [Wikipedia, "Nokia" (secondary; cites Guardian, BBC)](https://en.wikipedia.org/wiki/Nokia)
+- [FACT] Burning-platform memo: Elop's internal memo (leaked by Engadget 8 Feb 2011, published in full by WSJ 9 Feb 2011): "The battle of devices has now become a war of ecosystems … Our competitors aren't taking our market share with devices; they are taking our market share with an entire ecosystem. This means we're going to have to decide how we either build, catalyse or join an ecosystem." Elop refused Android (IP and Google-services conflicts) in "Project Sea Eagle" (Q4 2010) and chose Windows Phone. — [Wikipedia, "Stephen Elop" (secondary; cites WSJ 9 Feb 2011)](https://en.wikipedia.org/wiki/Stephen_Elop)
+- [FACT] Outcome: Nokia's handset sales fell from 26% (2011) to 21% (2012) of units; the business sold to Microsoft for €5.4B+ (Sept 2013); Microsoft wrote down $7.6B in July 2015. — see Key Question 1 sources (Nokia 20-Fs; [Wikipedia, "Microsoft Mobile"](https://en.wikipedia.org/wiki/Microsoft_Mobile))
+- [FACT] BlackBerry: kept growing "well into 2011" after the 2007 iPhone; first touchscreen (Storm, 2008) "sold well but suffered" quality problems; bought QNX (2010) to replace its Java platform; revenue peaked FY2011 ($19.9B) then fell to $11.1B in FY2013 and $6.8B in FY2014 with a $5.9B loss (XBRL dataset). — [Wikipedia, "BlackBerry Limited" (secondary)](https://en.wikipedia.org/wiki/BlackBerry_Limited); SEC XBRL via `data/fundamentals_annual.csv`
+- [FACT] Meta 2012 pivot: mobile share of ad revenue went from ≈14% (Q3 2012) to ≈53% (Q4 2013) — see Key Question 1. The IPO prospectus-era risk was a decline in revenue and earnings in Q1 2012 (Wikipedia, IPO page).
+- [FACT] Meta 2022: Feb 2022 Q4-2021 results sent the stock down 27%, eliminating ≈$230B of market cap; July 2022 first-ever y/y revenue decline (−1% to $28.8B), attributed to ATT-limited advertising (Apple's Identifier for Advertisers change) and competition; Nov 2022 layoff of 11,000 (13%); Zuckerberg said aggressive investment "had been a mistake" because he wrongly predicted the e-commerce surge would last, and cited "ads signal loss". — [Wikipedia, "Meta Platforms" (secondary; cites BBC, CNN)](https://en.wikipedia.org/wiki/Meta_Platforms)
+- [FACT] Meta after TikTok: 2026 call says AI ranking raised Instagram Reels time spent >4%, "nearly 45% of recommended Reels are now less than 1 day old", JEM model lifted app-ad conversions 9.6%; Reality Labs 2026 operating-loss guide $18–19B. — [Meta Q3 2026 call](https://www.fool.com/earnings/call-transcripts/2026/10/21/meta-meta-q3-2026-earnings-call-transcript/) (primary); Lasso (2018, TikTok clone) shut in July 2020 per [Wikipedia, "Meta Platforms"](https://en.wikipedia.org/wiki/Meta_Platforms)
+- [FACT] Instagram/WhatsApp as defensive buys: Instagram $300M cash + 23M shares (closed 6 Sep 2012); WhatsApp ≈$19.3B (Feb 2014). — [Wikipedia, "Instagram"](https://en.wikipedia.org/wiki/Instagram), [Wikipedia, "WhatsApp"](https://en.wikipedia.org/wiki/WhatsApp)
+- [FACT] Netflix: in Jan 2008 all rental-disc subscribers got unlimited streaming "in response to the introduction of Hulu and Apple's new video-rental services"; the July 2011 plan split (streaming vs DVD) coincided with the market cap falling from $14.0B (end-Jul 2011) to $3.6B (end-2011) per CMC; originals began 2011 (House of Cards, Feb 2013). Netflix "had long closely analyzed its customers' preferences" with real-time viewing data. — [Wikipedia, "Netflix"](https://en.wikipedia.org/wiki/Netflix); CMC dataset
+- [FACT] Qualcomm: CDMA was adopted as a US 2G standard "incorporating Qualcomm patents"; the 2026 call states "the jury found ARM breached its long standing architecture license agreement" with Qualcomm. — [Wikipedia, "Qualcomm"](https://en.wikipedia.org/wiki/Qualcomm); [Qualcomm call](https://www.fool.com/earnings/call-transcripts/2026/11/05/qualcomm-qcom-q4-2026-earnings-call-transcript/)
+- [FACT] Snap: refused acquisition offers by Jan 2014; Q3 2026 advertising revenue grew only 4% and "upper funnel brand advertising declined year-over-year". — [Wikipedia, "Snap Inc."](https://en.wikipedia.org/wiki/Snap_Inc.); [Snap Q3 2026 call](https://www.fool.com/earnings/call-transcripts/2026/11/05/snap-inc-snap-q3-2026-earnings-call-transcript/)
+- [FACT] Twitter: GAAP operating profit only in 2017–2020 (max $0.45B on $3.04B revenue in 2018); net income positive only in 2018–2019 — XBRL dataset (`data/fundamentals_annual.csv`).
+
+### Inferences
+- [INFERENCE] Scale test for feeds: at the 2012 revenue scale of $5.09B Meta had $0.54B operating income and was growing 55% (to $7.87B in 2013); in 2022 it earned $28.94B operating income on $116.61B. Twitter at $5.08B revenue (2021) had −$0.49B operating income and Snap at $4.6B (2022) had −$1.4B. Similar revenue scale, opposite outcomes — so what differed was ad-targeting data and engagement per user, not size alone [OPINION] (all figures XBRL dataset).
+- [INFERENCE] Pattern across Nokia, BlackBerry and Netflix 2011: when management protects the old profit pool, the stock re-prices before the P&L (BlackBerry's cap peaked in May 2008, three years before its revenue peak).
+
+### Gaps
+- Apple carrier-subsidy deals (AT&T exclusivity 2007) and integration reasoning from a primary source; BlackBerry co-CEO quotes on the iPhone and BB10 delay dates; Qualcomm's licensing model history and the Apple dispute settlement date (April 2019) — not sourced here; ByteDance interest-graph vs social-graph evidence (no source retrieved); Meta's quantified ATT hit (~$10B) and Netflix's 2022 subscriber loss/ad-tier launch dates — not verified in this pass.
+
+
+
+## 4. Status in the AI wave as of December 2026 (latest earnings calls, Oct–Nov 2026)
+
+### Takeaway
+The mobile/feed incumbents split three ways: Meta is the only one spending like a hyperscaler (Q3 2026 capex $34.9B, 54% of revenue, free cash flow negative) and it is being paid in ad conversions so far; Apple is a follower that rents frontier models (Gemini) and keeps the device, Qualcomm and Nokia are suppliers trying to get into data-centre budgets; Netflix and Snap are AI users, not builders.
+
+### Cited Findings
+*(Lines below marked from the earlier researcher are kept verbatim; the additions for Samsung, TSMC, ByteDance and the 2026 stock moves follow at the end of this section.)*
+
 
 #### Apple — FOLLOWED on LLMs (late, licensed-in help), but still owns the device control point
 
@@ -69,9 +207,129 @@ Researcher notes. Compiled 2026-12-21. Reader: US-stock investor, 3–5 year hor
 - [FACT] Q3 2026 (call 4 Nov 2026): revenue $1.72B (+14% y/y); net income $56M ("an improvement of $160 million from a net loss in the previous year"); adjusted EBITDA $383M; DAU 495M (+4%), MAU 977M (+4%); advertising revenue grew only 4% while "Other revenue" (Snapchat+, Memories storage, Lens+) grew 84%; paid subscribers passed 30M; direct response = 77% of revenue; FY2026 infrastructure cost $1.65–1.66B; Q4 2026 revenue guide $1.950–1.985B. From 2027 Snap will report MAU instead of DAU as its primary metric. — [Snap Q3 2026 earnings call transcript, fool.com, 4–5 Nov 2026 (management statements primary; figures from the transcript's summary block)](https://www.fool.com/earnings/call-transcripts/2026/11/05/snap-inc-snap-q3-2026-earnings-call-transcript/)
 - [FACT] Chief Commercial Officer Ronan Harris: "upper funnel brand advertising declined year-over-year, weighing on our overall growth". Evan Spiegel: "AI is becoming a meaningful advantage for Snap, helping us improve our products faster, serve our community more effectively and work more efficiently"; AR glasses "Specs" begin shipping "later this fall" 2026. — [same transcript](https://www.fool.com/earnings/call-transcripts/2026/11/05/snap-inc-snap-q3-2026-earnings-call-transcript/)
 
-(section q5 in progress)
 
-(section q6 in progress)
+#### TSMC — SUPPLIER with the profit pool; smartphones now a fifth of revenue
 
-(section q7 in progress)
+- [FACT] Q3 2026 (call 15 Oct 2026): revenue $46.7B (+16.2% q/q in USD), gross margin 66.4% (−1.3pt on the 2 nm ramp), operating margin 58.7%, diluted EPS TWD 29.43 ($4.60 per ADR); HPC 68% of revenue (+22% q/q), smartphone 21% (+10% q/q); 2 nm 8%, 3 nm 33%, 5 nm 28%, 7 nm 10% of wafer revenue; 2026 revenue growth guide raised to 44% in USD; 2026 capital budget $60–64B; CFO Wendell Huang: capex for 2026–2028 "even more significantly higher than the past three years"; overseas-fab margin dilution to "widen to 3%–4% in the next few years"; CEO C.C. Wei: "consumer and price-sensitive end market segment are being challenged due to the impact of rising component prices". — [TSMC Q3 2026 earnings call transcript, fool.com, 15 Oct 2026 (management statements primary)](https://www.fool.com/earnings/call-transcripts/2026/10/15/tsmc-tsm-q3-2026-earnings-call-transcript/)
+- [FACT] TSMC market cap (CMC): end-2025 $1,570B; 20 Dec 2026 $1,841B. — [companiesmarketcap.com/tsmc/marketcap](https://companiesmarketcap.com/tsmc/marketcap/) (secondary)
 
+#### Samsung — FOLLOWER in AI, still the Android volume anchor (thin evidence)
+
+- [FACT] Qualcomm's call says Samsung's baseline share for future Galaxy platforms is "north of 70%" Snapdragon (transcript summary) — i.e. Samsung remains Qualcomm's anchor Android customer. — [Qualcomm Q4 FY2026 call](https://www.fool.com/earnings/call-transcripts/2026/11/05/qualcomm-qcom-q4-2026-earnings-call-transcript/)
+- [FACT] Memory shortage from AI demand is the common factor: Apple ("unprecedented" memory pricing) and Qualcomm (handset units "flat to down" in 2027 after a mid-teens fall in 2026) both cite it. Samsung is a leading memory supplier and a handset maker, so it sits on both sides of that squeeze — [INFERENCE] from Samsung's business lines ([Wikipedia, "Samsung Electronics" (secondary)](https://en.wikipedia.org/wiki/Samsung_Electronics)); I did not obtain Samsung's own Q3 2026 results.
+
+#### ByteDance — BUILDER (private); AI spend is now visible in profit
+
+- [FACT] First-half 2026 profit "drops to $20 billion, weighed down by AI spending" (The Information, 15 Sep 2026, cited by Wikipedia). — [Wikipedia, "ByteDance" (secondary)](https://en.wikipedia.org/wiki/ByteDance)
+- [FACT] Doubao: one aggregator mentions 157M monthly users; no capex figure found. — [search summary — not read in full], [Substack summary page](https://marianogrosmanipo.substack.com/p/bytedance-has-six-valuations-right) (low quality; treat as unverified)
+
+#### Why the stocks moved in 2026 (market-cap levels from the CMC dataset; returns are in `data_prices_returns.md`)
+
+- [FACT] Apple market cap: $3,997B at end-2025 → $4,908B on 20 Dec 2026 (monthly peak $5,210B at 28 Nov 2026). — [companiesmarketcap.com/apple/marketcap](https://companiesmarketcap.com/apple/marketcap/) (secondary)
+- [INFERENCE] The ≈25% rise in Apple's price is consistent with the transcript facts above: FY2026 EPS $8.98 (+20%), Greater China +28% after two years of declines, iPhone +17% in the September quarter on a new foldable/iPhone 18 cycle, and a record Services line — i.e. earnings upgrades, not an AI-capex story (Apple's AI cost shows up in margin guidance of 45–46%). I did not find an analyst source naming the cause; this is my reading.
+- [FACT] Netflix market cap: $400.3B at end-2025 → $252.7B on 20 Dec 2026 (the CMC market-cap fall is larger than the ≈34% price fall in the brief, likely because of the share count/split treatment — [INFERENCE], not checked). The 2026 events on the record: the Warner Bros. deal Netflix announced 5 Dec 2025 failed in Feb 2026, Paramount closed it on 6 Oct 2026; ad-revenue target cut to $2.7B; view-hour growth "not satisfactory" (see Netflix lines above). — [companiesmarketcap.com/netflix/marketcap](https://companiesmarketcap.com/netflix/marketcap/) (secondary)
+
+### Inferences
+- [INFERENCE] Meta's Q3-2026 capex ($34.9B) exceeded its whole 2022 capex ($31.19B in the XBRL dataset) in a single quarter; in 2022 the market punished that spending (Key Question 5), whereas in 2026 revenue is growing +26% and the bill is funded partly by $83.7B of debt against $82.4B cash. The difference from 2022 is revenue growth, not the spending.
+- [INFERENCE] Apple's capex-light stance has a hidden cost line: higher memory prices ($33B jump in purchase obligations) and inference "costs of sales" — the AI bill is reaching Apple through suppliers, not through its own data centres.
+- [INFERENCE] TSMC and Nokia show the "supplier" case: both report demand exceeding supply (Nokia: "demand that exceeds supply"; TSMC: AI accelerators at 68% of revenue), while their handset-exposed businesses are described as challenged.
+
+### Gaps
+- Apple: no source explaining the 2026 rally beyond the call; Nokia: NVIDIA's stake size/date not in the transcript excerpt I read; Meta: financing structures (any off-balance-sheet JV) not in the call — CFO stated no specific financing plans; Netflix: why the stock fell in 2026 not given by any source I could open; ByteDance: Doubao usage and AI capex not verified; Samsung: no primary 2026 data; Snap: no 2027 guidance beyond Q4.
+
+
+
+## 5. "Business grew, stock did not"
+
+### Takeaway
+In every case the stock fell because the multiple compressed or the profit pool was expected to shift, not because revenue stopped growing — Apple (2012–13), Qualcomm (2000–14), Meta (2021–22), Netflix (2011 and 2021–22) and Nokia (2000–07) all show revenue up while the price was down for years. Starting multiples were high (Netflix ≈58–61×, Meta ≈24×, Apple ≈15×), and the recovery times ranged from about 15 months (Meta) to decades (Nokia).
+
+### Cited Findings
+Market caps are CMC dataset points (secondary; [companiesmarketcap.com](https://companiesmarketcap.com/)); revenue/NI/EPS from the XBRL dataset (`data/fundamentals_annual.csv`, SEC 10-K filings); EPS = net income ÷ diluted shares in the dataset (split-adjusted, my arithmetic).
+- [FACT] **Apple Sept 2012 → mid-2013:** market cap $625.3B (28 Sep 2012) → $499.7B (end-2012) → $372.2B (28 Jun 2013) → $411.1B (end-Jul 2013). FY2012 (Sep 2012): revenue $156.51B, net income $41.73B, EPS ≈$6.31; FY2013: revenue $170.91B (+9.2%), net income $37.04B (−11.2%), EPS ≈$5.68. CMC vendor P/E: 10.1 at end-2012, 12.0 at end-2013.
+- [INFERENCE] Apple starting multiple: $625.3B ÷ $41.73B = 15.0× FY2012 earnings; Jun 2013 $372.2B ÷ $37.04B = 10.0× FY2013 earnings. Revenue did grow, but profit fell — the market was pricing peak iPhone margins (the Canaccord 69% profit share, Key Question 2).
+- [FACT] **Qualcomm 2000 → 2014:** market cap $124.7B (end-1999), $110.6B (Mar 2000), $61.9B (end-2000), $64.1B (2007), $122.9B (end-2014), $74.7B (2015). Revenue FY1999 $3.94B → FY2014 $26.49B; FY2014 net income $7.97B, EPS ≈$4.65 (vs FY2007 $3.30B, ≈$1.95). — CMC; SEC XBRL; [Qualcomm FY1999 release (via search summary — not read in full)](https://www.qualcomm.com/content/dam/qcomm-martech/dm-assets/documents/qc-earnings-release-q4-1999.pdf)
+- [INFERENCE] Qualcomm: revenue grew ≈6.7× (26.49 ÷ 3.94) while market cap was $122.9B in Dec 2014 vs $124.7B in Dec 1999 — roughly flat in nominal dollars for 15 years, so the earnings multiple fell by about the same factor as earnings rose (needs FY1999/FY2000 EPS, not retrieved, to state the starting P/E).
+- [FACT] **Meta Sept 2021 → Nov 2022:** market cap $947.9B (30 Sep 2021) → $240.7B (5 Nov 2022) → $489.1B (4 Feb 2023) → $1,821B (20 Dec 2026). FY2021: revenue $117.93B, operating income $46.75B, net income $39.37B, EPS ≈$13.77, capex $18.69B; FY2022: revenue $116.61B (−1%), operating income $28.94B, net income $23.20B, EPS ≈$8.59, capex $31.19B (+67%). CMC vendor P/E 23.9 (end-2021) → 13.9 (end-2022). What happened: ATT/"ads signal loss", TikTok competition, Reality Labs spending; Feb 2022 −27% day wiped ≈$230B; 11,000 layoffs Nov 2022. — CMC; SEC XBRL; [Wikipedia, "Meta Platforms" (secondary)](https://en.wikipedia.org/wiki/Meta_Platforms)
+- [INFERENCE] Meta starting multiple: $947.9B ÷ $39.37B = 24.1× FY2021 earnings; at the low, $240.7B ÷ $23.20B = 10.4× FY2022 earnings. After: FY2023 revenue $134.90B/net income $39.10B and FY2025 revenue $200.97B/net income $60.46B (XBRL) — earnings recovered above the 2021 level within 2 years; the stock regained its Sept-2021 level in 2025 (monthly peak $1,973B in Aug 2025 per CMC).
+- [FACT] **Netflix 2011:** market cap $14.0B (29 Jul 2011) → $3.6B (30 Dec 2011) while 2011 revenue rose to $3.20B (from $2.16B in 2010) and net income to $0.23B (EPS ≈$4.16); 2012 revenue $3.61B, net income only $0.02B. — CMC; SEC XBRL; plan-split event July 2011 per [Wikipedia, "Netflix"](https://en.wikipedia.org/wiki/Netflix)
+- [INFERENCE] Netflix 2011 starting multiple: $14.0B ÷ $0.23B ≈ 61× 2011 earnings.
+- [FACT] **Netflix Nov 2021 → mid-2022:** market cap $294.5B (6 Nov 2021) → $77.8B (30 Jun 2022) → $131.2B (end-2022) → $252.7B (20 Dec 2026). 2021: revenue $29.70B, net income $5.12B, EPS ≈$11.24; 2022: revenue $31.62B (+6.5%), net income $4.49B, EPS ≈$9.95. — CMC; SEC XBRL
+- [INFERENCE] Netflix starting multiple: $294.5B ÷ $5.12B = 57.5× 2021 earnings (CMC end-2021 P/E not retrieved). The subscriber-loss disclosure that triggered the 2022 drop was not verified in this pass.
+- [FACT] **Nokia after 2000:** market cap $204.3B (end-2000; monthly peak $267.3B Apr 2000), $152.2B (2007), $38.5B (2010), $14.5B (2012), $30.1B (2013), $47.2B (20 Dec 2026) — never back to 2000 levels. Net sales rose to €51.1B in 2007 (+24% y/y) with operating profit €7,985M. — CMC; [Nokia Q4-2007 release (via search summary — not read in full)](https://www.nokia.com/system/files/files/q4-2007-earnings-release-pdf.pdf)
+
+### Inferences
+- [INFERENCE] The common pattern is "multiple at 15–60× earnings at the start": the later business growth (Apple +9%, Netflix +6.5%, Meta flat in 2022) could not offset multiple compression plus an earnings dip. Recovery depended on earnings re-accelerating (Meta, 2023: net income $39.1B, back to the 2021 level in one year) or never came (Nokia: lost the product).
+- [INFERENCE] For the AI-capex analog: Meta 2022 is the template for "spending ahead of revenue" being punished — capex +67% on flat revenue; in 2026 the same company spends ≈54% of revenue (Q3) while revenue grows 26%.
+
+### Gaps
+- Qualcomm FY2000 EPS and starting P/E; Nokia 2000 net sales and EPS; Netflix subscriber numbers around April 2022; Apple's own mid-2013 commentary (iPhone margin/competition) from a primary source.
+
+
+
+## 6. Cloud as a capex analog
+
+### Takeaway
+The three hyperscalers spent for a decade before cloud was clearly profitable on its own books (AWS profitable when first disclosed in 2015, ~10 years after its first service; Google Cloud first profitable quarter Q1 2023, ~5 years after first disclosure) — and the oligopoly survivors then earned 27–39% segment margins. The 2025–2026 build-out is much bigger relative to cash flow than 2010–2022: capex/operating cash flow ran at 7–32% for Microsoft and 20–52% for Alphabet then, but in 2025 it was 94% for Amazon, 56% for Alphabet and 63% for Microsoft (FY2026).
+
+### Cited Findings
+**Capex vs revenue and operating cash flow, 2010–2022 (computed from the XBRL dataset; capex tags: Amazon PaymentsToAcquireProductiveAssets, Microsoft/Alphabet PaymentsToAcquirePropertyPlantAndEquipment — cash purchases, excluding finance-lease additions; Microsoft fiscal year ends June)** — SEC 10-K XBRL via `data/fundamentals_annual.csv`
+| Year | Amazon capex $B / % rev / % OCF | Microsoft | Alphabet |
+|---|---|---|---|
+| 2010 | 1.0 / 2.9% / 28% | 2.0 / 3.2% / 8% | 4.0 / 13.7% / 36% |
+| 2012 | 3.8 / 6.2% / 91% | 2.3 / 3.1% / 7% | 3.3 / 7.1% / 20% |
+| 2014 | 4.9 / 5.5% / 72% | 5.5 / 6.3% / 17% | 11.0 / 16.7% / 48% |
+| 2016 | 6.7 / 5.0% / 39% | 8.3 / 9.2% / 25% | 10.2 / 11.3% / 28% |
+| 2018 | 13.4 / 5.8% / 44% | 11.6 / 10.5% / 27% | 25.1 / 18.4% / 52% |
+| 2020 | 40.1 / 10.4% / 61% | 15.4 / 10.8% / 25% | 22.3 / 12.2% / 34% |
+| 2021 | 61.1 / 13.0% / 132% | 20.6 / 12.3% / 27% | 24.6 / 9.6% / 27% |
+| 2022 | 63.6 / 12.4% / 136% | 23.9 / 12.0% / 27% | 31.5 / 11.1% / 34% |
+| 2024 | 83.0 / 13.0% / 72% | 44.5 / 18.1% / 38% | 52.5 / 15.0% / 42% |
+| 2025 (Microsoft FY2026) | 131.8 / 18.4% / 94% | 115.9 / 34.9% / 63% | 91.4 / 22.7% / 56% |
+- [INFERENCE] Amazon is the closest analog to "capex above operating cash flow": 2021 and 2022 were 132% and 136% of OCF (it was also building logistics, so cloud is only part). Microsoft's and Alphabet's pre-2023 capex never exceeded about half of OCF. Meta's own 2025 ratio: capex $69.69B ÷ OCF $115.80B = 60%, and ÷ revenue $200.97B = 34.7% (XBRL). Meta Q3 2026: capex $34.9B ≈ 54% of revenue with free cash flow −$2.1B ([call](https://www.fool.com/earnings/call-transcripts/2026/10/21/meta-meta-q3-2026-earnings-call-transcript/)).
+
+**AWS**
+- [FACT] AWS's first infrastructure service launched in beta Nov 2004 (SQS); Amazon.com's retail sites migrated to AWS by Nov 2010; first profit disclosure April 2015: Q1 2015 sales $1.57B, operating income $265M (16.9% margin by my arithmetic), Bezos called it a $5B business. — [Wikipedia, "Amazon Web Services" (secondary; cites BBC 24 Apr 2015)](https://en.wikipedia.org/wiki/Amazon_Web_Services)
+- [FACT] AWS net sales / operating income ($M): 2021 62,202 / 18,532; 2022 80,096 / 22,841; 2023 90,757 / 24,631; 2024 107,556 / 39,834; 2025 128,725 / 45,606. — [search summary — not read in full], [stock-analysis-on.net](https://www.stock-analysis-on.net/NASDAQ/Company/Amazoncom-Inc/Ratios/Reportable-Segments), [Amazon Q4-2025 release](https://www.sec.gov/Archives/edgar/data/1018724/000101872426000002/amzn-20251231xex991.htm)
+- [INFERENCE] AWS operating margins from those figures: 29.8% (2021), 28.5% (2022), 27.1% (2023), 37.0% (2024), 35.4% (2025). Q3 2026: 17.8 ÷ 46.0 = 38.7%.
+- [FACT] Q3 2026 (30 Oct 2026): AWS net sales $46.0B (+39.3%, sixth straight quarter of acceleration), operating income $17.8B (38.7% margin), backlog $578B (triple-digit growth), Q3 capex $75.9B, full-year 2026 capex guide $220B with "meaningful increases in 2027"; ≈85% of global IT spend "remains on premises"; Jassy expects a "10- to 20-year cycle" and says "we continue to accelerate our CapEx payback". Custom chips (Trainium) to be sold externally from late 2027. — [Amazon Q3 2026 earnings call, fool.com, 30 Oct 2026 (primary management statements)](https://www.fool.com/earnings/call-transcripts/2026/10/30/amazon-amzn-q3-2026-earnings-call-transcript/)
+
+**Microsoft Azure / "Microsoft Cloud"**
+- [FACT] Azure was introduced at PDC in October 2008 under the code name "Project Red Dog". — [Wikipedia, "Microsoft Azure" (secondary)](https://en.wikipedia.org/wiki/Microsoft_Azure)
+- [FACT] Q1 FY2027 (Sep-2026 quarter; call 29 Oct 2026): revenue $92.3B (+19%), Microsoft Cloud revenue $63.9B (+30%, accelerating), Azure +48%, commercial remaining performance obligation $677B (+73%, weighted duration 2.3 years), capex $45.2B (≈75% short-lived assets: GPUs/CPUs; cash paid for PP&E $39.4B), operating cash flow $58B, free cash flow $18.6B, Q2 capex to exceed $50B; "customer demand … continues to exceed available supply". — [Microsoft Q1 FY2027 earnings call, fool.com, 29 Oct 2026 (primary)](https://www.fool.com/earnings/call-transcripts/2026/10/29/microsoft-msft-q1-2027-earnings-call-transcript/)
+- [FACT] Microsoft fiscal-year revenue/operating income ($B, XBRL): FY2016 91.15/26.08; FY2020 143.01/52.96; FY2023 211.91/88.52; FY2026 331.84/155.24 (46.8% margin). Historic Azure growth rates and the first "Microsoft Cloud" figures were not retrieved.
+
+**Google Cloud**
+- [FACT] Revenue (YCharts via summary): 2018 ≈$5.8B; 2019 $8.9B; 2020 $13.1B; 2021 $19.2B; 2022 $26.3B. Operating result: 2022 loss of $1.9B; 2023 operating income $1.7B (Alphabet FY2023 10-K); first positive quarter Q1 2023 ($191M). — [search summary — not read in full], [YCharts](https://ycharts.com/indicators/alphabet_inc_googl_google_cloud_revenue), [Alphabet FY2023 10-K](https://www.sec.gov/Archives/edgar/data/1652044/000165204424000022/goog-20231231.htm)
+- [FACT] Q3 2026 (call 29 Oct 2026): Google Cloud revenue $30.7B (+103%, AI infrastructure incl. TPU system sales), operating income $11.1B (36.2% margin vs 23.7% a year earlier), backlog $561B (≈55% to be recognised in 24 months); Alphabet capex $51.4B in the quarter, free cash flow −$9.1B (incl. a $5.2B EC fine payment); trailing-12-month operating cash flow $179.6B. — [Alphabet Q3 2026 earnings call, fool.com, 29 Oct 2026 (primary)](https://www.fool.com/earnings/call-transcripts/2026/10/29/alphabet-googl-q3-2026-earnings-call-transcript/)
+
+**Oligopoly and rivals**
+- [FACT] Rackspace: private-equity firm Apollo agreed in Aug 2016 to buy Rackspace for $4.3B (it later relisted as Rackspace Technology). — [Wikipedia, "Rackspace Technology" (secondary)](https://en.wikipedia.org/wiki/Rackspace_Technology)
+- [FACT] Market-cap context (CMC, 20 Dec 2026): Alphabet $3,425B, Microsoft $3,357B, Amazon $2,858B. — [companiesmarketcap.com](https://companiesmarketcap.com/)
+
+### Inferences
+- [INFERENCE] Years from heavy capex to clear profitability: AWS ≈10 years from first service (2004) to disclosed profit (Q1 2015: 16.9% margin) and ≈15 years to 35–39% margins (2024–26); Google Cloud ≈5 years from first revenue disclosure (2018) to first profitable quarter (Q1 2023), then ≈3.5 years to a 36% margin; Azure profit never separately disclosed in what I retrieved. The lesson for AI: a 3–5-year payback window is inside the historical range only for the survivors.
+- [INFERENCE] The oligopoly formed because scale economics (capex 10–35% of revenue) required balance sheets only Amazon, Microsoft and Alphabet could fund from cash flow; rivals that could not (Rackspace, bought out at $4.3B in 2016) exited or specialised. This is my reasoning, supported only by the Rackspace data point.
+
+### Gaps
+- AWS 2013–2020 revenue and operating income (first disclosure in April 2015 included 2013–14; search returned only 2021–25 and Q1 2015); Azure growth rates 2014–2024 and first "Microsoft Cloud" revenue; price-cut history (AWS has cut prices 50+ times) vs margins; HP Helion, IBM SoftLayer ($2B 2013) and Oracle's first attempt (2012–16) — none retrieved; pre-2022 Google Cloud annual operating losses for 2018–2021.
+
+
+
+## 7. Key private companies investors could not buy at the decisive time
+
+### Takeaway
+In each wave the highest-growth asset was private or foreign when its value was created: US investors could not own Instagram, WhatsApp, ByteDance, Huawei or (before 2018) Xiaomi at the point of steepest value gain; the first public exposure was often an acquirer's stock.
+
+### Cited Findings
+- [FACT] **ByteDance:** still private in Dec 2026; valuation marks $315B (Mar 2025 buyback), >$330B (Aug 2025), $480B (Nov 2025 secondary), ≈$400B (Nov 2026 buyback proposal); US TikTok operations now in a joint venture where ByteDance holds 19.9%. — [search summaries — not read in full] (see Key Question 1 for URLs)
+- [FACT] **Huawei:** "states it is an employee-owned company, but this remains a point of dispute"; its virtual-share scheme is described by some academics as "purely a profit-sharing incentive scheme". — [Wikipedia, "Huawei" (secondary)](https://en.wikipedia.org/wiki/Huawei)
+- [FACT] **WhatsApp:** financing round at a $1.5B valuation in Feb 2013, bought by Facebook in Feb 2014 for ≈$19.3B. — [Wikipedia, "WhatsApp" (secondary)](https://en.wikipedia.org/wiki/WhatsApp)
+- [FACT] **Instagram:** bought by Facebook (closed 6 Sep 2012) for $300M cash plus 23M shares. — [Wikipedia, "Instagram" (secondary)](https://en.wikipedia.org/wiki/Instagram)
+- [FACT] **Xiaomi:** raised a Series C of $216M at a $4B valuation in June 2012 (investors included Temasek, IDG, Qiming, Qualcomm); its public listing date/price was not retrieved. — [Wikipedia, "Xiaomi" (secondary)](https://en.wikipedia.org/wiki/Xiaomi)
+
+### Inferences
+- [INFERENCE] WhatsApp's value rose 12.9× in one year ($1.5B → $19.3B) with no public-market access; the first investable claim was Facebook shares at the 2014 price (market cap end-2013 $139.2B, CMC). Likewise ByteDance's public exposure in 2026 runs through holders such as Susquehanna, Sequoia and SoftBank (Wikipedia, "ByteDance") or Oracle's 15% JV stake — indirect and small relative to the value.
+
+### Gaps
+- Huawei's revenue/valuation history; ByteDance valuations 2018–2024; Xiaomi's IPO date, price and valuation in 2018.
