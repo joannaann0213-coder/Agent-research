@@ -1,0 +1,40 @@
+symbol,marketcap_usd,as_of_date,source_url,as_of_month_on_page,name_on_page,chart_unit_check,fetched_at_utc
+IBM,2.614e+11,2026-12-20,https://companiesmarketcap.com/ibm/marketcap/,December 2026,IBM (IBM),yes,2026-12-21T07:27:56Z
+INTC,3.1252e+11,2026-12-20,https://companiesmarketcap.com/intel/marketcap/,December 2026,Intel (INTC),yes,2026-12-21T07:28:03Z
+MSFT,3.357e+12,2026-12-20,https://companiesmarketcap.com/microsoft/marketcap/,December 2026,Microsoft (MSFT),yes,2026-12-21T07:28:10Z
+AAPL,4.908e+12,2026-12-20,https://companiesmarketcap.com/apple/marketcap/,December 2026,Apple (AAPL),yes,2026-12-21T07:28:17Z
+HPQ,2.644e+10,2026-12-20,https://companiesmarketcap.com/hp/marketcap/,December 2026,HP (HPQ),yes,2026-12-21T07:28:24Z
+ORCL,3.7817e+11,2026-12-20,https://companiesmarketcap.com/oracle/marketcap/,December 2026,Oracle (ORCL),yes,2026-12-21T07:28:31Z
+CSCO,5.1634e+11,2026-12-20,https://companiesmarketcap.com/cisco/marketcap/,December 2026,Cisco (CSCO),yes,2026-12-21T07:28:38Z
+AMZN,2.858e+12,2026-12-20,https://companiesmarketcap.com/amazon/marketcap/,December 2026,Amazon (AMZN),yes,2026-12-21T07:28:41Z
+GOOGL,3.425e+12,2026-12-20,https://companiesmarketcap.com/alphabet-google/marketcap/,December 2026,Alphabet (Google) (GOOG),yes,2026-12-21T07:28:48Z
+QCOM,1.8066e+11,2026-12-20,https://companiesmarketcap.com/qualcomm/marketcap/,December 2026,QUALCOMM (QCOM),yes,2026-12-21T07:28:55Z
+NOK,4.725e+10,2026-12-20,https://companiesmarketcap.com/nokia/marketcap/,December 2026,Nokia (NOK),yes,2026-12-21T07:29:02Z
+BB,7.42e+09,2026-12-20,https://companiesmarketcap.com/blackberry/marketcap/,December 2026,BlackBerry (BB),yes,2026-12-21T07:29:09Z
+TSM,1.841e+12,2026-12-20,https://companiesmarketcap.com/tsmc/marketcap/,December 2026,TSMC (TSM),yes,2026-12-21T07:29:17Z
+META,1.821e+12,2026-12-20,https://companiesmarketcap.com/meta-platforms/marketcap/,December 2026,Meta Platforms (Facebook) (META),yes,2026-12-21T07:29:24Z
+NFLX,2.5266e+11,2026-12-20,https://companiesmarketcap.com/netflix/marketcap/,December 2026,Netflix (NFLX),yes,2026-12-21T07:29:31Z
+SNAP,9.59e+09,2026-12-20,https://companiesmarketcap.com/snap/marketcap/,December 2026,Snap (SNAP),yes,2026-12-21T07:29:38Z
+NVDA,3.389e+12,2026-12-20,https://companiesmarketcap.com/nvidia/marketcap/,December 2026,NVIDIA (NVDA),yes,2026-12-21T07:29:45Z
+AVGO,1.87e+12,2026-12-20,https://companiesmarketcap.com/broadcom/marketcap/,December 2026,Broadcom (AVGO),yes,2026-12-21T07:29:52Z
+AMD,8.4878e+11,2026-12-20,https://companiesmarketcap.com/amd/marketcap/,December 2026,AMD (AMD),yes,2026-12-21T07:29:59Z
+MU,9.1172e+11,2026-12-20,https://companiesmarketcap.com/micron-technology/marketcap/,December 2026,Micron Technology (MU),yes,2026-12-21T07:30:06Z
+CRM,1.2549e+11,2026-12-20,https://companiesmarketcap.com/salesforce/marketcap/,December 2026,Salesforce (CRM),yes,2026-12-21T07:30:13Z
+ADBE,7.982e+10,2026-12-20,https://companiesmarketcap.com/adobe/marketcap/,December 2026,Adobe (ADBE),yes,2026-12-21T07:30:20Z
+NOW,8.25e+10,2026-12-20,https://companiesmarketcap.com/servicenow/marketcap/,December 2026,ServiceNow (NOW),yes,2026-12-21T07:30:27Z
+PLTR,4.9216e+11,2026-12-20,https://companiesmarketcap.com/palantir/marketcap/,December 2026,Palantir (PLTR),yes,2026-12-21T07:30:34Z
+CRWV,3.125e+10,2026-12-20,https://companiesmarketcap.com/coreweave/marketcap/,December 2026,CoreWeave (CRWV),yes,2026-12-21T07:30:41Z
+VST,4.746e+10,2026-12-20,https://companiesmarketcap.com/vistra/marketcap/,December 2026,Vistra (VST),yes,2026-12-21T07:30:48Z
+CEG,9.622e+10,2026-12-20,https://companiesmarketcap.com/constellation-energy/marketcap/,December 2026,Constellation Energy (CEG),yes,2026-12-21T07:30:55Z
+GEV,2.1641e+11,2026-12-20,https://companiesmarketcap.com/ge-vernova/marketcap/,December 2026,GE Vernova (GEV),yes,2026-12-21T07:31:01Z
+VRT,7.385e+10,2026-12-20,https://companiesmarketcap.com/vertiv-holdings/marketcap/,December 2026,Vertiv Holdings (VRT),yes,2026-12-21T07:31:11Z
+ANET,2.8578e+11,2026-12-20,https://companiesmarketcap.com/arista-networks/marketcap/,December 2026,Arista Networks (ANET),yes,2026-12-21T07:31:18Z
+DELL,2.2088e+11,2026-12-20,https://companiesmarketcap.com/dell/marketcap/,December 2026,Dell (DELL),yes,2026-12-21T07:31:25Z
+ASML,5.5285e+11,2026-12-20,https://companiesmarketcap.com/asml/marketcap/,December 2026,ASML (ASML),yes,2026-12-21T07:31:32Z
+GLW,9.614e+10,2026-12-20,https://companiesmarketcap.com/corning/marketcap/,December 2026,Corning (GLW),yes,2026-12-21T07:31:39Z
+ERIC,3.329e+10,2026-12-20,https://companiesmarketcap.com/ericsson/marketcap/,December 2026,Ericsson (ERIC),yes,2026-12-21T07:31:46Z
+EBAY,4.437e+10,2026-12-20,https://companiesmarketcap.com/ebay/marketcap/,December 2026,eBay (EBAY),yes,2026-12-21T07:31:52Z
+TXN,2.7403e+11,2026-12-20,https://companiesmarketcap.com/texas-instruments/marketcap/,December 2026,Texas Instruments (TXN),yes,2026-12-21T07:31:59Z
+SMCI,1.717e+10,2026-12-20,https://companiesmarketcap.com/supermicro/marketcap/,December 2026,Supermicro (SMCI),yes,2026-12-21T07:32:09Z
+ARM,2.0891e+11,2026-12-20,https://companiesmarketcap.com/arm-holdings/marketcap/,December 2026,Arm Holdings (ARM),yes,2026-12-21T07:32:16Z
+APP,1.6291e+11,2026-12-20,https://companiesmarketcap.com/applovin/marketcap/,December 2026,AppLovin (APP),yes,2026-12-21T07:32:22Z
