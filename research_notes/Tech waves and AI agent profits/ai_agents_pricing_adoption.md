@@ -174,3 +174,8 @@ Growth is decelerating at OpenAI and slowing sequentially at Anthropic; investor
 
 ## Notes for the memory (for the main session, not instructions)
 - Learned this session: the OpenAI and Anthropic pricing pages (www.anthropic.com/pricing, openai.com/api/pricing/) are fetchable by curl and give seat prices only (API token rates live on other hosts, unreachable). The Anthropic economic-index URL guessed returned 404.
+
+## Verification addendum (main session, 21 Dec 2026): Cursor is owned by SpaceX
+- [FACT, secondary] xAI announced on 21 Apr 2026 a deal giving SpaceX the right to buy Cursor for $60B later in 2026; SpaceX exercised the option on 16 Jun 2026 as an all-stock purchase; the transaction closed on 14 Aug 2026 and Cursor became a wholly owned subsidiary of SpaceX. — Wikipedia, SpaceXSI (read 21 Dec 2026) https://en.wikipedia.org/w/index.php?title=SpaceXSI&action=raw , citing CNBC 21 Apr 2026.
+- [FACT, primary for OpenAI's own statements] OpenAI's post "Our decision on Cursor following its acquisition by SpaceX" (read 21 Dec 2026): OpenAI notified SpaceX that it intended to wind down its contract supplying models to Cursor, with a proposed shut-off date of 12 Nov 2026; on 12 Nov it extended access temporarily; on 2 Dec 2026 it announced a new agreement with SpaceX that keeps OpenAI models available in "Grok Build (formerly Cursor)". — https://openai.com/index/our-decision-on-cursor-following-its-acquisition-by-spacex/
+- This closes the gap noted above ("SpaceX deal status needs checking"). The report therefore no longer calls Cursor private or independent.

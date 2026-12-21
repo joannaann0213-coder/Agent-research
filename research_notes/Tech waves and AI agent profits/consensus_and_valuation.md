@@ -79,3 +79,7 @@ Consensus year-end-2027 S&P 500 targets cluster 7,700–9,000 (JPMorgan lowest a
 - Margin debt: only a single weak secondary source (US margin debt ~4.5% of GDP, June 2026, a record) — [DigitalAssetRadar](https://www.digitalassetradar.com/news/south-korea-stock-market-crash-2026/); unverified, no FINRA figure retrieved.
 - Single-stock forward P/Es: only rough, undated, mutually inconsistent snippets (Apple ~34–37x; Microsoft ~21–27x, "lowest since 2023"; Alphabet 13.5–28x; Amazon ~19–28x; Meta ~17.6–23x; Broadcom ~34x undated). Do NOT use as current; GAP. — [TIKR/Bloomberg Intelligence](https://www.tikr.com/blog/microsoft-trades-at-18x-and-apple-at-33x-bloomberg-intelligence-says-the-delta-is-just-too-wide), [Stockti](https://stockti.com/stocks/mega-cap-forward-pe)
 - Search budget (18) exhausted. Not covered: IGV/SOX/NDX/utilities YTD, margin debt (FINRA), retail flows, Yardeni/UBS/Citi/Barclays/Wells detail, long-range 2028–30 forecasts, GMO/Dimensional/Bridgewater, named bull cases.
+
+## Verification addendum (main session, 21 Dec 2026)
+- RESOLVED — S&P 500 levels. The three levels quoted above are three different days' closes in `data/daily_closes_2026.csv` (Yahoo Finance daily bars): 6,984.58 on 2026-12-14 (CNBC's reference close), 7,196.60 on 2026-12-17 (the close used in FactSet's report dated 18 Dec) and 7,301.33 on 2026-12-18 (the report's price date). There is no conflict. [FACT per Yahoo Finance]
+- The FactSet forward multiple of 22.0 is the figure for 2025-12-31, so the report says "at the end of 2025", not "a year ago".

@@ -127,3 +127,6 @@ Only fragments found. [FACT] Alphabet reports Project Suncatcher (TPUs launched 
 - Fool.com URL guessing failed (404); only URLs from search worked.
 - Unitree valuation, Waymo fleet size and NVIDIA physical-AI $25B conflict or are single-source.
 - Scratch files: /tmp/claude-0/s/429345258559/scratchpad/nextwave/
+
+## Verification addendum (main session, 21 Dec 2026)
+- RESOLVED — NVIDIA physical-AI revenue. The Q3 FY2027 call transcript (read on 21 Dec 2026) has the chief financial officer saying: "Physical AI revenue nearly tripled year-over-year in Q3 and is now on track to exceed $25 billion for the full year." [FACT, primary management statement] — https://www.fool.com/earnings/call-transcripts/2026/11/18/nvidia-nvda-q3-2027-earnings-call-transcript/ . Physical AI is a label that cuts across NVIDIA's reported lines; it is not the Edge Computing line ($8.2B in Q3), which is why the two did not reconcile above.

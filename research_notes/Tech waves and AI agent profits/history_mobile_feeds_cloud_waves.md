@@ -333,3 +333,11 @@ In each wave the highest-growth asset was private or foreign when its value was 
 
 ### Gaps
 - Huawei's revenue/valuation history; ByteDance valuations 2018–2024; Xiaomi's IPO date, price and valuation in 2018.
+
+## Verification addendum (main session, 21 Dec 2026): vendor figures for fiscal 2000-2001
+All [FACT, secondary] from companiesmarketcap.com annual tables, read 21 Dec 2026; the vendor's "earnings" before 2009 are pre-tax income. Margins are my arithmetic [INFERENCE].
+- Apple, fiscal 2000 (year to 30 Sep 2000): revenue $7.98B; pre-tax income $1.09B = 13.7% of revenue. — https://companiesmarketcap.com/apple/revenue/ , https://companiesmarketcap.com/apple/earnings/
+- Qualcomm, fiscal 2000 (year to 24 Sep 2000): revenue $3.19B; pre-tax income $1.19B = 37.3%. Fiscal 1999 revenue $3.93B. — https://companiesmarketcap.com/qualcomm/revenue/ , https://companiesmarketcap.com/qualcomm/earnings/
+- Nokia, 2001 (the vendor's first year, in US dollars): revenue $27.54B; pre-tax income $3.06B = 11.1%. — https://companiesmarketcap.com/nokia/revenue/ , https://companiesmarketcap.com/nokia/earnings/
+- NVIDIA, fiscal 2000 (year to 30 Jan 2000): revenue $0.37B; pre-tax income $56.16M = about 15%. — https://companiesmarketcap.com/nvidia/revenue/ , https://companiesmarketcap.com/nvidia/earnings/
+- Yahoo's revenue for 2000 was looked for again (Wikipedia, History of Yahoo) and not found; the report leaves that cell as "not sourced".

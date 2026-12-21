@@ -105,3 +105,15 @@ Inputs. 2027 capex forecasts for the four: about $934B (consensus compilation) t
 - Salesforce: FCF 14.4 - SBC 3.8 = 10.6; / 125 = 8.5%. Adobe: 10.6 - 2.1 = 8.5; / 80 = 10.6%. ServiceNow: 4.8 - 2.3 = 2.5; / 82.5 = 3.0%.
 - Strategist average 8,423 / S&P 500 close 7,301.33 = +15.4%; Goldman bear 5,600 = -23.3%.
 - Meta with the $9.9B legal charge added back: operating income 79.4 + 9.9 = 89.3; x 0.83 = 74.1; 1,821 / that = 24.6x.
+- TSMC, growth in earnings needed for a 10%-a-year return over five years with no dividend counted (same formula as `data/price_implied_expectations.md`: 1.10 x (P/E now / P/E then)^(1/5) - 1): end P/E 15: +15.4%/yr, end P/E 20: +9.0%/yr, end P/E 25: +4.2%/yr.
+
+## 11. SpaceX (owner of xAI since February 2026 and of Cursor since August 2026; listed 2026-06-12)
+
+Inputs: SEC XBRL company facts for CIK 1181412, 10-Q for the quarter ended 2026-09-30 (accession 0001628280-26-066880) and 10-Q for 2026-06-30 (0001628280-26-052535), read 2026-12-21 from https://data.sec.gov/api/xbrl/companyfacts/CIK0001181412.json [FACT, primary]. Fiscal-2025 revenue $18.7B, offer price $135 and the ownership dates are from Wikipedia (Initial public offering of SpaceX; SpaceXSI) [FACT, secondary]. Market value $2,091B from companiesmarketcap.com, 2026-12-20 [secondary]. Share prices from `data/market_path_2026.md`.
+
+- Revenue, nine months of 2026: 27.1 vs 13.7 a year earlier = +97%; third quarter 14.6 vs 5.6 = +161% (2026 includes Cursor from its purchase in August; whether the 2025 comparison includes xAI is not stated in the structured data).
+- Operating income: nine months 0.70 = 3% of revenue (a year earlier -1.22); third quarter 2.79 = 19%. Net income: nine months -0.41, third quarter 4.40.
+- Cash flow, nine months: operating 13.1, capex 48.1 = 367% of operating cash flow; FCF = -35.0 (a year earlier -9.7). Third quarter alone: operating 9.6, capex 19.6, FCF -10.0.
+- Balance sheet at 2026-09-30: cash 51.3, long-term debt 37.9.
+- Market value 2,091 / (third-quarter revenue x 4 = 58.3) = 36x; / trailing revenue (18.7 - 13.7 + 27.1 = 32.1) = 65x.
+- Share price: offer $135; first close $160.95; closing high $211.39 (2026-06-16); lowest close $108.27 (2026-08-05), -48.8% from the high; $154.00 on 2026-12-18 = +14.1% on the offer price, -27.1% from the high.

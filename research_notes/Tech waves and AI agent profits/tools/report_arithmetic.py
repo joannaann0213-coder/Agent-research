@@ -306,6 +306,41 @@ P(f"- Salesforce: FCF 14.4 - SBC 3.8 = {14.4 - 3.8:.1f}; / 125 = {(14.4 - 3.8) /
   f"ServiceNow: 4.8 - 2.3 = {4.8 - 2.3:.1f}; / 82.5 = {(4.8 - 2.3) / 82.5 * 100:.1f}%.")
 P(f"- Strategist average 8,423 / S&P 500 close 7,301.33 = {(8423 / 7301.33 - 1) * 100:+.1f}%; Goldman bear 5,600 = {(5600 / 7301.33 - 1) * 100:+.1f}%.")
 P(f"- Meta with the $9.9B legal charge added back: operating income 79.4 + 9.9 = {79.4 + 9.9:.1f}; x 0.83 = {(79.4 + 9.9) * 0.83:.1f}; 1,821 / that = {1821 / ((79.4 + 9.9) * 0.83):.1f}x.")
+tsmc_pe = 1841 / (tsmc * 0.88)
+P("- TSMC, growth in earnings needed for a 10%-a-year return over five years with no dividend counted "
+  "(same formula as `data/price_implied_expectations.md`: 1.10 x (P/E now / P/E then)^(1/5) - 1): "
+  + ", ".join(f"end P/E {pe}: {(1.10 * (tsmc_pe / pe) ** 0.2 - 1) * 100:+.1f}%/yr" for pe in (15, 20, 25)) + ".")
+P("")
+
+# ---------------------------------------------------------------- 11. SpaceX
+P("## 11. SpaceX (owner of xAI since February 2026 and of Cursor since August 2026; listed 2026-06-12)")
+P("")
+P("Inputs: SEC XBRL company facts for CIK 1181412, 10-Q for the quarter ended 2026-09-30 "
+  "(accession 0001628280-26-066880) and 10-Q for 2026-06-30 (0001628280-26-052535), read 2026-12-21 "
+  "from https://data.sec.gov/api/xbrl/companyfacts/CIK0001181412.json [FACT, primary]. "
+  "Fiscal-2025 revenue $18.7B, offer price $135 and the ownership dates are from Wikipedia "
+  "(Initial public offering of SpaceX; SpaceXSI) [FACT, secondary]. Market value $2,091B from "
+  "companiesmarketcap.com, 2026-12-20 [secondary]. Share prices from `data/market_path_2026.md`.")
+P("")
+sx = {"rev9": 27.083, "rev9_prev": 13.714, "revq3": 14.575, "revq3_prev": 5.576,
+      "oi9": 0.705, "oi9_prev": -1.216, "oiq3": 2.791, "ni9": -0.413, "niq3": 4.404,
+      "ocf9": 13.097, "ocf9_prev": 4.120, "capex9": 48.069, "capex9_prev": 13.846,
+      "ocf6": 3.466, "capex6": 28.476, "cash": 51.294, "debt": 37.861, "rev2025": 18.7, "cap": 2091.0}
+P(f"- Revenue, nine months of 2026: {sx['rev9']:.1f} vs {sx['rev9_prev']:.1f} a year earlier = {(sx['rev9'] / sx['rev9_prev'] - 1) * 100:+.0f}%; "
+  f"third quarter {sx['revq3']:.1f} vs {sx['revq3_prev']:.1f} = {(sx['revq3'] / sx['revq3_prev'] - 1) * 100:+.0f}% "
+  "(2026 includes Cursor from its purchase in August; whether the 2025 comparison includes xAI is not stated in the structured data).")
+P(f"- Operating income: nine months {sx['oi9']:.2f} = {sx['oi9'] / sx['rev9'] * 100:.0f}% of revenue (a year earlier {sx['oi9_prev']:.2f}); "
+  f"third quarter {sx['oiq3']:.2f} = {sx['oiq3'] / sx['revq3'] * 100:.0f}%. Net income: nine months {sx['ni9']:.2f}, third quarter {sx['niq3']:.2f}.")
+P(f"- Cash flow, nine months: operating {sx['ocf9']:.1f}, capex {sx['capex9']:.1f} = {sx['capex9'] / sx['ocf9'] * 100:.0f}% of operating cash flow; "
+  f"FCF = {sx['ocf9'] - sx['capex9']:.1f} (a year earlier {sx['ocf9_prev'] - sx['capex9_prev']:.1f}). "
+  f"Third quarter alone: operating {sx['ocf9'] - sx['ocf6']:.1f}, capex {sx['capex9'] - sx['capex6']:.1f}, FCF {(sx['ocf9'] - sx['ocf6']) - (sx['capex9'] - sx['capex6']):.1f}.")
+P(f"- Balance sheet at 2026-09-30: cash {sx['cash']:.1f}, long-term debt {sx['debt']:.1f}.")
+ttm = sx["rev2025"] - sx["rev9_prev"] + sx["rev9"]
+P(f"- Market value {sx['cap']:,.0f} / (third-quarter revenue x 4 = {sx['revq3'] * 4:.1f}) = {sx['cap'] / (sx['revq3'] * 4):.0f}x; "
+  f"/ trailing revenue ({sx['rev2025']} - {sx['rev9_prev']:.1f} + {sx['rev9']:.1f} = {ttm:.1f}) = {sx['cap'] / ttm:.0f}x.")
+P(f"- Share price: offer $135; first close $160.95; closing high $211.39 (2026-06-16); lowest close $108.27 (2026-08-05), "
+  f"{(108.27 / 211.39 - 1) * 100:+.1f}% from the high; $154.00 on 2026-12-18 = {(154.00 / 135 - 1) * 100:+.1f}% on the offer price, "
+  f"{(154.00 / 211.39 - 1) * 100:+.1f}% from the high.")
 
 open(os.path.join(DATA, "report_arithmetic.md"), "w").write("\n".join(out) + "\n")
 print("\n".join(out))

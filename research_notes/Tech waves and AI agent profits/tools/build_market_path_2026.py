@@ -19,7 +19,8 @@ DATA = os.path.join(HERE, "..", "data")
 CACHE = sys.argv[1] if len(sys.argv) > 1 else "/tmp/claude-0/s/429345258559/scratchpad/daily"
 SYMS = [("^GSPC", "%5EGSPC", "S&P 500 (price index)"), ("^NDX", "%5ENDX", "Nasdaq-100"),
         ("^SOX", "%5ESOX", "PHLX Semiconductor index"), ("NVDA", "NVDA", "NVIDIA"),
-        ("ANT", "ANT", "Anthropic (listed 2026-11-19)"), ("IGV", "IGV", "iShares software ETF"),
+        ("ANT", "ANT", "Anthropic (listed 2026-11-19)"), ("SPCX", "SPCX", "SpaceX (listed 2026-06-12)"),
+        ("IGV", "IGV", "iShares software ETF"),
         ("XLU", "XLU", "Utilities sector ETF"), ("TSLA", "TSLA", "Tesla"), ("UBER", "UBER", "Uber")]
 
 
