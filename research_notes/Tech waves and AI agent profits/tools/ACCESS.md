@@ -13,7 +13,7 @@ Tools dir: `/home/user/Agent-research/research_notes/Tech waves and AI agent pro
 - `html2text.py FILE [max_chars] [regex]` — strip HTML to text; with a regex, print only matching lines (+1 line of context).
   Always save pages to a scratch file and grep/trim them. **Never print a whole page or JSON file into your context.**
 
-Scratch space for downloads: `/tmp/claude-0/s/429345258559/scratchpad/<your-topic>/` (create it). Do not download into the repo.
+Keep downloads in a temporary folder outside the repository, one folder per topic.
 
 ## A. Works with `curl` through Bash (use `fetch.sh`). Do NOT use the WebFetch tool for these hosts — it fails on them.
 
@@ -34,7 +34,7 @@ Scratch space for downloads: `/tmp/claude-0/s/429345258559/scratchpad/<your-topi
 
 ## C. Does not work — do not try
 
-- `www.sec.gov` (the filing **documents** archive): refuses clients that do not declare a contact. Status may change during the run — if the coordinator sends you a message with a declared client string, use exactly that string for `www.sec.gov` and nothing else. Until then, use the `data.sec.gov` APIs above for numbers, and transcripts for management commentary.
+- `www.sec.gov` (the filing **documents** archive): refuses clients that do not declare a contact. Use the `data.sec.gov` APIs above for numbers, and transcripts for management commentary.
 - `efts.sec.gov`, `stooq.com`, `www.eia.gov`, `www.iea.org`: bot checks.
 - Any host not listed in A or B: refused by the proxy (company IR sites, news sites, Reuters, Bloomberg, FT, etc.). For those, the WebSearch tool's result summaries are the only route — when you rely on a search summary, record the URL and mark the fact `[search summary — not read in full]`.
 

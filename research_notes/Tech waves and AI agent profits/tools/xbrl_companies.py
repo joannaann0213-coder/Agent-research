@@ -8,8 +8,9 @@ Each entry: symbol -> dict(cik=[...], name=..., sets={'history','ai'}, currency=
 The first CIK in the list is the current registrant.
 """
 import os
+import tempfile
 
-CACHE = os.environ.get("XBRL_CACHE", "/tmp/claude-0/s/429345258559/scratchpad/xbrl")
+CACHE = os.environ.get("XBRL_CACHE", os.path.join(tempfile.gettempdir(), "agent-research-cache", "xbrl"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "data"))
 NOTE_DIR = os.path.normpath(os.path.join(HERE, ".."))

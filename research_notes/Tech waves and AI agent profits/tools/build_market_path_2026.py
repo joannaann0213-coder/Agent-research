@@ -13,10 +13,11 @@ import datetime as dt
 import json
 import os
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "..", "data")
-CACHE = sys.argv[1] if len(sys.argv) > 1 else "/tmp/claude-0/s/429345258559/scratchpad/daily"
+CACHE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(tempfile.gettempdir(), "agent-research-cache", "daily")
 SYMS = [("^GSPC", "%5EGSPC", "S&P 500 (price index)"), ("^NDX", "%5ENDX", "Nasdaq-100"),
         ("^SOX", "%5ESOX", "PHLX Semiconductor index"), ("NVDA", "NVDA", "NVIDIA"),
         ("ANT", "ANT", "Anthropic (listed 2026-11-19)"), ("SPCX", "SPCX", "SpaceX (listed 2026-06-12)"),

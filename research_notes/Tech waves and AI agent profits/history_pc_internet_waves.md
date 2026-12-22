@@ -240,7 +240,7 @@ One line each; evidence is thin because search budget ran out.
 
 ---
 
-## Source-quality notes for the report writer
+## Source-quality notes
 - Wikipedia raw pages were used for narrative facts (dates, quotes); each is secondary. Where I could see Wikipedia's own reference (Cisco table → Cisco annual reports; Microsoft table → boerse.de), it is named.
 - All 2026 call figures were read in the Motley Fool transcript text (verbatim carrier of management statements). Figures marked "(search summary)" for the Cisco FY27 guide and Amazon capex were *not* located in the transcript text I grepped.
 - The prior-session instruction "Yahoo $125B peak (Jan 2000)", "Verizon $4.48B" (confirmed as final price), "IBM FY1993 loss" (date conflict) and "DEC FY1988 net income $1.1B" (correct figure $1.31B; $1.14B was FY1987) should be corrected in the report.

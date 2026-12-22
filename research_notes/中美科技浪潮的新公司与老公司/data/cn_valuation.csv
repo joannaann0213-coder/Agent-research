@@ -1,0 +1,7 @@
+symbol,company,market_value_usd_bn,trailing_pe,dividend_yield_pct,net_cash_usd_bn,net_cash_pct_of_value,growth_needed_10pct_end15,growth_needed_10pct_end20,growth_needed_12pct_end15
+0700.HK,Tencent,405.0,11.9,1.6,-2.0,-1,+3,-2,+6
+BABA,Alibaba,212.4,18.7,1.3,32.9,15,+14,+7,+16
+PDD,PDD,125.3,9.2,0.0,63.0,50,-0,-6,+2
+NTES,NetEase,68.4,14.2,2.7,26.1,38,+6,-0,+8
+JD,JD.com,35.6,16.8,3.8,32.0,90,+8,+2,+11
+BIDU,Baidu,21.7,16.1,0.0,19.8,91,+12,+5,+14

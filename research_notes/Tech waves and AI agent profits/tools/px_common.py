@@ -2,16 +2,17 @@
 """Shared helpers for the price / return dataset scripts (standard library only).
 
 Folder layout (all paths can be overridden with environment variables):
-  PRICES_CACHE_DIR  raw downloads (NOT in the repo)   default: /tmp/claude-0/s/429345258559/scratchpad/prices
+  PRICES_CACHE_DIR  raw downloads (NOT in the repo)   default: <system temp folder>/agent-research-cache/prices
   PRICES_DATA_DIR   output CSV / MD files             default: ../data relative to this file
 """
 import csv
 import datetime as dt
 import os
+import tempfile
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("PRICES_DATA_DIR", os.path.join(os.path.dirname(TOOLS_DIR), "data"))
-CACHE_DIR = os.environ.get("PRICES_CACHE_DIR", "/tmp/claude-0/s/429345258559/scratchpad/prices")
+CACHE_DIR = os.environ.get("PRICES_CACHE_DIR", os.path.join(tempfile.gettempdir(), "agent-research-cache", "prices"))
 USER_AGENT = "agent-research-script/1.0"
 
 INDEX_SYMBOLS = ["^SP500TR", "^GSPC", "^IXIC", "^NDX"]

@@ -1,0 +1,9 @@
+symbol,nine_months_of,operating_cash_flow,capex,free_cash_flow,change_in_total_debt,common_shares_issued,preferred_issued,buybacks,dividends,total_debt_30_sep,capex_pct_of_ocf,share_issue_source
+MSFT,2025,124.7,53.2,71.5,-1.8,0.0,0.0,15.0,18.5,43.2,43,staff share plans excluded
+MSFT,2026,160.1,106.0,54.1,-4.8,0.0,0.0,13.6,20.3,35.5,66,staff share plans excluded
+GOOGL,2025,112.3,63.6,48.7,12.4,0.0,0.0,39.8,7.5,26.6,57,0001652044-26-000084
+GOOGL,2026,127.1,132.0,-4.8,77.6,42.9,19.1,0.0,8.2,126.1,104,0001652044-26-000084
+AMZN,2025,85.1,92.3,-7.2,-2.8,0.0,0.0,0.0,0.0,55.0,109,no such line filed
+AMZN,2026,113.8,175.7,-61.8,111.5,0.0,0.0,0.0,0.0,180.3,154,no such line filed
+META,2025,79.6,48.3,31.3,0.0,0.0,0.0,26.2,4.0,28.8,61,no such line filed
+META,2026,96.9,83.1,13.8,24.9,0.0,0.0,0.0,4.1,83.7,86,no such line filed
