@@ -1,0 +1,11 @@
+symbol,company,market_value_usd_bn,price,source
+AAPL,Apple,4970,342.01,companiesmarketcap.com front page read 2026-12-22 (prices of the 2026-12-21 close)
+GOOGL,Alphabet,3514,285.87,same
+MSFT,Microsoft,3407,458.76,same
+NVDA,NVIDIA,3395,141.44,same
+AMZN,Amazon,2915,269.62,same
+SPCX,SpaceX,2061,151.77,same
+ANT,Anthropic,1985,148.50,same (the company's own page on the same site: 1984)
+AVGO,Broadcom,1913,399.79,same
+TSM,TSMC,1857,358.04,same
+META,Meta Platforms,1847,722.49,same
