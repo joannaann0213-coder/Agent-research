@@ -39,3 +39,12 @@ Conventions: [FACT] = stated in the source; [INFERENCE] = my arithmetic; `[read]
 - Depreciation model, set on 2023 and checked against 2026: Alphabet −5%, Amazon −1%, Meta 0%; Microsoft −25% (`data/forward_view.md`, section 2).
 - Market values worked out from share counts and prices: 148 compared with the vendor, 3 off by more than 15–20% (`data/rules_test.md`, last line).
 - The share of heavy spenders that later earned 27 cents or more per dollar is 30%, 41% or 54%, depending on the comparison group (`data/growth_persistence.md`, section 6). An earlier draft quoted only the 41%.
+
+## Correction, 2026-12-22 (later the same day)
+
+Two data errors were found while reusing the rules test for a follow-up question, fixed in `tools/common.py` and `tools/test_rules.py`, and all five scripts were run again.
+
+- JOYY (CIK 1530238), a Chinese company now registered in Singapore, was not caught by the location filter. Its US price is for a certificate of 20 shares, the share count is in single shares, so its market value came out 20 times too large. It had supplied 5 of the 19 cases "above 20 times sales". It is now left out: 14 cases, 2 beat the index, all halved.
+- Salesforce, fiscal year to 2013-01-31: the SEC frames service returned 6,667,216,000 of revenue (the figure for three years later); the company's 10-K says 3,050,195,000 (data.sec.gov companyconcept API, read 2026-12-22). A scan of the whole panel for the same pattern (one value in two different years) found no other wrong revenue figure among the technology companies tested.
+- Effect: wide list 1,154 company-years from 142 companies (was 1,159 from 143). In the report's table 2 six cells moved by 1 to 5 points; "above 10 times sales" is now 71 cases, 37% beat, 46% halved (was 76, 34%, 50%); without fiscal 2020 it is 45% (was 41%). `top_ten_test.md`, `forward_view.md` and `report_arithmetic.md` did not change; `growth_persistence.md` changed in two cells that the report does not use. No conclusion changed.
+

@@ -10,6 +10,12 @@ TECH_SIC = {"3570", "3571", "3572", "3575", "3576", "3577", "3578", "3579", "366
             "3678", "3679", "3559", "3825", "3827", "7370", "7371", "7372", "7373", "7374", "5961", "7841"}
 
 
+# Data points the SEC frames service returned wrongly, replaced with the value in the company's own filing.
+# Salesforce, year to 2013-01-31: the frame held 6,667,216,000 (the figure for the year to 2016-01-31); the 10-K filed 2013-03-08 says 3,050,195,000
+# (checked on 2026-12-22 in data.sec.gov/api/xbrl/companyconcept/CIK0001108524/us-gaap/Revenues.json).
+KNOWN_BAD = {(1108524, 2012): {"revenue": 3050195000.0}}
+
+
 def m2i(m):
     return int(m[:4]) * 12 + int(m[5:7]) - 1
 
@@ -26,6 +32,8 @@ def panel():
         d = {m: float(r[m]) for m in METRICS if r[m]}
         d["end"], d["shyear"] = r["end"], r["shares_filed_year"]
         P[(c, y)] = d; name[c] = r["entity"]; loc[c] = r["loc"]
+    for k, fix in KNOWN_BAD.items():
+        if k in P: P[k].update(fix)
     return P, name, loc
 
 

@@ -19,6 +19,10 @@ from common import DATA, OLD1, TECH_SIC, growth, m2i, panel, prices, share, wors
 PX, CL, SPX, SPL = prices(broad=True); MC = yearend_caps(CL)
 ABROAD = ("CN", "HK", "KY", "KR", "JP", "TW")
 SAME_BUSINESS_TWICE = {1649345, 1644675}                      # Broadcom vehicles filed in parallel
+# JOYY is a Chinese company now registered in Singapore, so the filter on location did not catch it. Its US price is for a
+# certificate of 20 shares while the share count is in single shares, which made its market value 20 times too large.
+# Found and removed on 2026-12-22; it had supplied 5 of the 19 cases "above 20 times sales".
+QUOTED_IN_BUNDLES_OF_SHARES = {1530238}
 
 
 def on_todays_basis(s, count, filed):
@@ -51,7 +55,7 @@ P, name, loc = panel()
 code = {int(r["cik"]): r for r in csv.DictReader(open(os.path.join(DATA, "filer_codes.csv")))}
 A, gone = [], []
 for (c, y), m in P.items():
-    if c not in code or code[c]["sic"] not in TECH_SIC or not 2009 <= y <= 2023 or m.get("revenue", 0) < 1e9 or loc[c][:2] in ABROAD or c in SAME_BUSINESS_TWICE: continue
+    if c not in code or code[c]["sic"] not in TECH_SIC or not 2009 <= y <= 2023 or m.get("revenue", 0) < 1e9 or loc[c][:2] in ABROAD or c in SAME_BUSINESS_TWICE or c in QUOTED_IN_BUNDLES_OF_SHARES: continue
     s = code[c]["tickers"].split("|")[0]; i = m2i(m["end"]) + 3; ok = bool(s) and bool(PX[s].get(i)) if s else False
     d = dict(group="wide", s=s or f"CIK{c}", name=name[c], y=y, i=i)
     def sh(yy):

@@ -25,8 +25,8 @@ With operating income of $10bn or more: 32 companies; 8 ever grew 14% a year for
 
 | Revenue now | cases | companies | past five years vs next five | last year vs next five | last year's revenue growth vs next five of operating income | median next five after >=15% a year (cases) | median, all |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| $3bn or more | 4822 | 856 | 0.19 | 0.21 | 0.11 | 7.4% (669) | 4.5% |
-| $10bn or more | 1990 | 354 | 0.17 | 0.19 | 0.12 | 6.1% (235) | 3.9% |
+| $3bn or more | 4822 | 856 | 0.19 | 0.21 | 0.11 | 7.4% (670) | 4.5% |
+| $10bn or more | 1990 | 354 | 0.17 | 0.19 | 0.12 | 6.2% (236) | 3.9% |
 | $30bn or more | 669 | 115 | 0.23 | 0.27 | 0.15 | 11.9% (67) | 4.6% |
 
 ## 4. Profit before depreciation (operating income + D&A), next four years: the outside view for the 2030 hurdle
