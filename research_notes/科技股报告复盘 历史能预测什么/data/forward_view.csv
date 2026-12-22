@@ -1,0 +1,13 @@
+symbol,path_after_2027,profit_before_dep_ttm,da_ttm,da_2030,op_income_needed_2030,growth_needed,growth_needed_end_pe_25,growth_needed_low_2027_capex
+MSFT,stays at the 2027 level,205.8,42.6,129.5,289.4,0.1944,0.1508,0.1998
+MSFT,"a pause: 30% lower in 2028-29, 20% lower in 2030",205.8,42.6,114.8,289.4,0.1838,0.139,0.1883
+MSFT,"a bust: half in 2028, 40% of the 2027 level after",205.8,42.6,101.4,289.4,0.1739,0.1278,0.1775
+GOOGL,stays at the 2027 level,185.9,28.9,171.5,306.1,0.2661,0.2234,0.2481
+GOOGL,"a pause: 30% lower in 2028-29, 20% lower in 2030",185.9,28.9,146.4,306.1,0.2491,0.2045,0.234
+GOOGL,"a bust: half in 2028, 40% of the 2027 level after",185.9,28.9,123.5,306.1,0.233,0.1865,0.2207
+AMZN,stays at the 2027 level,184.9,79.4,204.6,270.3,0.266,0.2283,0.2495
+AMZN,"a pause: 30% lower in 2028-29, 20% lower in 2030",184.9,79.4,181.0,270.3,0.2499,0.2107,0.2362
+AMZN,"a bust: half in 2028, 40% of the 2027 level after",184.9,79.4,159.5,270.3,0.2347,0.1939,0.2236
+META,stays at the 2027 level,117.8,24.9,94.8,160.0,0.2126,0.1726,0.2224
+META,"a pause: 30% lower in 2028-29, 20% lower in 2030",117.8,24.9,82.6,160.0,0.1979,0.1563,0.2062
+META,"a bust: half in 2028, 40% of the 2027 level after",117.8,24.9,71.5,160.0,0.184,0.1408,0.1907
