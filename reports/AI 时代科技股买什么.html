@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 时代科技股买什么</title>
+<meta name="claude:search" content="一份中文投资研究报告，讨论 AI 时代美国和中国的科技股现在买什么。读者可以从目录跳到各节，查看 13 张表：现在能买什么和买多少、等什么价、现在不买什么、三种情景下的回报、带日期的预测和 2027 年要看的日子。页面是一栏长文，表格在窄屏上可以左右滑动，有浅色和深色两种外观。也可以叫科技股总报告、AI 股票买入清单。">
+<style>
+:root{
+  /* 版式：一栏长文，文字最宽约 43 个字；表格可以比文字宽，窄屏上各自左右滑动；事实、推断、观点三种标签各用一个颜色 */
+  --bg:#f2f4f6; --surface:#ffffff; --ink:#18222d; --muted:#5d6975; --rule:#d5dbe2; --accent:#b23a2e;
+  --link:#1c54a3; --shade:rgba(24,34,45,.18);
+  --fact:#0f6c5c; --fact-bg:#e1f0ec; --infer:#2c5cb5; --infer-bg:#e5ecf8; --opinion:#93570f; --opinion-bg:#f7ecdb;
+  --font-body:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Zen Hei","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --font-display:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --font-em:"Kaiti SC","STKaiti","KaiTi","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#10151a; --surface:#19212a; --ink:#e7ecf1; --muted:#9ba7b3; --rule:#2f3a45; --accent:#ea7d70;
+    --link:#8db6f2; --shade:rgba(0,0,0,.55);
+    --fact:#72cdb9; --fact-bg:#15322d; --infer:#93b4f3; --infer-bg:#1b2a47; --opinion:#e2b274; --opinion-bg:#392b16;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10151a; --surface:#19212a; --ink:#e7ecf1; --muted:#9ba7b3; --rule:#2f3a45; --accent:#ea7d70;
+  --link:#8db6f2; --shade:rgba(0,0,0,.55);
+  --fact:#72cdb9; --fact-bg:#15322d; --infer:#93b4f3; --infer-bg:#1b2a47; --opinion:#e2b274; --opinion-bg:#392b16;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.85 var(--font-body);overflow-wrap:break-word}
+.page{max-width:960px;margin:0 auto;padding:44px 24px 104px}
+p,ul,ol,h1,h2,h3{max-width:43em}
+p{margin:0 0 1.05em}
+ul,ol{margin:0 0 1.05em;padding-left:1.6em}
+li{margin:.4em 0}
+li>ul,li>ol{margin:.3em 0 .2em}
+strong{font-weight:700}
+em{font-style:normal;font-family:var(--font-em);color:var(--accent);font-size:1.04em}
+a{color:var(--link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.2em}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+code{font:.86em/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;background:var(--surface);border:1px solid var(--rule);border-radius:3px;padding:.08em .35em;word-break:break-all}
+
+h1{font:700 clamp(1.9rem,5.2vw,2.7rem)/1.25 var(--font-display);letter-spacing:.02em;margin:0 0 22px;text-wrap:balance}
+h2{font:700 1.6rem/1.35 var(--font-display);margin:68px 0 20px;padding-top:20px;border-top:1px solid var(--rule);text-wrap:balance;scroll-margin-top:12px}
+h2::before{content:"";display:block;width:46px;height:4px;background:var(--accent);margin:-22px 0 22px}
+h3{font:700 1.16rem/1.45 var(--font-body);margin:38px 0 12px;text-wrap:balance;scroll-margin-top:12px}
+
+.notice{background:var(--surface);border-left:4px solid var(--accent);padding:14px 18px;font-size:.94rem;line-height:1.8;max-width:none}
+.notice em{font-family:inherit;color:inherit;font-size:inherit}
+.howto{font-size:.9rem;line-height:1.8;color:var(--muted);max-width:none}
+.howto em{font-size:inherit}
+.lede{background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--ink);padding:16px 20px;font-size:1.1rem;line-height:1.8;max-width:none}
+.caveat{border-left:4px solid var(--accent);padding:2px 0 2px 18px}
+
+.tag{font-weight:700;font-size:.84em;border-radius:3px;padding:.1em 0;white-space:nowrap}
+.tag-fact{color:var(--fact);background:var(--fact-bg)}
+.tag-infer{color:var(--infer);background:var(--infer-bg)}
+.tag-opinion{color:var(--opinion);background:var(--opinion-bg)}
+
+.tcap{margin:34px 0 10px;max-width:none;line-height:1.6;scroll-margin-top:12px}
+.tnum{color:var(--accent)}
+.tablewrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 0 10px;border-top:2px solid var(--ink);border-bottom:2px solid var(--ink);
+  background:
+    linear-gradient(to right,var(--surface) 30%,transparent) left center/36px 100% no-repeat local,
+    linear-gradient(to left,var(--surface) 30%,transparent) right center/36px 100% no-repeat local,
+    linear-gradient(to right,var(--shade),transparent) left center/12px 100% no-repeat scroll,
+    linear-gradient(to left,var(--shade),transparent) right center/12px 100% no-repeat scroll,
+    var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.88rem;line-height:1.62;font-variant-numeric:tabular-nums}
+th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--rule)}
+thead th{font-weight:700;border-bottom:1px solid var(--ink);vertical-align:bottom}
+tbody tr:last-child td{border-bottom:0}
+table.c3{min-width:520px} table.c4{min-width:440px} table.c5{min-width:660px} table.c6{min-width:700px}
+.src{font-size:.85rem;line-height:1.75;color:var(--muted);max-width:none}
+.src code{font-size:.9em}
+
+.toc{background:var(--surface);border:1px solid var(--rule);padding:18px 22px 14px;margin:30px 0 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:10px 34px;font-size:.9rem;line-height:1.7}
+.toc p{margin:0 0 6px;font-weight:700;color:var(--muted);font-size:.82rem;letter-spacing:.08em}
+.toc ol{list-style:none;margin:0;padding:0;max-width:none}
+.toc li{margin:.22em 0}
+.toc a{color:var(--ink);text-decoration:none}
+.toc a:hover{color:var(--link);text-decoration:underline}
+.totoc{position:fixed;right:16px;bottom:16px;background:var(--ink);color:var(--bg);font-size:.8rem;line-height:1;padding:10px 14px;border-radius:999px;text-decoration:none;opacity:.9}
+.foot{margin-top:60px;padding-top:16px;border-top:1px solid var(--rule);font-size:.84rem;line-height:1.75;color:var(--muted)}
+.foot p{max-width:none}
+
+@media (max-width:719px){
+  /* 窄屏：文字表格一行一块，每格前面写上列名；数字表格仍是表格 */
+  .tablewrap{overflow-x:visible;background:var(--surface)}
+  table.stack{min-width:0;font-size:.93rem;line-height:1.7}
+  table.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  table.stack tbody,table.stack tr{display:block}
+  table.stack tr{padding:12px 14px 10px;border-bottom:1px solid var(--rule)}
+  table.stack tbody tr:last-child{border-bottom:0}
+  table.stack td{display:grid;grid-template-columns:6.6em minmax(0,1fr);column-gap:12px;border:0;padding:3px 0;text-align:left!important}
+  table.stack td::before{content:attr(data-label);color:var(--muted);font-size:.86em;line-height:1.85}
+  table.stack td:first-child{display:block;font-weight:700;padding-bottom:6px}
+  table.stack td:first-child::before{display:block;font-weight:400}
+  table.stack td.nil{display:none}
+  .tablewrap:has(table.grid){overflow-x:auto}
+  table.grid{min-width:0;font-size:.8rem}
+  table.grid th,table.grid td{padding:8px 6px}
+  table.grid th:first-child,table.grid td:first-child{min-width:5.6em}
+}
+@media (max-width:640px){
+  body{font-size:16px}
+  .page{padding:26px 16px 96px}
+  h2{margin-top:52px}
+  .toc{grid-template-columns:minmax(0,1fr);padding:16px 16px 10px}
+  .lede{font-size:1.04rem;padding:14px 16px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{
+  :root:root:root{--bg:#fff;--surface:#fff;--ink:#000;--muted:#444;--rule:#bbb;--accent:#000;--link:#000;--shade:transparent;
+    --fact:#000;--fact-bg:transparent;--infer:#000;--infer-bg:transparent;--opinion:#000;--opinion-bg:transparent;color-scheme:light}
+  body{font-size:10.5pt;line-height:1.7}
+  .page{max-width:none;padding:0}
+  .totoc{display:none}
+  .tablewrap{overflow:visible}
+  table{min-width:0!important;font-size:8.5pt}
+  tr,.lede,.notice{break-inside:avoid}
+  h2,h3,.tcap{break-after:avoid}
+}
+</style>
+</head>
+<body>
+<div class="page">
+<main>
+<header class="masthead">
+<h1>AI 时代科技股买什么</h1>
+<p class="notice"><em>总报告，写于 2026 年 12 月 22 日，面向投资美股、持有 3–5 年的投资者。股价统一用 12 月 21 日的收盘价，公司的财务数据用各家最新一份季报（多数截至 9 月底）。它把前四份报告合成一份，结论放在最前面：五十年的科技浪潮、中美的新公司和老公司、对前两份的复盘和 Anthropic 能不能买。写这份报告的 AI 模型由 Anthropic 开发，而 Anthropic 是文中分析的上市公司，凡是涉及它的结论，请打个折扣。这是分析，不是针对个人的投资建议。</em></p>
+<p class="howto"><em>怎么读。</em> <strong><span class="tag tag-fact">【事实】</span></strong> 有指名的来源。<strong><span class="tag tag-infer">【推断】</span></strong> 是我用数据算出来的。<strong><span class="tag tag-opinion">【观点】</span></strong> 是我的判断。一个标签管到下一个标签为止；第一节和结尾是全文的复述，只在表名上标注。链接后面的 † 表示我只读到搜索结果里的摘要。“跑赢”指连股息算上，回报高过标普 500；“腰斩”指五年里有某个月底的股价比之前的高点低一半以上。这次新算的数字在 <code>research_notes/AI 时代科技股买什么/</code>，其余的在前四份报告各自的文件夹里。</p>
+</header>
+<nav class="toc" id="toc" aria-label="目录" data-extra>
+<div><p>目录</p>
+<ol>
+<li><a href="#answer">一、直接说答案</a></li>
+<li><a href="#past">二、过去：五十年的规律，哪些经得起检验</a></li>
+<li><a href="#present">三、现在：谁在赚钱，谁在花钱，价格要求什么</a></li>
+<li><a href="#future">四、未来：利润往哪走</a></li>
+<li><a href="#todo">五、怎么做</a></li>
+<li><a href="#objections">六、最有力的反驳，和我的回应</a></li>
+<li><a href="#unverified">七、我没能核实的内容</a></li>
+<li><a href="#conclusion">结论</a></li>
+</ol></div>
+<div><p>表格</p>
+<ol>
+<li><a href="#t1">表 1　现在能买什么，买多少【观点】</a></li>
+<li><a href="#t2">表 2　等到价再买【观点】；历史上等不等得到【推断】</a></li>
+<li><a href="#t3">表 3　现在不买的，各一句话【观点】</a></li>
+<li><a href="#t4">表 4　能赚多少，会亏多少：到 2030 年底的每年回报【推断】</a></li>
+<li><a href="#t5">表 5　五波浪潮：利润最后归了谁（括号里是本金变成几倍）【推断】</a></li>
+<li><a href="#t6">表 6　考过试的规矩【推断】</a></li>
+<li><a href="#t7">表 7　AI 产业链的现金：最近四个季度的自由现金流（亿美元）【事实】</a></li>
+<li><a href="#t8">表 8　两把尺子：历史上最好用的规矩，和推算到 2030 年的结果【推断】</a></li>
+<li><a href="#t9">表 9　到 2030 年底的三种情景：概率是【观点】，回报是【推断】</a></li>
+<li><a href="#t10">表 10　能对答案的预测【观点】</a></li>
+<li><a href="#t11">表 11　四个主要判断：什么能证明，什么能推翻【观点】</a></li>
+<li><a href="#t12">表 12　每只持仓：什么情况加，什么情况减</a></li>
+<li><a href="#t13">表 13　接下来要看的日子（都在 2027 年）</a></li>
+</ol></div>
+</nav>
+<section id="answer">
+<h2>一、直接说答案</h2>
+<p class="lede"><strong>一句话。</strong> 底仓买标普 500 指数基金；想在 AI 上多押一点，我排第一的是微软，再把台积电、Alphabet、亚马逊分散着买，英伟达和 Meta 放小仓位；SpaceX、Palantir、博通、美光这些最热的名字，现在的价格不买；Anthropic 最多买一点。</p>
+<p class="tcap" id="t1"><strong><span class="tnum">表 1.</span> 现在能买什么，买多少<span class="tag tag-opinion">【观点】</span></strong></p>
+<div class="tablewrap"><table class="c5 stack">
+<thead>
+<tr>
+<th>买什么（美股代码）</th>
+<th style="text-align:right">占比</th>
+<th style="text-align:right">12 月 21 日收盘</th>
+<th>一句话理由</th>
+<th>主要靠什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">标普 500 指数基金</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">38%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">7,349 点</span></td>
+<td data-label="一句话理由"><span class="v">分不出谁会赢，就买整体；这些巨头本来就在里面</span></td>
+<td data-label="主要靠什么"><span class="v">历史</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">微软（MSFT）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">10%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">458.76 美元</span></td>
+<td data-label="一句话理由"><span class="v">自由现金流是收入的 17%；第三季度四大平台里只有它还是正的，而且还在回购</span></td>
+<td data-label="主要靠什么"><span class="v">历史，加今天的数字</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">台积电（TSM）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">8%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">358.04 美元</span></td>
+<td data-label="一句话理由"><span class="v">谁赢都要找它造芯片；约 19 倍市盈率</span></td>
+<td data-label="主要靠什么"><span class="v">历史，加判断</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">Alphabet（GOOGL）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">7%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">290.16 美元</span></td>
+<td data-label="一句话理由"><span class="v">芯片、模型、云、入口都有，还持有 Anthropic 和 Waymo</span></td>
+<td data-label="主要靠什么"><span class="v">判断</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">亚马逊（AMZN）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">7%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">269.62 美元</span></td>
+<td data-label="一句话理由"><span class="v">最大的云，云业务增长 39%，也持有 Anthropic</span></td>
+<td data-label="主要靠什么"><span class="v">今天的数字，加判断</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">英伟达（NVDA）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">5%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">141.44 美元</span></td>
+<td data-label="一句话理由"><span class="v">AI 芯片的标准，17 倍市盈率；但开支一停，它先跌</span></td>
+<td data-label="主要靠什么"><span class="v">判断（现金流那条规矩支持）</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">Meta（META）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">3%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">722.49 美元</span></td>
+<td data-label="一句话理由"><span class="v">广告很强；但算力只给自己用，还要发新股</span></td>
+<td data-label="主要靠什么"><span class="v">判断</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">Salesforce（CRM）、Adobe（ADBE）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">各 2%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">155.35、202.61 美元</span></td>
+<td data-label="一句话理由"><span class="v">今年各跌约四成，价格已经不要求增长</span></td>
+<td data-label="主要靠什么"><span class="v">判断，五五开</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">腾讯（TCEHY）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">4%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">44.58 美元</span></td>
+<td data-label="一句话理由"><span class="v">约 12 倍市盈率；微信是中国最强的入口</span></td>
+<td data-label="主要靠什么"><span class="v">今天的数字，加政策判断</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">网易（NTES）、阿里巴巴（BABA）</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">各 2%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">107.09、84.72 美元</span></td>
+<td data-label="一句话理由"><span class="v">约 14 倍和 19 倍；网易现金多，阿里押云</span></td>
+<td data-label="主要靠什么"><span class="v">同上</span></td>
+</tr>
+<tr>
+<td data-label="买什么（美股代码）"><span class="v">现金或短期美债</span></td>
+<td style="text-align:right" data-label="占比"><span class="v">10%</span></td>
+<td style="text-align:right" data-label="12 月 21 日收盘"><span class="v">—</span></td>
+<td data-label="一句话理由"><span class="v">留给表 2</span></td>
+<td data-label="主要靠什么"><span class="v">历史</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：比例沿用复盘报告表 7，没有改动；股价来自雅虎财经（<code>closes_2026-12-21.csv</code>）。TCEHY 是腾讯在美国场外交易的存托凭证，也可以直接买港股（代码 0700，12 月 21 日收 349.40 港元）。“历史”指放回过去检验过的规矩，见第二节；每只股票的数字见第三节。</p>
+<p>怎么用这张表：</p>
+<ul>
+<li>这是你打算投在科技股上的那笔钱怎么分，不是全部家当怎么放。这笔钱最多放多少，见第五节。</li>
+<li>嫌麻烦，只买第一行也完全合理（例如代码 VOO、IVV、SPY 这三只常见的标普 500 指数基金，任选一只；它们的费用我没有比较）。只想加一只个股，就加微软。</li>
+<li>Anthropic 不在表里。买了亚马逊和 Alphabet，你已经间接持有约 1.2%。想直接买，不超过 2%，钱从指数基金那一份里出。</li>
+<li>已经照复盘报告的比例买了的，不用调，比例没有变。照第二份报告的旧比例买了的，也不用急着卖：新增的钱先进指数基金，等 1 月底的财报出来再调。</li>
+</ul>
+<p class="tcap" id="t2"><strong><span class="tnum">表 2.</span> 等到价再买<span class="tag tag-opinion">【观点】</span>；历史上等不等得到<span class="tag tag-infer">【推断】</span></strong></p>
+<div class="tablewrap"><table class="c6 stack">
+<thead>
+<tr>
+<th>股票，想做什么</th>
+<th style="text-align:right">现价（美元）</th>
+<th>等什么</th>
+<th style="text-align:right">比现价低</th>
+<th>上一次收在这个价以下</th>
+<th style="text-align:right">历史上三年内等到的比例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="股票，想做什么"><span class="v">英伟达，从 5% 加到约 10%</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">141.44</span></td>
+<td data-label="等什么"><span class="v">约 92 美元，或者大客户宣布削减开支之后</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">35%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">2024 年 5 月</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">41%</span></td>
+</tr>
+<tr>
+<td data-label="股票，想做什么"><span class="v">微软，加仓</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">458.76</span></td>
+<td data-label="等什么"><span class="v">约 353 美元（20 倍市盈率），同时云业务 Azure 仍增长 30% 以上</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">23%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">2026 年 6 月 25 日</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">23%</span></td>
+</tr>
+<tr>
+<td data-label="股票，想做什么"><span class="v">台积电，加仓</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">358.04</span></td>
+<td data-label="等什么"><span class="v">因为客户砍单跌到约 250 美元</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">30%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">2025 年 9 月</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">33%</span></td>
+</tr>
+<tr>
+<td data-label="股票，想做什么"><span class="v">Meta，加到 8%–10%</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">722.49</span></td>
+<td data-label="等什么"><span class="v">约 580 美元以下，再加另一个条件（见第五节）</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">20%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">2026 年 11 月 20 日</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">44%</span></td>
+</tr>
+<tr>
+<td data-label="股票，想做什么"><span class="v">博通，开始买</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">399.79</span></td>
+<td data-label="等什么"><span class="v">约 249 美元（25 倍市盈率）</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">38%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">2025 年 6 月</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">8%</span></td>
+</tr>
+<tr>
+<td data-label="股票，想做什么"><span class="v">Anthropic，超过 2%</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">148.50</span></td>
+<td data-label="等什么"><span class="v">75–80 美元；或者股价低于过去一年收入的 20 倍（这条线随收入上移），同时营业利润连续两个季度为正</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">46%–49%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">没到过，最低收在 82 美元（11 月 24 日）</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">上市才一个月</span></td>
+</tr>
+<tr>
+<td data-label="股票，想做什么"><span class="v">SpaceX，开始买</span></td>
+<td style="text-align:right" data-label="现价（美元）"><span class="v">151.77</span></td>
+<td data-label="等什么"><span class="v">约 120 美元，而且市值不超过年化收入的 20 倍（约 86 美元）</span></td>
+<td style="text-align:right" data-label="比现价低"><span class="v">21%、43%</span></td>
+<td data-label="上一次收在这个价以下"><span class="v">120 美元是 2026 年 8 月；86 美元没到过</span></td>
+<td style="text-align:right" data-label="历史上三年内等到的比例"><span class="v">上市才半年</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：价格条件出自第二份报告第一节（博通在表 1，SpaceX 在讲新股的那一段）、表 9 和 Anthropic 报告第六节；离现价的距离见 <code>buy_list.md</code> 第 3 节。后两列是这次新做的检验（<code>wait_prices.md</code>，雅虎财经的每日收盘价）。最后一列的意思是：这只股票历史上任取一个月底，之后三年里有某一天的收盘价比它低这么多的比例。只看已经像今天这样从高点跌下来的起点，结果相近：英伟达 34%，微软 26%，台积电 46%，Meta 50%，博通 4%。起点互相重叠，只能看个大概。</p>
+<p>这张表说明两件事。</p>
+<ul>
+<li><strong>这些价格多半等不到。</strong> 历史上等到的比例，没有一只超过一半：最高的 Meta 是 44%；博通只有 8%，而且全靠 2020 年 3 月那一次急跌，照这条规矩它多半就是不买。所以表 1 现在就可以买；表 2 是万一跌下来时的加仓计划，不是空等的理由。</li>
+<li><strong>但它们并不遥远。</strong> 微软今年 6 月 25 日就收在 353 美元。Meta 今年有 36 个交易日收在 580 美元以下，最近一次是 11 月 20 日。11 月到 12 月的这轮下跌里，英伟达最低收在 119 美元，台积电 317 美元，博通 292 美元，离表里的价格还差 15%–23%。今年这五只股票的最高收盘价，都比最低收盘价高出近五成到一倍。</li>
+</ul>
+<p class="tcap" id="t3"><strong><span class="tnum">表 3.</span> 现在不买的，各一句话<span class="tag tag-opinion">【观点】</span></strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>股票</th>
+<th>读数（没注明的都是 12 月 21 日）</th>
+<th>为什么不买</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="股票"><span class="v">Palantir</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">市值是年收入的 68 倍，利润的 181 倍</span></td>
+<td data-label="为什么不买"><span class="v">历史上超过 20 倍年收入的 14 个例子，只有 2 个跑赢，全部中途腰斩</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">SpaceX（旗下有 xAI）</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">约为年化收入的 36 倍（12 月 18 日）；前九个月的资本开支是经营现金流的 3.7 倍</span></td>
+<td data-label="为什么不买"><span class="v">同上；等表 2 的价格</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">Anthropic</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">约为过去一年收入的 56 倍</span></td>
+<td data-label="为什么不买"><span class="v">同上；最多 2%，见第三节</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">美光</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">7 倍市盈率，营业利润率 80%，今年涨了 180%</span></td>
+<td data-label="为什么不买"><span class="v">利润在顶点，三年前还亏损；我估计五年内净利润跌到今天一半以下的机会是 70%</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">甲骨文、CoreWeave</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">一年的自由现金流 −432 亿和 −204 亿美元</span></td>
+<td data-label="为什么不买"><span class="v">靠借钱建算力，OpenAI 一家约占甲骨文在手合同的一半；现金流转正之前不买</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">博通</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">40 倍，利润要每年涨 25%</span></td>
+<td data-label="为什么不买"><span class="v">和英伟达一样怕开支停顿，价格却贵一倍多</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">苹果</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">38 倍，利润要每年涨 22%，过去五年每年涨 8%</span></td>
+<td data-label="为什么不买"><span class="v">好生意；价格要求的增长是过去的近三倍，我判断太苛刻。指数基金里已经有它</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">AMD、Arista、AppLovin</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">年收入的 18、25、22 倍</span></td>
+<td data-label="为什么不买"><span class="v">贴着或超过 20 倍这条线</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">ServiceNow</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">76 倍，利润要每年涨 40%</span></td>
+<td data-label="为什么不买"><span class="v">太贵</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">特斯拉</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">市值约为净利润的 480 倍</span></td>
+<td data-label="为什么不买"><span class="v">价格已经假设无人驾驶和机器人都成功</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">电力：GE Vernova、Vertiv、Constellation、Vistra</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">97、35、32、15 倍</span></td>
+<td data-label="为什么不买"><span class="v">电力决定建设的快慢，拿不走大份额利润；GE Vernova 最近一个季度的自由现金流几乎全是客户定金。这四家我没有深入研究</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">戴尔、思科</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">14 倍、36 倍</span></td>
+<td data-label="为什么不买"><span class="v">供货的公司只在低谷买，现在是高峰</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">英特尔、IBM</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">英特尔按报表还在亏损（按营业利润算约 215 倍）；IBM 约 24 倍（净利润）</span></td>
+<td data-label="为什么不买"><span class="v">英特尔错过了手机和 AI，等它重新赚钱再看；IBM 这类收缩聚焦的老公司，买指数就够了</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">Snap、Pinterest、Reddit</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">Snap 的市值从 757 亿美元降到 96 亿，Pinterest 从 407 亿降到 113 亿，Reddit 今年跌了 53%（截至 12 月 18 日）</span></td>
+<td data-label="为什么不买"><span class="v">社交这一行，赢家拿走大头</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">京东、百度、美团</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">利润比 2020 年少</span></td>
+<td data-label="为什么不买"><span class="v">不因为便宜就买</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">拼多多</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">9 倍</span></td>
+<td data-label="为什么不买"><span class="v">先观察，等它分红或回购</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">中国的 AI 股：寒武纪、中芯国际、智谱、MiniMax</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">寒武纪和中芯国际在赚钱；智谱和 MiniMax 上半年还在亏损，股价从高点跌了 79% 和 82%（截至 12 月 18 日）</span></td>
+<td data-label="为什么不买"><span class="v">都不在美国上市；美国另有一份禁止买卖的名单，要先查清能不能买；模型公司还没赚钱</span></td>
+</tr>
+<tr>
+<td data-label="股票"><span class="v">OpenAI、字节跳动、华为</span></td>
+<td data-label="读数（没注明的都是 12 月 21 日）"><span class="v">没有上市</span></td>
+<td data-label="为什么不买"><span class="v">买不到。OpenAI 计划 2027 年上市（表 13），到时按新股的规矩办（表 6）</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：市盈率是市值除以税后营业利润，算法同第一份报告，12 月 21 日的数值见 <code>buy_list.md</code> 第 2、8 节；SpaceX、甲骨文、CoreWeave 和 GE Vernova 的另一半读数见第一份报告第五步和第七步；Anthropic、社交和中国公司（包括中国的 AI 股）见第二份报告和 Anthropic 报告；特斯拉用的是净利润，市值来自 <a href="https://companiesmarketcap.com/tesla/marketcap/" rel="noopener noreferrer">companiesmarketcap.com</a>（二手）。苹果、博通和 ServiceNow 三行用的是“股价要求利润涨多少”。这把尺子只说明价格要求什么，在表 6 的检验里挑不出赢家，所以这三家不买是我对价格的判断，不是检验过的规矩。这张表不是在预测它们会失败，而是说这些价格要最好的情形才撑得住。</p>
+<p class="tcap" id="t4"><strong><span class="tnum">表 4.</span> 能赚多少，会亏多少：到 2030 年底的每年回报<span class="tag tag-infer">【推断】</span></strong></p>
+<div class="tablewrap"><table class="c5 grid">
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">需求追上来（30%）</th>
+<th style="text-align:right">要更久（40%）</th>
+<th style="text-align:right">收不回来（30%）</th>
+<th style="text-align:right">按概率平均</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label=""><span class="v">表 1 的组合，买了不动</span></td>
+<td style="text-align:right" data-label="需求追上来（30%）"><span class="v">+13%</span></td>
+<td style="text-align:right" data-label="要更久（40%）"><span class="v">+6%</span></td>
+<td style="text-align:right" data-label="收不回来（30%）"><span class="v">−5%</span></td>
+<td style="text-align:right" data-label="按概率平均"><span class="v">约 +5%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">全买标普 500</span></td>
+<td style="text-align:right" data-label="需求追上来（30%）"><span class="v">+13%</span></td>
+<td style="text-align:right" data-label="要更久（40%）"><span class="v">+7%</span></td>
+<td style="text-align:right" data-label="收不回来（30%）"><span class="v">−4%</span></td>
+<td style="text-align:right" data-label="按概率平均"><span class="v">约 +6%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">只买核心四家</span></td>
+<td style="text-align:right" data-label="需求追上来（30%）"><span class="v">+16%</span></td>
+<td style="text-align:right" data-label="要更久（40%）"><span class="v">+6%</span></td>
+<td style="text-align:right" data-label="收不回来（30%）"><span class="v">−11%</span></td>
+<td style="text-align:right" data-label="按概率平均"><span class="v">约 +4%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">100 美元变成：组合 / 指数</span></td>
+<td style="text-align:right" data-label="需求追上来（30%）"><span class="v">165 / 166</span></td>
+<td style="text-align:right" data-label="要更久（40%）"><span class="v">128 / 130</span></td>
+<td style="text-align:right" data-label="收不回来（30%）"><span class="v">81 / 87</span></td>
+<td style="text-align:right" class="nil" data-label="按概率平均"><span class="v"></span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：<code>buy_list.md</code> 第 4、5 节。三种情景和概率出自复盘报告表 6，这次只把起点从 12 月 18 日挪到 12 月 21 日，每个数字的变化不到 1 个百分点，所以有的格子四舍五入后和复盘报告差 1。核心四家指微软、台积电、Alphabet 和亚马逊。Salesforce、Adobe 和三只中国股票没有单独推算，暂按指数的回报计；现金按每年 4% 计。</p>
+<p class="caveat"><strong>把话说在前面。</strong> 照我自己的推算，表 1 的组合并不比全买指数赚得多：平均每年约 5% 对约 6%，差距比误差小得多。遇到 2022 年那样的下跌，组合会跌约 29%，指数跌 18%。它到 2030 年底跑赢指数的机会，我估计约 45%。全买指数，约 38% 的钱已经落在最大的十只股票上（来源见第六节）；全球市值最大的十家公司里，苹果、Alphabet、微软、英伟达、亚马逊、博通和 Meta 这七家都在标普 500 里（市值来自 companiesmarketcap.com，二手，见 Anthropic 报告的数据文件 <code>largest_companies_2026-12-21.csv</code>），所以买指数本身就是在押 AI。个股那一半值不值得买，只看两件事：你是不是比我更相信需求会追上来，你愿不愿意等表 2 的价格。我真正有把握的不是“买哪只”，而是“别买什么”和“单只别买太多”。</p>
+<p><strong>为什么是这个答案，五步：</strong></p>
+<ol>
+<li><strong>五十年里，利润最后都归了“控制点”。</strong> 也就是客户绕不开的那个位置：PC 时代的处理器和 Windows，互联网的搜索，手机的应用商店，信息流的广告。造整机的、修路的，先赚钱，后掉队。</li>
+<li><strong>今天赚钱的还是修路的。</strong> 芯片这一层一年赚约 5,500 亿美元营业利润。四大平台（微软、Alphabet、亚马逊、Meta）把经营现金流的九成花在了建设上。模型实验室还没留下利润。</li>
+<li><strong>账单还没到。</strong> 钱已经花了，成本要在以后几年慢慢记进账。四大平台最近一年的折旧是 1,760 亿美元，到 2030 年会涨到 4,560–6,000 亿。今天的股价要求它们每投 1 美元多赚 27 美分；现在是 42 美分，可是历史上投了大钱的公司，后来做到的只有三成到五成多。</li>
+<li><strong>所以我的判断是：</strong> 2029 年底以前会有一次开支停顿（65%）；到 2029 年，芯片和存储在产业链利润里的份额会比今天小（75%），利润往握着客户的一方转。但握着客户的公司今天也不便宜，核心四家跑赢指数只有一半机会。</li>
+<li><strong>落到买卖上：</strong> 指数做底仓；个股只挑有现金、握着客户或产能的，分散着买，起步时每只不超过一成；留现金等停顿带来的低价；避开三类：市值超过年收入 20 倍的，利润在顶点的供货商（台积电和英伟达是例外，理由见第三节），靠借钱建设的。</li>
+</ol>
+</section>
+<section id="past">
+<h2>二、过去：五十年的规律，哪些经得起检验</h2>
+<p class="tcap" id="t5"><strong><span class="tnum">表 5.</span> 五波浪潮：利润最后归了谁（括号里是本金变成几倍）<span class="tag tag-infer">【推断】</span></strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>浪潮（同期标普 500）</th>
+<th>利润最后归了谁</th>
+<th>先风光、后掉队的</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="浪潮（同期标普 500）"><span class="v">PC，1980.12–1994.12（5.7 倍）</span></td>
+<td data-label="利润最后归了谁"><span class="v">处理器和操作系统：英特尔（9.6）、微软（上市后 40）</span></td>
+<td data-label="先风光、后掉队的"><span class="v">造整机的 IBM（1.9）；DEC 和王安消失</span></td>
+</tr>
+<tr>
+<td data-label="浪潮（同期标普 500）"><span class="v">互联网，1994.12–2007.6（4.1 倍）</span></td>
+<td data-label="利润最后归了谁"><span class="v">搜索和电商：亚马逊（上市后 46）、谷歌（上市后 5.1）</span></td>
+<td data-label="先风光、后掉队的"><span class="v">修路的思科，2000 年见顶后跌掉 86%，21 年才回本；朗讯和康柏消失</span></td>
+</tr>
+<tr>
+<td data-label="浪潮（同期标普 500）"><span class="v">手机，2007.6–2015.12（1.6 倍）</span></td>
+<td data-label="利润最后归了谁"><span class="v">手机加应用商店：苹果（6.5）</span></td>
+<td data-label="先风光、后掉队的"><span class="v">诺基亚（0.35）、黑莓（0.14）</span></td>
+</tr>
+<tr>
+<td data-label="浪潮（同期标普 500）"><span class="v">推荐算法和云，2012.5–2021.12（4.4 倍）</span></td>
+<td data-label="利润最后归了谁"><span class="v">信息流广告和云：亚马逊（16）、微软（14）、Meta（11）</span></td>
+<td data-label="先风光、后掉队的"><span class="v">英特尔（2.6）、IBM（1.0）</span></td>
+</tr>
+<tr>
+<td data-label="浪潮（同期标普 500）"><span class="v">AI，2022.11 至今（1.9 倍）</span></td>
+<td data-label="利润最后归了谁"><span class="v">眼下是芯片：美光（14）、英伟达（8.4）、台积电（4.6）</span></td>
+<td data-label="先风光、后掉队的"><span class="v">还没定。微软（1.8）略输指数，Adobe 只剩 0.59</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：第一份报告第二、三步，第二份报告表 5（雅虎财经含股息的价格，截至 12 月 18 日；“上市后”从上市当月月底算起）。例子是知道结果以后列的，只用来看规律。</p>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong> 这张表里有三条规律，反复出现。它们是从这些故事里看出来的，没法用数字检验。</p>
+<ol>
+<li><strong>利润归控制点，不归当时最风光的产品。</strong> IBM 造出了 PC，钱被英特尔和微软赚走。诺基亚 2007 年利润最高，八年后股票只剩三成半。今天要问的不是“谁现在赚得最多”，而是“智能体普及以后，客户绕不开谁”。</li>
+<li><strong>给建设供货的先赚钱，客户没钱时见顶。</strong> 2000 年互联网流量确实每年翻一倍，借钱建网的运营商还是倒了，思科跟着跌掉 86%。今天英伟达、美光、博通的位置，就是当年思科的位置，只是价格便宜得多。</li>
+<li><strong>主角在最关键的几年往往买不到。</strong> <strong><span class="tag tag-fact">【事实】</span></strong> 前四波里有三波是这样：微软 1986 年才上市，谷歌是 2004 年，Facebook 是 2012 年，字节跳动至今没有。今天亚马逊和 Alphabet 分别持有 Anthropic 的 14.7% 和 13.7%（<a href="https://techcrunch.com/2026/11/19/anthropics-ipo-puts-ais-circular-financing-boom-to-the-test/" rel="noopener noreferrer">TechCrunch</a>）。<strong><span class="tag tag-opinion">【观点】</span></strong> 通过持有它股份的老公司去买，往往比直接追新股稳。</li>
+</ol>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> <em>还有第四条，关于价格。</em> 好公司也可以是十几年的坏股票。微软在 1999 年底约 80 倍市盈率，此后 13 年净利润涨到 2.3 倍，股票连股息算上到 2014 年才回本。2000 年 3 月顶点时最大的十家科技公司，到今天只有微软一家跑赢；同样这十家，2006 年 1 月再买、持有五年，有 7 家跑赢。公司没变，价格变了。</p>
+<p>能用数字检验的，是我自己定的九条规矩。我把它们放回历史里考了一遍，下面是考完以后留下的。</p>
+<p class="tcap" id="t6"><strong><span class="tnum">表 6.</span> 考过试的规矩<span class="tag tag-infer">【推断】</span></strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>规矩</th>
+<th>历史成绩</th>
+<th>今天怎么用<span class="tag tag-opinion">【观点】</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="规矩"><span class="v">买一篮子，不挑一只</span></td>
+<td data-label="历史成绩"><span class="v">1996–2021 年每年年底买最大的十家科技公司，持有五年：单只跑赢的占 56%，任选四只是 71%，十只全买 26 次里赢 22 次</span></td>
+<td data-label="今天怎么用【观点】"><span class="v">指数做底仓，个股分散</span></td>
+</tr>
+<tr>
+<td data-label="规矩"><span class="v">自由现金流达到收入的 10%</span></td>
+<td data-label="历史成绩"><span class="v">满足的 54% 跑赢、25% 腰斩；不满足的是 44% 和 45%</span></td>
+<td data-label="今天怎么用【观点】"><span class="v">微软、台积电多一点；Alphabet、亚马逊少一点</span></td>
+</tr>
+<tr>
+<td data-label="规矩"><span class="v">市值超过年收入 20 倍的不买</span></td>
+<td data-label="历史成绩"><span class="v">14 个例子，2 个跑赢，全部腰斩；其中 11 个买在 2021 年春天，差不多只考了一次</span></td>
+<td data-label="今天怎么用【观点】"><span class="v">Palantir、SpaceX、Anthropic、Arista、AppLovin</span></td>
+</tr>
+<tr>
+<td data-label="规矩"><span class="v">大型新股，等价格或者等证据</span></td>
+<td data-label="历史成绩"><span class="v">18 家里有 14 家，两年内比上市首月月底低三成以上；但 27 家后来的大赢家里，19 家没给过这种机会</span></td>
+<td data-label="今天怎么用【观点】"><span class="v">Anthropic：最多 2%，或者等；SpaceX：等</span></td>
+</tr>
+<tr>
+<td data-label="规矩"><span class="v">单只仓位要小</span></td>
+<td data-label="历史成绩"><span class="v">任取五年，中途跌四成以上的比例：英伟达 89%，亚马逊 64%，Meta 53%，Alphabet 45%，微软 31%，指数 19%</span></td>
+<td data-label="今天怎么用【观点】"><span class="v">起步时每只不超过一成</span></td>
+</tr>
+<tr>
+<td data-label="规矩"><span class="v">没通过的三条</span></td>
+<td data-label="历史成绩"><span class="v">市盈率低于 15 倍；股价要求的增长不高于过去的增长；收入上升而利润率没降。满足和不满足的，成绩差不多</span></td>
+<td data-label="今天怎么用【观点】"><span class="v">不拿它们挑股票</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：复盘报告第二节和表 2（142 家年收入 10 亿美元以上的科技公司，2009–2021 财年；股价来自雅虎财经，财务数据来自 SEC XBRL）；新股的两个检验见第二份报告第一节和表 4；下跌的比例见第一份报告第三步。</p>
+<p><strong>历史说得清风险，说不出赢家。</strong> 一只股票过去五年跌得多深，和后五年跌得多深有关系（相关系数 0.27）；过去五年涨了多少，和后五年几乎没有关系（0.08）。所以这份报告里，“买多少”和“别买什么”靠历史，“买哪只”主要靠今天的数字和我的判断。表 1 最后一列写的就是这个。</p>
+</section>
+<section id="present">
+<h2>三、现在：谁在赚钱，谁在花钱，价格要求什么</h2>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> 先看大盘。标普 500 在 12 月 21 日收于 7,349 点，比 10 月 6 日的高点低 6%，2026 年连股息涨了约 9%。个股分化很大：美光涨了 180%，台积电涨 19%，亚马逊涨 17%，Meta 涨 10%，微软跌 4%，Alphabet 跌 7%，英伟达跌 24%，Salesforce、Adobe、腾讯和阿里巴巴各跌约四成（<code>buy_list.md</code> 第 2b 节）。<strong><span class="tag tag-opinion">【观点】</span></strong> 市场已经在怀疑这轮建设，并不是一片狂热。</p>
+<h3 id="present-1">钱在哪一层</h3>
+<p class="tcap" id="t7"><strong><span class="tnum">表 7.</span> AI 产业链的现金：最近四个季度的自由现金流（亿美元）<span class="tag tag-fact">【事实】</span></strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>环节</th>
+<th>公司</th>
+<th>怎么看<span class="tag tag-infer">【推断】</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="环节"><span class="v">芯片和存储</span></td>
+<td data-label="公司"><span class="v">英伟达 +1,487，美光 +910，博通 +453；台积电也赚钱</span></td>
+<td data-label="怎么看【推断】"><span class="v">现在赚得最多，四家一年合计约 5,500 亿美元营业利润</span></td>
+</tr>
+<tr>
+<td data-label="环节"><span class="v">四大平台</span></td>
+<td data-label="公司"><span class="v">微软 +600，Meta +286，Alphabet +197，亚马逊 −469</span></td>
+<td data-label="怎么看【推断】"><span class="v">一年比一年少；第三季度四家合计 −264 亿</span></td>
+</tr>
+<tr>
+<td data-label="环节"><span class="v">借钱建算力</span></td>
+<td data-label="公司"><span class="v">甲骨文 −432，CoreWeave −204</span></td>
+<td data-label="怎么看【推断】"><span class="v">靠借钱</span></td>
+</tr>
+<tr>
+<td data-label="环节"><span class="v">模型实验室</span></td>
+<td data-label="公司"><span class="v">OpenAI 第三季度收入 100 亿，调整后营业亏损 109 亿；Anthropic 第三季度的算力成本占收入 58%</span></td>
+<td data-label="怎么看【推断】"><span class="v">收入涨得快，利润还没留下</span></td>
+</tr>
+<tr>
+<td data-label="环节"><span class="v">应用软件</span></td>
+<td data-label="公司"><span class="v">Salesforce +144，Adobe +106，Palantir +41</span></td>
+<td data-label="怎么看【推断】"><span class="v">都赚钱。市场怕 Salesforce 和 Adobe 被智能体取代；Palantir 今年还在涨，问题在价格</span></td>
+</tr>
+<tr>
+<td data-label="环节"><span class="v">置身事外</span></td>
+<td data-label="公司"><span class="v">苹果 +1,361</span></td>
+<td data-label="怎么看【推断】"><span class="v">赚钱，没参加这场建设</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：第一份报告表 5（各公司最新季报的 SEC XBRL 数据；OpenAI 的数字出自媒体报道）；Anthropic 的 58% 见它那份报告第三节表 3（<a href="https://fourweekmba.com/ai-anthropics-compute-bill-fell-to-58-of-revenue-from-148/" rel="noopener noreferrer">FourWeekMBA</a>†）。自由现金流是经营现金流减去资本开支。</p>
+<h3 id="present-2">账单还没到</h3>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> 四大平台最近一年投了约 6,150 亿美元，是经营现金流的 91%；同期记进成本的折旧只有 1,760 亿。钱已经花了，成本要在以后几年慢慢记进来：2027 年约 2,670 亿，2030 年在 4,560 亿到 6,000 亿之间（复盘报告第四节；91% 的算式在它的 <code>report_arithmetic.md</code>）。</p>
+<p>今天的股价要你相信一件事：账单到了以后，利润照样快涨。算下来，四大平台每投 1 美元，要多赚约 27 美分（扣折旧前）。最近一年是 42 美分，看着有余地。可是历史上投了大钱的公司，后来做到 27 美分的只有三成到五成多，看拿谁来比；投得和今天一样重的那一组只有三成，不过其中很多不是科技公司（复盘报告表 4、表 5）。</p>
+<p><em>钱从哪来？</em> <strong><span class="tag tag-fact">【事实】</span></strong> 2026 年前九个月，四家从外部筹到约 2,712 亿美元，2025 年同期只有 78 亿；还在回购股票的只有微软（第二份报告表 3，SEC XBRL）。标普全球预计，2027 年只有微软的自由现金流为正（<a href="https://www.fool.com/investing/2026/09/06/hyperscalers-driving-ai-capex-cash-flow/" rel="noopener noreferrer">The Motley Fool</a>）。</p>
+<p><em>需求是真的吗？</em> 是。亚马逊的云业务增长 39%，在手合同 5,780 亿美元（<a href="https://www.fool.com/earnings/call-transcripts/2026/10/30/amazon-amzn-q3-2026-earnings-call-transcript/" rel="noopener noreferrer">第三季度电话会</a>）。Anthropic 的年化收入到 10 月底约 810 亿美元（<a href="https://www.cnbc.com/2026/11/18/anthropic-ipo-ai-offering-price.html" rel="noopener noreferrer">CNBC</a>）。但 OpenAI 的年化收入从 9 月到 11 月停在约 500 亿美元，而它已承诺的算力开支约 7,500 亿（<a href="https://the-decoder.com/openai-falls-nearly-20-percent-short-of-its-own-revenue-forecast-ahead-of-potential-ipo-report-says/" rel="noopener noreferrer">The Decoder</a>）。<strong><span class="tag tag-infer">【推断】</span></strong> 两家实验室合计承诺约 1.65 万亿美元，对应的年化收入约 1,310 亿。<strong><span class="tag tag-opinion">【观点】</span></strong> 所以我担心的不是没人用，而是有人付不起自己签下的合同。2000 年就是这样：流量是真的，账也是真的还不上。</p>
+<h3 id="present-3">每只持仓，两把尺子怎么说</h3>
+<p class="tcap" id="t8"><strong><span class="tnum">表 8.</span> 两把尺子：历史上最好用的规矩，和推算到 2030 年的结果<span class="tag tag-infer">【推断】</span></strong></p>
+<div class="tablewrap"><table class="c5 stack">
+<thead>
+<tr>
+<th>持仓</th>
+<th>自由现金流占收入（规矩是 10% 以上）</th>
+<th>市盈率；利润每年要涨多少</th>
+<th>到 2030 年按概率平均的每年回报，和指数比</th>
+<th>结论<span class="tag tag-opinion">【观点】</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="持仓"><span class="v">微软</span></td>
+<td data-label="自由现金流占收入（规矩是 10% 以上）"><span class="v">17%，通过</span></td>
+<td data-label="市盈率；利润每年要涨多少"><span class="v">26 倍；14%</span></td>
+<td data-label="到 2030 年按概率平均的每年回报，和指数比"><span class="v">+7.4%，高 1.7 个点</span></td>
+<td data-label="结论【观点】"><span class="v">两把尺子都支持</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">台积电</span></td>
+<td data-label="自由现金流占收入（规矩是 10% 以上）"><span class="v">约 32%，通过</span></td>
+<td data-label="市盈率；利润每年要涨多少"><span class="v">约 19 倍；约 9%</span></td>
+<td data-label="到 2030 年按概率平均的每年回报，和指数比"><span class="v">+1.7%，低 4.0 个点</span></td>
+<td data-label="结论【观点】"><span class="v">历史支持，推算不支持</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">亚马逊</span></td>
+<td data-label="自由现金流占收入（规矩是 10% 以上）"><span class="v">−6%，没通过</span></td>
+<td data-label="市盈率；利润每年要涨多少"><span class="v">36 倍；24%</span></td>
+<td data-label="到 2030 年按概率平均的每年回报，和指数比"><span class="v">+6.3%，高 0.6 个点</span></td>
+<td data-label="结论【观点】"><span class="v">推算支持，历史不支持</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">Alphabet</span></td>
+<td data-label="自由现金流占收入（规矩是 10% 以上）"><span class="v">4%，没通过</span></td>
+<td data-label="市盈率；利润每年要涨多少"><span class="v">27 倍；17%</span></td>
+<td data-label="到 2030 年按概率平均的每年回报，和指数比"><span class="v">−0.8%，低 6.4 个点</span></td>
+<td data-label="结论【观点】"><span class="v">都不支持，靠判断</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">英伟达</span></td>
+<td data-label="自由现金流占收入（规矩是 10% 以上）"><span class="v">41%，通过</span></td>
+<td data-label="市盈率；利润每年要涨多少"><span class="v">17 倍；4%</span></td>
+<td data-label="到 2030 年按概率平均的每年回报，和指数比"><span class="v">+4.4%，低 1.2 个点</span></td>
+<td data-label="结论【观点】"><span class="v">历史支持，推算接近指数</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">Meta</span></td>
+<td data-label="自由现金流占收入（规矩是 10% 以上）"><span class="v">12%，通过，但第三季度已转负</span></td>
+<td data-label="市盈率；利润每年要涨多少"><span class="v">28 倍；18%</span></td>
+<td data-label="到 2030 年按概率平均的每年回报，和指数比"><span class="v">+2.2%，低 3.4 个点</span></td>
+<td data-label="结论【观点】"><span class="v">推算不支持</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：<code>buy_list.md</code> 第 2、7 节。市盈率是 12 月 21 日的市值除以税后营业利润；“要涨多少”指你想每年赚 10%、五年后市盈率 20 倍时，利润每年要涨的幅度。台积电按最近一个季度的利润年化（<a href="https://www.fool.com/earnings/call-transcripts/2026/10/15/tsmc-tsm-q3-2026-earnings-call-transcript/" rel="noopener noreferrer">第三季度电话会</a>）。</p>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong> 微软排第一，靠的是检验过的那条现金流规矩，再加两件事：第三季度四大平台里只有它的自由现金流还是正的；历史上它中途大跌的时候，也比表 6 里另外几家少。台积电也通过了这条规矩，但它的订单跟着四大平台的开支走，所以排第二。推算这把尺子也支持微软，不过我不拿推算排名次，原因见下一段。微软也有疑问：不少设备是租来的，折旧可能比我算的涨得快，那样它也只和指数打平（每年约 +5.5%）。</p>
+<p>那两把尺子不支持的，为什么还留着？因为“推算”这把尺子给单只股票排名并不可靠。它对供货的公司偏严：我假设 2027 年以后 AI 开支最多持平，台积电就三种情景都输给指数。它对 Alphabet 的答案也自相矛盾：看利润增速，Alphabet 最吃力；看每投 1 美元多赚多少，它余地很大（现在 50 美分，股价只要求 26 美分）。所以我只用推算看整体，不用它排名次。</p>
+<ul>
+<li><strong>台积电留 8%</strong>，靠的是它不挑赢家：英伟达、博通和谷歌的芯片都由它造。</li>
+<li><strong>Alphabet 留 7%</strong>，是表 1 里最靠判断的一笔：芯片、模型、云、搜索入口它都有，还有 Anthropic 的股份和无人驾驶的 Waymo。不同意这个判断的，把这 7% 放进指数基金就行。</li>
+<li><strong>英伟达只放 5%</strong>。17 倍不贵，但利润在高位，持有它中途跌四成以上是常态。<strong><span class="tag tag-fact">【事实】</span></strong> 它还有两件公司自己的麻烦。一是首席执行官 11 月辞职，两周内又复职，调查还在进行（<a href="https://www.cnbc.com/2026/11/23/nvidia-jensen-huang-ceo.html" rel="noopener noreferrer">CNBC</a>）。二是 12 月 4 日它推迟提交季报，说正在重新核查“在台湾的某些受管制产品的出货”是否符合美国法规（<a href="https://www.morningstar.com/news/dow-jones/202612061131/taiwan-stocks-fall-after-nvidia-says-re-evaluating-shipments" rel="noopener noreferrer">晨星转载道琼斯</a>†），还披露财务报告的内部控制有重大缺陷；季报在 12 月 9 日补交，没有改动以前的数字（<a href="https://www.cnbc.com/investingclub/2026/12/12/ai-financing-fears-and-a-hawkish-fed-hammer-stocks-heres-what-were-buying-and-selling.html" rel="noopener noreferrer">CNBC</a>，转引自第一份报告的研究笔记）。12 月 4 日那天还有别的坏消息，它的股价跌了 7.8%（雅虎财经），下一个交易日台湾股市跌 3.9%（晨星†）。核查的结论我没有查到。</li>
+<li><strong>Meta 只放 3%</strong>。<strong><span class="tag tag-fact">【事实】</span></strong> 第三季度收入增长 26%（<a href="https://www.fool.com/earnings/call-transcripts/2026/10/21/meta-meta-q3-2026-earnings-call-transcript/" rel="noopener noreferrer">电话会</a>），但它 10 月宣布发行新股，规模后来加到最多约 975 亿美元（<a href="https://www.cnbc.com/2026/10/26/meta-stock-offering-ai.html" rel="noopener noreferrer">CNBC</a>、<a href="https://www.fool.com/coverage/stock-market-today/2026/10/27/stock-market-today-oct-27-meta-raises-largest-ever-equity-offering-to-nearly-usd98-billion-to-fund-ai-infrastructure-bet/" rel="noopener noreferrer">The Motley Fool</a>），已签的合同和租约合计约 8,100 亿美元，算力又没有外部客户分摊（第二份报告表 2）。</li>
+</ul>
+<h3 id="present-4">中国：便宜，但风险多一层</h3>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> 腾讯、网易和阿里巴巴约为利润的 12 倍、14 倍和 19 倍。便宜是有原因的：2021 年 2 月顶点时最大的九家中国互联网公司，到今天没有一家跑赢标普 500（第二份报告第五节）。<strong><span class="tag tag-fact">【事实】</span></strong> 风险来自两边。中国这边是监管和价格战。美国这边，五角大楼的“中国军事企业”名单上已经有腾讯、阿里和百度（<a href="https://techcrunch.com/2026/06/08/pentagon-says-alibaba-baidu-byd-and-unitree-support-chinas-military/" rel="noopener noreferrer">TechCrunch</a>），上榜本身不禁止美国人买它们的股票；国会有人提出摘牌法案（<a href="https://www.nationpress.com/international/us-bills-target-chinas-wall-street-access" rel="noopener noreferrer">National Press</a>†），目前还只是提案。</p>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong> 所以只挑三家，合计 8%：腾讯握着微信这个入口，网易现金多、分散风险；阿里巴巴的利润也比 2020 年少，留 2% 是押它的云。京东、百度和美团同样利润下滑，又没有这样的理由，不买；拼多多便宜，先观察，等它分红或回购。到 2030 年底，腾讯跑赢标普 500 的机会我给 55%；美国强制大型中概股退市或强制美国人卖出的机会，约 15%。</p>
+<h3 id="present-5">Anthropic：能买，但不当主要仓位</h3>
+<p>先重复一遍利益冲突：写报告的模型出自这家公司。我用的是和别的公司一样的方法，数字和算法都在它那份报告里。</p>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> 12 月 21 日收盘 148.50 美元。把员工期权都算上，公司约值 2.7 万亿美元，是过去一年收入的 76 倍；只算已发行的股份是 56 倍。历史上买在 20 倍以上的 14 个例子，全部中途腰斩。<strong><span class="tag tag-fact">【事实】</span></strong> 分析师平均预计它的收入从 2026 年的 538 亿美元涨到 2030 年的 5,814 亿，营业利润到 2029 年才转正（<a href="https://www.fool.com/investing/2026/12/21/anthropic-vs-palantir-which-valuation-is-harder-to-justify/" rel="noopener noreferrer">The Motley Fool</a>）。16 家券商的目标价中位数是 150 美元，和现价差不多（<a href="https://www.fool.com/investing/2026/12/18/heres-how-much-anthropic-stock-will-be-worth-by-year-end-2027-according-to-wall-street-analysts/" rel="noopener noreferrer">The Motley Fool</a>）。</p>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong> 到 2030 年底，它跑赢标普 500 的机会约 25%，股价低于今天的机会约 65%。做法是三句话：现在不当主要仓位；想直接持有，不超过 2%；想多买，等表 2 的两条路之一走通。价格那条路（75–80 美元），我估计 2028 年底以前有四成机会；证据那条路（股价低于过去一年收入的 20 倍，同时营业利润连续两个季度为正），约 15%。</p>
+</section>
+<section id="future">
+<h2>四、未来：利润往哪走</h2>
+<h3 id="future-1">市场怎么看，我哪里不同</h3>
+<p><strong><span class="tag tag-fact">【事实】</span></strong> 市场是看好的。13 位策略师平均预计，标普 500 到 2027 年底涨到 8,423 点，比现在高约 15%（<a href="https://www.cnbc.com/2026/12/15/sp-500-2027-wall-street-strategist-survey-ai-outlook.html" rel="noopener noreferrer">CNBC</a>）。标普全球预计四大平台 2027 年的资本开支合计约 1.03 万亿美元（<a href="https://www.fool.com/investing/2026/09/06/hyperscalers-driving-ai-capex-cash-flow/" rel="noopener noreferrer">The Motley Fool</a>）。分析师的一年目标价，比 12 月 18 日的收盘价高出：微软 41%，Alphabet 39%，亚马逊 24%，Meta 19%（TipRanks，例如<a href="https://www.tipranks.com/stocks/msft/forecast" rel="noopener noreferrer">微软</a>）。</p>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong> 需求的方向我同意。我有三点不同。</p>
+<ol>
+<li><strong>账单还没到，价格却已经假设利润照样快涨。</strong> 所以“需求追上来”我只给 30%，“要更久”和“收不回来”合起来 70%。</li>
+<li><strong>市场最爱的是供货商和新上市的公司。</strong> 我认为利润会从芯片转到握着客户的一方，而新股的价格已经把最好的结局算进去了。</li>
+<li><strong>市盈率低不等于便宜。</strong> 美光 7 倍、英伟达 17 倍，用的都是高峰期的利润。诺基亚在 2007 年也很“便宜”。</li>
+</ol>
+<h3 id="future-2">方向、时间、形态：三件事把握不一样</h3>
+<ul>
+<li><strong>方向，把握高。</strong> 用量会继续涨。利润会像前几波一样，从稀缺的部件转到握着客户的一方：云平台，以及能把智能体嵌进企业日常工作的公司。芯片和存储在产业链利润里的份额，到 2029 年比今天小，我给 75%。</li>
+<li><strong>时间，把握中等。</strong> 2027 年供应商靠已经签下的订单仍然很强。折旧和融资的压力在 2028–2029 年最大。四大平台的资本开支在 2029 年底以前至少有一年下降，我给 65%，最可能是 2028 年；触发它的多半是融资，不是没人用。</li>
+<li><strong>形态，把握低。</strong> <strong><span class="tag tag-fact">【事实】</span></strong> 收费方式正在从按人头转向按用量，不是按结果：Anthropic 80% 的收入按用量计价，ServiceNow 的首席财务官说客户“完全没有要求按结果定价”（<a href="https://www.fool.com/earnings/call-transcripts/2026/10/29/servicenow-now-q3-2026-earnings-call-transcript/" rel="noopener noreferrer">电话会</a>）。同样水平的 AI 能力，价格每年降到原来的十三分之一左右（<a href="https://the-decoder.com/ai-performance-costs-are-falling-faster-than-those-of-any-previous-technology/" rel="noopener noreferrer">The Decoder</a>）。<strong><span class="tag tag-opinion">【观点】</span></strong> 模型本身很难守住高价，守得住的是客户离不开的位置。面向消费者的智能体多半靠广告和佣金赚钱，这对 Alphabet、Meta 和亚马逊有利。</li>
+<li><strong>智能体之后。</strong> <strong><span class="tag tag-fact">【事实】</span></strong> 已经有真实收入的是进入物理世界的 AI：Waymo 在 2026 年 3 月每周完成约 50 万次付费行程，是 2024 年 5 月的十倍（<a href="https://techcrunch.com/2026/03/27/waymo-skyrocketing-ridership-in-one-chart/" rel="noopener noreferrer">TechCrunch</a>）。<strong><span class="tag tag-opinion">【观点】</span></strong> 方向我有把握，但利润大部分在 2030 年以后。现在够得着它的办法是持有 Alphabet 和英伟达，不必另外买。</li>
+</ul>
+<h3 id="future-3">三种情景</h3>
+<p class="tcap" id="t9"><strong><span class="tnum">表 9.</span> 到 2030 年底的三种情景：概率是<span class="tag tag-opinion">【观点】</span>，回报是<span class="tag tag-infer">【推断】</span></strong></p>
+<div class="tablewrap"><table class="c4 grid">
+<thead>
+<tr>
+<th></th>
+<th style="text-align:right">需求追上来</th>
+<th style="text-align:right">要更久</th>
+<th style="text-align:right">收不回来</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label=""><span class="v">概率</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">30%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">40%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">30%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">四大平台扣折旧前的利润，每年涨</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">25%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">19%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">10%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">2028 年以后的资本开支，和 2027 年比</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">不变</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">少两到三成</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">少五到六成</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">微软，每年回报</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">+18%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">+9%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">−6%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">亚马逊</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">+20%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">+12%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">−15%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">Alphabet</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">+14%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">−3%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">−12%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">台积电</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">+11%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">+4%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">−11%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">英伟达</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">+17%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">+8%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">−14%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v">Meta</span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v">+8%</span></td>
+<td style="text-align:right" data-label="要更久"><span class="v">+5%</span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v">−8%</span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v"><strong>标普 500</strong></span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v"><strong>+13%</strong></span></td>
+<td style="text-align:right" data-label="要更久"><span class="v"><strong>+7%</strong></span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v"><strong>−4%</strong></span></td>
+</tr>
+<tr>
+<td data-label=""><span class="v"><strong>表 1 的组合</strong></span></td>
+<td style="text-align:right" data-label="需求追上来"><span class="v"><strong>+13%</strong></span></td>
+<td style="text-align:right" data-label="要更久"><span class="v"><strong>+6%</strong></span></td>
+<td style="text-align:right" data-label="收不回来"><span class="v"><strong>−5%</strong></span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：假设见复盘报告表 6 和它的 <code>forward_view.md</code>；起点挪到 12 月 21 日以后的数字见 <code>buy_list.md</code> 第 4、5 节。有两处可能偏乐观，都在“要更久”那一列（复盘报告的算法）：微软的折旧如果继续比模型涨得快，它每年是约 +5%，不是 +9%；Meta 2027 年的开支如果是券商后来预测的约 2,100 亿美元（<a href="https://www.tikr.com/blog/jpmorgan-sees-metas-2027-capex-hitting-255-billion-up-78-thats-a-big-problem-for-its-free-cash-flow" rel="noopener noreferrer">TIKR</a>†），而不是标普全球 9 月预测的 1,640 亿，它每年要再少约 3 个点。</p>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> 这张表里最要紧的是不对称。个股赢的时候赢得少：第一种情景里，核心四家每年只比指数多约 2 个点。输的时候输得多：第三种情景里每年少约 7 个点。只按这张表算，核心四家跑赢指数的机会是 41%，表 1 的组合是 40%。历史的比例要好得多（最大的十家里任选四只、持有四年，是 69%），但它偏乐观。<strong><span class="tag tag-opinion">【观点】</span></strong> 两边一折中，核心四家我给 50%；整个组合带着一成现金，平时会拖一点后腿，我给 45%。</p>
+<p><em>怎么知道走到了哪一种？</em> <strong><span class="tag tag-infer">【推断】</span></strong> 每个季度把四大平台的营业利润和折旧加起来，和去年同期比。最近五个季度是 24%、20%、29%、27% 和 23%。<strong><span class="tag tag-opinion">【观点】</span></strong> 连续四个季度在 25% 以上，就是第一种；连续两个季度低于 18%，就是第三种。</p>
+<h3 id="future-4">预测清单</h3>
+<p class="tcap" id="t10"><strong><span class="tnum">表 10.</span> 能对答案的预测<span class="tag tag-opinion">【观点】</span></strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>什么时候对答案</th>
+<th>预测</th>
+<th style="text-align:right">概率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2027 年 1 月底</span></td>
+<td data-label="预测"><span class="v">Meta 给出的 2027 年资本开支指引，中点在 2,000 亿美元以上</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">75%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2027 年 2 月初</span></td>
+<td data-label="预测"><span class="v">四大平台 2026 年第四季度扣折旧前的利润，同比涨 22% 以上</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">60%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2027 年 2–3 月</span></td>
+<td data-label="预测"><span class="v">Anthropic 2026 年全年收入达到 538 亿美元</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">70%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2027 年底</span></td>
+<td data-label="预测"><span class="v">标普 500 达到 8,423 点</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">35%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2027 年底</span></td>
+<td data-label="预测"><span class="v">标普 500 低于 7,301 点（12 月 18 日的收盘）</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">30%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2028 年 2 月初</span></td>
+<td data-label="预测"><span class="v">四大平台 2027 年的自由现金流合计为负</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">75%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2028 年春</span></td>
+<td data-label="预测"><span class="v">OpenAI 和 Anthropic 2027 年的收入合计超过 2,350 亿美元，也就是市场的预期</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">45%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2028 年底</span></td>
+<td data-label="预测"><span class="v">一份和 OpenAI 有关的大额算力合同被削减、推迟或重谈</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">55%–60%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2028 年底</span></td>
+<td data-label="预测"><span class="v">Anthropic 至少有一个月底收在 80 美元以下</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">40%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2029 年底</span></td>
+<td data-label="预测"><span class="v">四大平台合计的资本开支，至少有一年下降</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">65%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2029 年底</span></td>
+<td data-label="预测"><span class="v">英伟达的股价碰到约 92 美元</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">约 40%（上次约 50%）</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2029 年</span></td>
+<td data-label="预测"><span class="v">芯片和存储在产业链营业利润里的份额比今天小</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">75%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2030 年底</span></td>
+<td data-label="预测"><span class="v">核心四家各买一份，跑赢标普 500</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">50%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2030 年底</span></td>
+<td data-label="预测"><span class="v">表 1 的组合买了不动，跑赢全买标普 500</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">45%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2030 年底</span></td>
+<td data-label="预测"><span class="v">Meta 跑赢标普 500；腾讯跑赢标普 500</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">40%；55%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2030 年底</span></td>
+<td data-label="预测"><span class="v">Anthropic 跑赢标普 500；股价低于 148.50 美元</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">25%；65%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">2030 年</span></td>
+<td data-label="预测"><span class="v">至少一家 AI 实验室的年营业利润超过 500 亿美元</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">40%–45%</span></td>
+</tr>
+<tr>
+<td data-label="什么时候对答案"><span class="v">五年内</span></td>
+<td data-label="预测"><span class="v">美光过去四个季度的净利润跌到今天的一半以下</span></td>
+<td style="text-align:right" data-label="概率"><span class="v">70%</span></td>
+</tr>
+</tbody>
+</table></div>
+<p>这些预测出自前四份报告（2,350 亿这个预期出自<a href="https://finance.yahoo.com/markets/stocks/articles/openai-stalled-near-50-billion-123812026.html" rel="noopener noreferrer">雅虎财经</a>†），只有两处是这次新写的。一是英伟达那一行：<strong><span class="tag tag-infer">【推断】</span></strong> 历史上它三年内跌 35% 的比例是 41%，在已经从高点跌了四成以后是 34%（<code>wait_prices.md</code>）；按情景推是约一半（第二份报告）。<strong><span class="tag tag-opinion">【观点】</span></strong> 两边折中，我从约 50% 下调到约 40%。二是组合那一行，算法见表 9 下面。到 2028 年春天，前七条都有答案。如果我的概率靠谱，大约会中四条；只中两条或者更少，就该少信我的判断。</p>
+<p class="tcap" id="t11"><strong><span class="tnum">表 11.</span> 四个主要判断：什么能证明，什么能推翻<span class="tag tag-opinion">【观点】</span></strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>判断</th>
+<th>能证明它的</th>
+<th>能推翻它的</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="判断"><span class="v">2029 年底前有一次由融资引发的开支停顿</span></td>
+<td data-label="能证明它的"><span class="v">四大平台的资本开支保持在经营现金流的九成以上，而现金流增速不到 15%；OpenAI 的合同被重谈；甲骨文失去投资级评级</span></td>
+<td data-label="能推翻它的"><span class="v">OpenAI 和 Anthropic 合计的年化收入在 2027 年底前超过 3,000 亿美元；OpenAI 上市并募足目标金额</span></td>
+</tr>
+<tr>
+<td data-label="判断"><span class="v">利润从芯片转向握着客户的一方</span></td>
+<td data-label="能证明它的"><span class="v">英伟达毛利率跌破 70%；折旧上来以后，亚马逊云和谷歌云的利润率仍在 35% 以上</span></td>
+<td data-label="能推翻它的"><span class="v">2028 年英伟达的毛利率回到 75% 以上；云业务的利润率跌破 30%</span></td>
+</tr>
+<tr>
+<td data-label="判断"><span class="v">核心四家只有一半机会跑赢</span></td>
+<td data-label="能证明它的"><span class="v">四大平台扣折旧前的利润连续两个季度涨不到 18%；2028 年全年自由现金流合计仍为负</span></td>
+<td data-label="能推翻它的"><span class="v">连续四个季度涨 25% 以上</span></td>
+</tr>
+<tr>
+<td data-label="判断"><span class="v">Anthropic 现在的价格太高</span></td>
+<td data-label="能证明它的"><span class="v">别家的模型连续两个季度排第一而且更便宜；连续两个季度收入增长低于 10%，算力仍占收入 55% 以上</span></td>
+<td data-label="能推翻它的"><span class="v">连续两个季度：收入比上一季度涨 20% 左右，营业利润为正</span></td>
+</tr>
+</tbody>
+</table></div>
+</section>
+<section id="todo">
+<h2>五、怎么做</h2>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong></p>
+<ol>
+<li><strong>分三次买。</strong> 现在买三分之一；1 月底四大平台的财报出来后，再买三分之一；剩下的三分之一，核心四家平均再跌 15% 就买，没等到就在 2027 年 7 月底的财报后买完。不要空等大跌：2004 年以来，这四家合起来从高点跌两成以上只有三次（2008、2010 和 2022 年，按月底价）。</li>
+<li><strong>先定最多放多少。</strong> <strong><span class="tag tag-infer">【推断】</span></strong> 遇到 2022 年那样的下跌，表 1 的组合会跌约 29%。如果你的全部资产最多能承受亏 10%，这笔钱就不要超过全部资产的三分之一（10 ÷ 29），而且这还假设其他资产不跌。</li>
+<li><strong>加仓的钱从哪来。</strong> 先用那 10% 的现金，再用指数基金，不借钱。停顿真的来了，先加英伟达，再加核心四家里现金流仍然为正、跌得最多的那一家。加完以后，单只最多也只到 15% 左右，这是第二份报告给前两名的权重。</li>
+<li><strong>什么时候整体换挡。</strong>
+<ul>
+<li>四大平台扣折旧前的利润，连续四个季度同比涨 25% 以上：从指数基金挪 10 个百分点给核心四家。</li>
+<li>连续两个季度低于 18%，或者四大平台 2028 年全年的自由现金流合计仍为负：核心四家减一半，换成指数基金。</li>
+</ul>
+</li>
+<li><strong>每个季度查一次表 12。</strong></li>
+</ol>
+<p class="tcap" id="t12"><strong><span class="tnum">表 12.</span> 每只持仓：什么情况加，什么情况减</strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>持仓</th>
+<th>加仓</th>
+<th>减仓</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="持仓"><span class="v">微软</span></td>
+<td data-label="加仓"><span class="v">约 353 美元，而 Azure 仍增长 30% 以上（现在 48%）</span></td>
+<td data-label="减仓"><span class="v">单季自由现金流转负（第三季度 +186 亿美元）；企业付费用户减少</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">台积电</span></td>
+<td data-label="加仓"><span class="v">因客户砍单跌到约 250 美元</span></td>
+<td data-label="减仓"><span class="v">毛利率跌破 60%（现在 66%）；美国或中国对它的出货设限</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">Alphabet</span></td>
+<td data-label="加仓"><span class="v">单季自由现金流连续两个季度为正（第三季度 −91 亿美元）</span></td>
+<td data-label="减仓"><span class="v">在已公布的约 848 亿美元之外再发股；谷歌云利润率跌破 30%（现在 36%）</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">亚马逊</span></td>
+<td data-label="加仓"><span class="v">四个季度合计的自由现金流连续两次回升（现在 −469 亿美元）</span></td>
+<td data-label="减仓"><span class="v">云业务增速低于 25%（现在 39%），而资本开支还在涨</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">英伟达</span></td>
+<td data-label="加仓"><span class="v">约 92 美元，或者大客户宣布削减之后，加到约 10%</span></td>
+<td data-label="减仓"><span class="v">毛利率跌破 70%（现在 75%，公司预计下一季 71%–72%）；它替客户债务做的 1,180 亿美元担保出现亏损</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">Meta</span></td>
+<td data-label="加仓"><span class="v">下面四条满足两条，加到 8%–10%</span></td>
+<td data-label="减仓"><span class="v">广告增速连续两个季度低于 15%，而资本开支还在涨；每日用户连续两个季度下降；在 625 美元以下大量卖新股</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">Salesforce、Adobe</span></td>
+<td data-label="加仓"><span class="v">不加</span></td>
+<td data-label="减仓"><span class="v">收入下降</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">腾讯</span></td>
+<td data-label="加仓"><span class="v">自由现金流转正，恢复大额回购</span></td>
+<td data-label="减仓"><span class="v">新一轮限制主业的政策；利润连续三个季度下降</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">网易</span></td>
+<td data-label="加仓"><span class="v">不加</span></td>
+<td data-label="减仓"><span class="v">停止回购和分红</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">阿里巴巴</span></td>
+<td data-label="加仓"><span class="v">自由现金流转正</span></td>
+<td data-label="减仓"><span class="v">云收入增速低于 30%；摘牌法案通过一院表决</span></td>
+</tr>
+<tr>
+<td data-label="持仓"><span class="v">Anthropic（如果买了）</span></td>
+<td data-label="加仓"><span class="v">表 2 的两条路走通一条，上限约 5%</span></td>
+<td data-label="减仓"><span class="v">连续两个季度收入增长低于 10%，算力仍占收入 55% 以上：连小仓位也不留</span></td>
+</tr>
+</tbody>
+</table></div>
+<p class="src">来源：第二份报告表 9 和第一节，括号里是各公司最近一个季度的数字（出处见该表）；Anthropic 见它那份报告的表 7。Meta 的四条是：2027 年资本开支指引不高于约 2,000 亿美元，或者单季自由现金流连续两个季度为正；签下外部算力客户，或者单独披露 AI 收入；股价回到约 580 美元以下；新墨西哥州的罚款等官司有明确结果。</p>
+<p class="tcap" id="t13"><strong><span class="tnum">表 13.</span> 接下来要看的日子（都在 2027 年）</strong></p>
+<div class="tablewrap"><table class="c3 stack">
+<thead>
+<tr>
+<th>时间</th>
+<th>事件</th>
+<th>看什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="时间"><span class="v">1 月 10 日</span></td>
+<td data-label="事件"><span class="v">中美贸易休战到期（<a href="https://www.usnews.com/news/world/articles/2026-12-17/china-and-us-will-work-to-extend-trade-truce-chinese-ministry-says" rel="noopener noreferrer">《美国新闻》</a>†）</span></td>
+<td data-label="看什么"><span class="v">是否延长</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">1 月中旬（按往年惯例）</span></td>
+<td data-label="事件"><span class="v">台积电财报</span></td>
+<td data-label="看什么"><span class="v">2027 年资本开支计划；毛利率</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">1 月底</span></td>
+<td data-label="事件"><span class="v">微软、Alphabet、亚马逊、Meta 财报</span></td>
+<td data-label="看什么"><span class="v">Meta 的资本开支指引；四家的自由现金流；扣折旧前的利润增速。买第二个三分之一</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">2 月前后</span></td>
+<td data-label="事件"><span class="v">Anthropic 的第一份年报（<a href="https://www.fool.com/investing/2026/12/15/why-anthropic-stock-was-climbing-again-today/" rel="noopener noreferrer">The Motley Fool</a>）</span></td>
+<td data-label="看什么"><span class="v">全年收入；每 1 美元算力换回多少收入</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">第一季度起</span></td>
+<td data-label="事件"><span class="v">Meta 可以开始在市场上直接卖新股（<a href="https://the-decoder.com/meta-plans-up-to-95-billion-in-stock-sales-to-fund-its-ai-buildout/" rel="noopener noreferrer">The Decoder</a>）</span></td>
+<td data-label="看什么"><span class="v">卖了多少，什么价格</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">2 月下旬（按往年惯例）</span></td>
+<td data-label="事件"><span class="v">英伟达、阿里巴巴财报</span></td>
+<td data-label="看什么"><span class="v">毛利率；云收入增速</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">3 月 13 日前</span></td>
+<td data-label="事件"><span class="v">美国财政部的对华投资新规定稿（<a href="https://www.wilmerhale.com/en/sitecore/content/whlaunch/home/research/news-publications/20261027-treasury-proposes-major-expansion-of-outbound-investment-rules-to-restrict-us-investments-in-china" rel="noopener noreferrer">WilmerHale 律所</a>†）</span></td>
+<td data-label="看什么"><span class="v">会不会管到已上市的股票</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">3 月中下旬（按往年惯例）</span></td>
+<td data-label="事件"><span class="v">腾讯财报</span></td>
+<td data-label="看什么"><span class="v">自由现金流；全年回购计划</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">5 月中旬</span></td>
+<td data-label="事件"><span class="v">Anthropic 上市满 180 天，创始人可以卖 29% 的股份（<a href="https://en.wikipedia.org/w/index.php?title=Initial_public_offering_of_Anthropic&amp;action=raw" rel="noopener noreferrer">维基百科</a>）</span></td>
+<td data-label="看什么"><span class="v">卖了多少</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">7 月底</span></td>
+<td data-label="事件"><span class="v">四大平台第二季度财报</span></td>
+<td data-label="看什么"><span class="v">没等到大跌，就在这之后买完最后三分之一</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">11 月 18 日</span></td>
+<td data-label="事件"><span class="v">Anthropic 的股份全部解禁（<a href="https://cryptobriefing.com/anthropic-ipo-lockup-expiration-dates/" rel="noopener noreferrer">Crypto Briefing</a>†）</span></td>
+<td data-label="看什么"><span class="v">股价的反应</span></td>
+</tr>
+<tr>
+<td data-label="时间"><span class="v">年内</span></td>
+<td data-label="事件"><span class="v">OpenAI 计划上市（<a href="https://www.cnbc.com/2026/08/19/open-ai-ipo-timing-2027-friar.html" rel="noopener noreferrer">CNBC</a>）</span></td>
+<td data-label="看什么"><span class="v">募到多少，估值多少</span></td>
+</tr>
+</tbody>
+</table></div>
+</section>
+<section id="objections">
+<h2>六、最有力的反驳，和我的回应</h2>
+<p><strong><span class="tag tag-opinion">【观点】</span></strong></p>
+<ol>
+<li><strong>“照你自己的数字，组合还不如指数，那买个股干什么？”</strong> 这一条最强，我基本接受。所以指数排第一，占的份额也最大，我还写明了只买指数完全合理。个股那一半只在两种情况下划算：需求真的追上来，或者你等到了表 2 的价格。</li>
+<li><strong>“你太悲观。历史上把最大的十家都买下，26 次里赢了 22 次。”</strong> 如果我错了，多半错在这里。我还是下调，有两个理由：这 26 次互相重叠，真正分开的五年只有六段；今天最大的十只股票已经占指数约 38%（<a href="https://www.fool.com/investing/2026/12/20/these-are-the-top-10-largest-stocks-in-the-s-and-p-500-index-here-are-the-2-to-buy-right-now/" rel="noopener noreferrer">The Motley Fool</a>†），再升的空间小了。</li>
+<li><strong>“现在就是 2000 年，连指数都不该买。”</strong> 有两点不像：英伟达的市值是净利润的 15 倍，思科当年是 208 倍；花钱的是世界上最赚钱的公司，不是借钱的运营商。有一点像：2000 年 3 月最大的十家，到今天只有一家跑赢。“收不回来”的情景我给 30%，那时指数每年亏约 4%。所以表 1 留了 10% 现金，第五节又限制了这笔钱占全部资产的比例。</li>
+<li><strong>“等价格会错过最大的赢家。”</strong> 数据支持这一条：27 家大赢家里有 19 家没给过低价，表 2 的价格历史上等到的不到一半。所以现在先按表 1 买，表 2 只是跌下来以后的计划。新上市的两家里，Anthropic 可以用不超过 2% 的小仓位代替空等；SpaceX 的市值是年化收入的 36 倍，我仍然等。</li>
+<li><strong>“AI 会拿到人工的预算，市场比你算的大得多。”</strong> 有可能，那就是第一种情景。真是这样，四大平台的利润增速会先告诉我们，到时候照第五节把钱挪回核心。</li>
+<li><strong>“两把尺子都不支持 Alphabet，你还留 7%。”</strong> 对，这是判断，不是检验过的规矩，表 8 里已经写明。不认同的人可以把它换成指数基金，组合的其余部分不受影响。</li>
+</ol>
+</section>
+<section id="unverified">
+<h2>七、我没能核实的内容</h2>
+<p><strong><span class="tag tag-fact">【事实】</span></strong> 美国证监会的文件库拒绝自动访问，所以公司数字来自它的结构化数据和电话会文字记录，不是财报原文；Anthropic 的数字来自媒体对招股书的报道。市值来自一家数据网站（二手）；12 月 21 日的市盈率，是把 12 月 18 日的市值按三天的股价变化推过去的。标 † 的内容我只读到搜索摘要，包括标普 500 的集中度、摘牌法案、英伟达核查台湾出货的消息和几个日期。12 月 19 日到 21 日的新消息，我只查了两家新闻网站和几次搜索，没有发现会改变结论的事，但不能保证没有遗漏。</p>
+<p><strong><span class="tag tag-infer">【推断】</span></strong> 表 2 最后一列的起点互相重叠，同一次大跌会被算很多遍；用的是每天的收盘价，盘中更低的价格没有算。表 4 和表 9 的回报全靠一个假设：2030 年底平台股的市盈率是 20 倍。照复盘报告的算法，在“要更久”的情景里，那时如果是 24 倍，核心四家就从每年落后指数 0.4 个点变成领先 3.3 个点；这是整个推算里最软的一环。这两张表也没有算新借的债和新发的股票，Alphabet、亚马逊和 Meta 的真实回报可能更低；Salesforce、Adobe 和三只中国股票没有单独推算。表 3 里的 AMD、特斯拉、电力股等，我只算了一把尺子，没有深入研究。<strong><span class="tag tag-opinion">【观点】</span></strong> 所有概率都是我的判断，不是模型算出来的。</p>
+</section>
+<section id="conclusion">
+<h2>结论</h2>
+<p>五十年的科技浪潮说明，利润最后归客户绕不开的控制点，给建设供货的公司先赚钱、后见顶，而买得太贵的好公司可以十几年不涨。今天 AI 的现金还握在芯片这一层，四大平台在花钱，折旧和融资的压力要到 2028–2029 年才最大；我判断 2029 年底以前有一次开支停顿（65%），之后利润转到握着客户的平台。但这些平台现在的价格并不便宜，我自己的推算是，表 1 的组合到 2030 年每年约赚 5%，和全买指数的约 6% 差不多，跑赢的机会约 45%。所以直接的答案是：用标普 500 指数基金做底仓；想多押 AI，就照表 1 分散着买，微软排第一；留一成现金，等表 2 的价格；不碰市值超过年收入 20 倍的、利润在顶点的供货商（台积电和英伟达除外）和靠借钱建设的；Anthropic 也超过 20 倍这条线，想直接买，不超过 2%。最能改变这份建议的，是四大平台“营业利润加折旧”的增速：连续四个季度在 25% 以上，把钱挪回核心；连续两个季度低于 18%，核心再减一半。第一次对答案在 2027 年 1 月底。</p>
+</section>
+</main>
+<footer class="foot" data-extra>
+<p>文中提到的前四份报告是另外的文件，不在本页内：<code>科技浪潮与AI智能体利润-中文版.md</code>、<code>中美科技浪潮的新公司与老公司.md</code>、<code>科技股报告复盘 历史能预测什么.md</code>、<code>Anthropic 股票能不能买.md</code>。文中写作 <code>buy_list.md</code> 这一类名字的，是报告背后的数据文件，也不在本页内。</p>
+</footer>
+</div>
+<a class="totoc" href="#toc" data-extra>目录</a>
+</body>
+</html>
