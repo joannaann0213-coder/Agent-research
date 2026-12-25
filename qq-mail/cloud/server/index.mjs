@@ -51474,7 +51474,7 @@ data:
 };
 
 // src/constants.ts
-var VERSION = "0.2.0";
+var VERSION = "0.2.1";
 var SERVER_NAME = "qq-mail";
 var DISPLAY_NAME = "QQ 邮箱";
 var PERSONAL_DOMAINS = ["qq.com", "vip.qq.com", "foxmail.com"];
@@ -67348,7 +67348,7 @@ function toMailError(error63, networkAdvice = CHECK_NETWORK) {
   if (details.authenticationFailed) return authFailed(serverText, error63);
   if (details.mailboxMissing) return new MailError("folder_not_found", "找不到这个文件夹，可能已经改名或删除。", { cause: error63 });
   if (code.startsWith("CERT_") || code.includes("CERT") || details.tlsFailed) {
-    return new MailError("unreachable", `和邮件服务器建立加密连接失败（${cleanServerText(code || "TLS", 60)}）。请检查网络或代理设置。`, { cause: error63 });
+    return new MailError("unreachable", `和邮件服务器建立加密连接失败（${cleanServerText(code || "TLS", 60)}）。请检查网络、代理或杀毒软件的设置。`, { cause: error63 });
   }
   if (UNREACHABLE_CODES.has(code)) {
     return new MailError("unreachable", `连不上邮件服务器（${cleanServerText(code, 60)}）。${networkAdvice}`, { cause: error63 });
@@ -67365,7 +67365,7 @@ function toMailError(error63, networkAdvice = CHECK_NETWORK) {
 function authFailed(serverText, cause) {
   return new MailError(
     "auth_failed",
-    `登录 QQ 邮箱失败。常见原因：授权码不对或已经失效（改过 QQ 密码后旧授权码会作废）；邮箱设置里没有开启 IMAP/SMTP 服务；短时间内登录太频繁。请到网页版 QQ 邮箱「设置 → 账号与安全」检查，必要时重新生成授权码。${serverText ? `（服务器返回：${serverText}）` : ""}`,
+    `登录 QQ 邮箱失败。常见原因：授权码不对或已经失效（改过 QQ 密码后旧授权码会作废）；邮箱设置里没有开启 IMAP/SMTP 服务；短时间内登录太频繁；从境外网络登录被拦下（比如开着 VPN）。请到网页版 QQ 邮箱「设置 → 账号与安全」检查，必要时重新生成授权码。${serverText ? `（服务器返回：${serverText}）` : ""}`,
     { cause, serverText }
   );
 }
@@ -70628,11 +70628,11 @@ async function deliver(pool, account, raw, recipients) {
         else resolve3({ rejected: (info?.rejected ?? []).map(String) });
       });
     },
-    (error63) => toSendError(error63, bodyStarted)
+    (error63) => toSendError(error63, bodyStarted, pool.networkAdvice)
   );
 }
 async function verifySmtp(pool, account) {
-  await withSmtp(pool, account, (_connection, resolve3) => resolve3(), toLoginError);
+  await withSmtp(pool, account, (_connection, resolve3) => resolve3(), (error63) => toLoginError(error63, pool.networkAdvice));
 }
 async function withSmtp(pool, account, action, explain) {
   const { smtpHost, smtpPort } = pool.endpoints;
@@ -70669,12 +70669,12 @@ async function withSmtp(pool, account, action, explain) {
   }
 }
 var loginRefused = (error63) => error63.code === "EAUTH" || error63.responseCode === 535;
-function toLoginError(error63) {
+function toLoginError(error63, networkAdvice) {
   const text2 = cleanServerText(error63.response ?? "");
   if (loginRefused(error63)) return authFailed(text2, error63);
-  return new MailError("unreachable", `连不上发信服务器（${text2 || cleanServerText(error63.code ?? "未知错误", 60)}）。请检查网络，稍后再试。`, { cause: error63 });
+  return new MailError("unreachable", `连不上发信服务器（${text2 || cleanServerText(error63.code ?? "未知错误", 60)}）。${networkAdvice}`, { cause: error63 });
 }
-function toSendError(error63, bodyStarted) {
+function toSendError(error63, bodyStarted, networkAdvice) {
   const text2 = cleanServerText(error63.response ?? "");
   const detail = text2 ? `（${text2}）` : "";
   if (loginRefused(error63)) return authFailed(text2, error63);
@@ -70688,7 +70688,7 @@ function toSendError(error63, bodyStarted) {
   if (bodyStarted) {
     return new MailError("send_unknown", "发送过程中连接断了，不确定有没有发出去。请先看「已发送」文件夹或问一下对方，确认没有发出再重发。", { cause: error63 });
   }
-  return new MailError("unreachable", `没有发出去：连不上发信服务器（${cleanServerText(error63.code ?? "未知错误", 60)}）。请稍后再试。`, { cause: error63 });
+  return new MailError("unreachable", `没有发出去：连不上发信服务器（${cleanServerText(error63.code ?? "未知错误", 60)}）。${networkAdvice}`, { cause: error63 });
 }
 
 // src/mail/time.ts
@@ -93940,19 +93940,20 @@ var Reachability = class {
 
 // src/http/zip-writer.ts
 import { crc32, deflateRawSync } from "node:zlib";
-function createZip(files) {
+function createZip(files, options = {}) {
+  const compress2 = options.compress ?? true;
   const parts = [];
   const directory = [];
   let offset = 0;
   const entries = Object.entries(files);
   for (const [name2, value] of entries) {
     const content = Buffer.isBuffer(value) ? value : Buffer.from(value);
-    const packed = deflateRawSync(content, { level: 9 });
+    const packed = compress2 ? deflateRawSync(content, { level: 9 }) : content;
     const nameBytes = Buffer.from(name2);
     const common = Buffer.alloc(26);
     common.writeUInt16LE(20, 0);
     common.writeUInt16LE(2048, 2);
-    common.writeUInt16LE(8, 4);
+    common.writeUInt16LE(compress2 ? 8 : 0, 4);
     common.writeUInt16LE(0, 6);
     common.writeUInt16LE(23585, 8);
     common.writeUInt32LE(crc32(content), 10);
