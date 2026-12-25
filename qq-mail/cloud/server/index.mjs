@@ -51474,7 +51474,7 @@ data:
 };
 
 // src/constants.ts
-var VERSION = "0.2.1";
+var VERSION = "0.2.2";
 var SERVER_NAME = "qq-mail";
 var DISPLAY_NAME = "QQ 邮箱";
 var PERSONAL_DOMAINS = ["qq.com", "vip.qq.com", "foxmail.com"];
@@ -93706,6 +93706,7 @@ ${failedIds.join("\n")}`);
 
 // src/plugin/content.ts
 var REPOSITORY = "https://github.com/joannaann0213-coder/Agent-research";
+var BRANCH = "qq-mail";
 var DESCRIPTION = "在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。支持 @qq.com、@vip.qq.com、@foxmail.com。Connect QQ Mail to Claude.";
 var SKILL = `---
 name: qq-mail
@@ -93780,7 +93781,7 @@ var GET_CODE = `1. 用电脑打开 [mail.qq.com](https://mail.qq.com) 并登录�
 3. 找到「POP3/IMAP/SMTP 服务」，开启它，按提示用手机验证。
 4. 点「生成授权码」并复制。它只显示一次，是 16 位字母，不是 QQ 密码。`;
 var NOT_OFFICIAL = "这是个人开发的开源工具，和腾讯、Anthropic 没有关系。";
-var README_URL = `${REPOSITORY}/blob/master/qq-mail/README.md`;
+var README_URL = `${REPOSITORY}/blob/${BRANCH}/qq-mail/README.md`;
 var manifestBase = {
   name: SERVER_NAME,
   displayName: DISPLAY_NAME,
@@ -93879,10 +93880,11 @@ function landingPage(options) {
 <div class="withbutton"><p class="address" id="url">${html(url2)}</p><button type="button" id="copy" hidden>复制</button></div>
 <h2>加进 Claude</h2>
 <ol>
-<li>打开 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Claude 的连接器页面</a>。</li>
+<li>打开 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Claude 的连接器页面</a>。手机上请用浏览器打开，App 里可能没有下面的按钮。</li>
 <li>点「Add」（添加），选「Add custom connector」（添加自定义连接器）。</li>
 <li>粘贴上面的地址，点「Continue」（继续）和「Add」（添加）。</li>
 <li>点「Connect」（连接），在弹出的页面里填邮箱和授权码。</li>
+<li>新开一个对话，说「检查一下 QQ 邮箱连上了吗」。同一个账号在手机、网页和电脑上都能用。</li>
 </ol>
 <h2>能不能连上 QQ 邮箱</h2>
 <dl class="state">

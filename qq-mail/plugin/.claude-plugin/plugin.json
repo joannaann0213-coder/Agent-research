@@ -1,13 +1,13 @@
 {
   "name": "qq-mail",
   "displayName": "QQ 邮箱",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。支持 @qq.com、@vip.qq.com、@foxmail.com。Connect QQ Mail to Claude.",
   "author": {
     "name": "QQ Mail Connector contributors"
   },
-  "homepage": "https://github.com/joannaann0213-coder/Agent-research/blob/master/qq-mail/README.md",
-  "privacyPolicyUrl": "https://github.com/joannaann0213-coder/Agent-research/blob/master/qq-mail/README.md#%E9%9A%90%E7%A7%81%E5%92%8C%E5%AE%89%E5%85%A8",
+  "homepage": "https://github.com/joannaann0213-coder/Agent-research/blob/qq-mail/qq-mail/README.md",
+  "privacyPolicyUrl": "https://github.com/joannaann0213-coder/Agent-research/blob/qq-mail/qq-mail/README.md#%E9%9A%90%E7%A7%81%E5%92%8C%E5%AE%89%E5%85%A8",
   "repository": "https://github.com/joannaann0213-coder/Agent-research",
   "license": "MIT",
   "keywords": [

@@ -7,13 +7,13 @@
 在 Claude Code 里输入：
 
 ```
-/plugin marketplace add joannaann0213-coder/Agent-research
+/plugin marketplace add joannaann0213-coder/Agent-research@qq-mail
 /plugin install qq-mail@qq-mail
 ```
 
 安装时会弹出设置，填 QQ 邮箱地址和授权码。电脑上要先装好 Node.js 20 或更新的版本。装好后说「检查一下 QQ 邮箱连上了吗」。
 
-只能装在自己电脑上的 Claude Code 里。网页和手机上开的云端会话只能访问网页，连不上邮件服务器，要用[云端连接器](https://github.com/joannaann0213-coder/Agent-research/blob/master/qq-mail/README.md#云端连接器最像-gmail)。
+只能装在自己电脑上的 Claude Code 里。网页和手机上开的云端会话只能访问网页，连不上邮件服务器，要用[云端连接器](https://github.com/joannaann0213-coder/Agent-research/blob/qq-mail/qq-mail/README.md#云端连接器最像-gmail)。
 
 ## 授权码怎么拿
 
@@ -29,4 +29,4 @@
 - 默认不能直接发信，只能写草稿。要开放发送，在插件设置里打开「允许直接发送邮件」。
 - 想断开时，卸载插件，或者到 QQ 邮箱停用这个授权码。
 
-这是个人开发的开源工具，和腾讯、Anthropic 没有关系。源代码见 [github.com/joannaann0213-coder/Agent-research](https://github.com/joannaann0213-coder/Agent-research/tree/master/qq-mail)。
+这是个人开发的开源工具，和腾讯、Anthropic 没有关系。源代码见 [github.com/joannaann0213-coder/Agent-research](https://github.com/joannaann0213-coder/Agent-research/tree/qq-mail/qq-mail)。
