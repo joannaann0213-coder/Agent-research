@@ -50653,7 +50653,7 @@ var StdioServerTransport = class {
 };
 
 // src/constants.ts
-var VERSION = "0.2.3";
+var VERSION = "0.3.0";
 var SERVER_NAME = "qq-mail";
 var DISPLAY_NAME = "QQ 邮箱";
 var PERSONAL_DOMAINS = ["qq.com", "vip.qq.com", "foxmail.com"];
@@ -92128,7 +92128,7 @@ function formatCheck({ steps, recentOnly, technical }, options) {
   const failed = steps.filter((step) => !step.ok).length;
   const title = failed === 0 ? "QQ 邮箱已经连上，可以正常使用。" : steps[0]?.ok ? `QQ 邮箱连上了，但有 ${failed} 项有问题。` : "QQ 邮箱没有连上。";
   const lines = [title, "", ...steps.map(({ label, ok, detail }) => `${ok ? "✓" : "✗"} ${label}：${detail}`)];
-  if (failed === 0 && !options.send) lines.push(options.organize ? "- 直接发信：没有开放，Claude 只能写草稿" : "- 写草稿、整理和发信：没有开放，Claude 只能读信");
+  if (failed === 0 && !options.send) lines.push(options.organize ? "- 直接发信：没有开放，只能写草稿" : "- 写草稿、整理和发信：没有开放，只能读信");
   if (recentOnly) {
     const seen = recentOnly.oldest ? `收件箱里最早的邮件是 ${formatDay(recentOnly.oldest, options.timeZone)} 的` : "收件箱里看不到邮件";
     lines.push("", `${seen}。如果用户在 QQ 邮箱里还能看到更早的，那是因为 QQ 邮箱默认只给外部软件最近 30 天的邮件：到网页版 QQ 邮箱的 POP3/IMAP/SMTP 设置里，把「收取选项」改成「全部」。`);
@@ -92284,7 +92284,7 @@ function createMailServer(context) {
       return text(formatThread(thread, account.timeZone));
     })
   );
-  const cannotView = context.saveAttachment ? "可以用 save_attachment 存到用户电脑的「下载」文件夹。" : "用户可以在 QQ 邮箱里把它下载下来，再拖进和 Claude 的对话里。";
+  const cannotView = context.saveAttachment ? "可以用 save_attachment 存到用户电脑的「下载」文件夹。" : "用户可以在 QQ 邮箱里把它下载下来，再拖进对话里。";
   server2.registerTool(
     "get_attachment",
     {
