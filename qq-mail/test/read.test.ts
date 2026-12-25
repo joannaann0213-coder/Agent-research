@@ -95,10 +95,11 @@ describe('读信', () => {
     const run = (id: string): Promise<unknown> => env.pool.run(env.account, { readOnly: true }, (client) => loadMessage(client, id));
     await assert.rejects(run('随便写的'), /邮件编号不对/);
     const id = await idOf('空网页版');
-    const [folder, validity] = id.split('.');
-    await assert.rejects(run(`${folder}.${validity}.99999`), /找不到这封邮件/);
-    await assert.rejects(run(`${folder}.1.1`), /编号已经变化/);
-    await assert.rejects(run(`${Buffer.from('没有这个').toString('base64url')}.1.1`), /找不到这个文件夹/);
+    const [mark] = id.split('.');
+    await assert.rejects(run(id.replace(/\d+$/, '99999')), /找不到这封邮件/);
+    await assert.rejects(run(id.replace(/\d+\.\d+$/, '1.1')), /编号已经变化/);
+    const gone = `${Buffer.from('没有这个').toString('base64url')}.1.1`;
+    for (const missing of [`${mark}.${gone}`, gone]) await assert.rejects(run(missing), /找不到这个文件夹/);
   });
 
   it('长正文分页，在换行处断开', () => {

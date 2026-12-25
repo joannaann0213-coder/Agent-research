@@ -1,6 +1,6 @@
 {
   "name": "qq-mail-connector",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "description": "把 QQ 邮箱和 163 邮箱接到 Claude、ChatGPT 和 Codex：云端连接器（带授权页）；QQ 邮箱另有桌面扩展和 Claude 插件",
   "license": "MIT",

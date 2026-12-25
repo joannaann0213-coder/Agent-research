@@ -4,10 +4,11 @@ import { MailError } from '../errors.ts';
 import { type Headers, headerAddresses, headerText, type MailAddress, parseHeaders } from '../mime/headers.ts';
 import { describeLayout, isEmptyLayout, type MessageLayout } from '../mime/structure.ts';
 import { foldForMatch, oneLine, splitHistory, truncate } from '../mime/text.ts';
+import { labelOf, type Owner } from '../providers.ts';
 import { fetchParts, hasHeaders, messageDate, type PartRequest, renderSection } from './body.ts';
-import { openFolder, providerOf } from './client.ts';
+import { openFolder, ownerOf } from './client.ts';
 import { type Folder, folderByPath, listFolders, resolveFolder, searchableFolders } from './folders.ts';
-import { encodeId, validityOf } from './ids.ts';
+import { belongsTo, encodeId, markOf, validityOf } from './ids.ts';
 import { parseDate } from './time.ts';
 
 /**
@@ -103,7 +104,7 @@ export async function searchMessages(
   client: ImapFlow,
   request: { criteria: SearchCriteria; limit: number; cursor?: string | undefined; timeZone: string },
 ): Promise<SearchResult> {
-  const resume = request.cursor ? decodeCursor(request.cursor) : null;
+  const resume = request.cursor ? decodeCursor(request.cursor, ownerOf(client)) : null;
   const criteria = resume?.criteria ?? expandOperators(request.criteria);
   const filter = buildFilter(criteria, request.timeZone);
   const limit = Math.min(Math.max(1, request.limit), LIMITS.searchMaxResults);
@@ -154,7 +155,7 @@ export async function searchMessages(
     unreadable: budget.unreadable,
     complete: open.length === 0,
     reached: reached.length > 0 ? new Date(Math.max(...reached)) : null,
-    cursor: open.length === 0 ? null : encodeCursor(criteria, open),
+    cursor: open.length === 0 ? null : encodeCursor(criteria, open, ownerOf(client)),
   };
 }
 
@@ -472,7 +473,7 @@ async function describe(client: ImapFlow, picked: { scan: FolderScan; found: Fou
   return picked.map(({ scan, found }) => {
     const flags = found.message.flags ?? new Set<string>();
     return {
-      id: encodeId({ folder: scan.folder.path, uidValidity: scan.validity, uid: found.message.uid }, providerOf(client)),
+      id: encodeId({ folder: scan.folder.path, uidValidity: scan.validity, uid: found.message.uid }, ownerOf(client)),
       folder: scan.folder,
       date: found.date,
       subject: oneLine(headerText(found.headers, 'subject')),
@@ -520,17 +521,17 @@ async function seqBelowUid(client: ImapFlow, high: number, bound: number): Promi
   return low;
 }
 
-/** 继续往下翻用的凭据：原来的搜索条件，加上每个文件夹翻到哪里了。 */
-function encodeCursor(criteria: SearchCriteria, scans: FolderScan[]): string {
+/** 继续往下翻用的凭据：原来的搜索条件，每个文件夹翻到哪里了，以及是哪个邮箱的。 */
+function encodeCursor(criteria: SearchCriteria, scans: FolderScan[], owner: Owner): string {
   const compact = Object.fromEntries(Object.entries(criteria).filter(([key, value]) => value !== EMPTY_CRITERIA[key as keyof SearchCriteria]));
   const positions = scans.map((scan) => {
     const position = scan.position();
     return position ? [scan.folder.path, position.uidValidity, position.uid, position.seq] : [scan.folder.path];
   });
-  return Buffer.from(JSON.stringify([1, compact, positions])).toString('base64url');
+  return Buffer.from(JSON.stringify([1, compact, positions, markOf(owner)])).toString('base64url');
 }
 
-function decodeCursor(cursor: string): { criteria: SearchCriteria; positions: Map<string, Position | null> } {
+function decodeCursor(cursor: string, owner: Owner): { criteria: SearchCriteria; positions: Map<string, Position | null> } {
   const invalid = (): MailError => new MailError('invalid_input', 'cursor 不对。请原样使用上次搜索返回的 cursor，或者重新搜索。');
   let data: unknown;
   try {
@@ -539,6 +540,7 @@ function decodeCursor(cursor: string): { criteria: SearchCriteria; positions: Ma
     throw invalid();
   }
   if (!Array.isArray(data) || data[0] !== 1 || typeof data[1] !== 'object' || data[1] === null || !Array.isArray(data[2]) || data[2].length === 0 || data[2].length > 500) throw invalid();
+  if (!belongsTo(data[3], owner)) throw new MailError('invalid_input', `这是另一个邮箱的 cursor，不能用在 ${labelOf(owner)}里。请在这个邮箱里重新搜索。`);
 
   const criteria: SearchCriteria = { ...EMPTY_CRITERIA };
   for (const [key, value] of Object.entries(data[1] as Record<string, unknown>)) {

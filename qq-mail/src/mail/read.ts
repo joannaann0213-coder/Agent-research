@@ -9,7 +9,7 @@ import { expandLinks, type HtmlLink, htmlToText, textToHtml } from '../mime/html
 import { decodedSize, describeLayout, isEmptyLayout, type MessageLayout, type PartInfo } from '../mime/structure.ts';
 import { oneLine, safeCut, stripInvisible, tidyText } from '../mime/text.ts';
 import { decodeText, fetchParts, messageDate, type PartRequest, renderSection, requireHeaders } from './body.ts';
-import { providerOf } from './client.ts';
+import { ownerOf, providerOf } from './client.ts';
 import { type Folder, folderByPath } from './folders.ts';
 import { decodeId, encodeId, type MessageRef, messageGone, openMessageFolder } from './ids.ts';
 
@@ -61,7 +61,7 @@ const RAW_LIMIT = 25_000_000;
 const RAW_PREFIX = 'raw-';
 
 export async function loadMessage(client: ImapFlow, id: string, options: { keepHtml?: boolean; maxBodyBytes?: number } = {}): Promise<LoadedMessage> {
-  const ref = decodeId(id, providerOf(client));
+  const ref = decodeId(id, ownerOf(client));
   await openMessageFolder(client, ref, { readOnly: true });
   const message = await fetchWithStructure(client, ref.uid, { flags: true, internalDate: true, headers: HEADER_FIELDS });
   requireHeaders(message);
@@ -112,7 +112,7 @@ export async function loadBody(
 
   const flags = message.flags ?? new Set<string>();
   const loaded: LoadedMessage = {
-    id: encodeId(ref, providerOf(client)),
+    id: encodeId(ref, ownerOf(client)),
     ref,
     folder,
     seq: message.seq,
@@ -234,7 +234,7 @@ export interface AttachmentContent extends AttachmentInfo {
 
 /** 下载一个附件。wanted 可以是编号、文件名；只有一个附件时可以不写。 */
 export async function loadAttachment(client: ImapFlow, id: string, wanted: string | undefined, maxBytes: number = LIMITS.attachmentMaxBytes): Promise<AttachmentContent> {
-  const ref = decodeId(id, providerOf(client));
+  const ref = decodeId(id, ownerOf(client));
   await openMessageFolder(client, ref, { readOnly: true });
   const key = wanted?.trim() ?? '';
   if (key.startsWith(RAW_PREFIX)) return sourceAttachment(await parseSource(client, ref.uid), key, maxBytes);

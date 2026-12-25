@@ -8,7 +8,7 @@ import type { ImapFlow } from 'imapflow';
 import { parseAddress, parseAuthCode } from '../src/auth/account.ts';
 import { Reachability } from '../src/http/reachability.ts';
 import { checkConnection } from '../src/mail/check.ts';
-import { MailPool } from '../src/mail/client.ts';
+import { type MailAccount, MailPool } from '../src/mail/client.ts';
 import { listFolders, resolveFolder } from '../src/mail/folders.ts';
 import { decodeId, encodeId } from '../src/mail/ids.ts';
 import { loadAttachment, loadMessage } from '../src/mail/read.ts';
@@ -19,6 +19,7 @@ import { loadThread } from '../src/mail/thread.ts';
 import { markMessages, moveMessages, saveDraft, updateDraft } from '../src/mail/write.ts';
 import { createMailServer } from '../src/mcp/server.ts';
 import { NETEASE, type Provider, QQ } from '../src/providers.ts';
+import { SECOND_CODE, SECOND_USER_163 } from './support/dovecot.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
 import { NETEASE_SERVER } from './support/flavours.ts';
 import { sample } from './support/messages.ts';
@@ -175,35 +176,16 @@ describe('163：查信和读信', () => {
     assert.deepEqual(await subjects({ unread: true }), ['账单', '装修方案']);
   });
 
-  it('两个邮箱都连着时，拿错编号会说明，不会动到别的信', async () => {
-    const id = await idOf('装修方案');
-    assert.match(id, /^163\.SU5CT1g\.1\.\d+$/);
-    const ref = decodeId(id, NETEASE);
-    const other = encodeId(ref, QQ);
-    assert.deepEqual([other, decodeId(other, QQ)], [id.slice(4), ref]);
-    assert.throws(() => decodeId(id, QQ), /这是另一个邮箱的邮件编号，不能用在 QQ 邮箱里。请用 QQ 邮箱的 search_messages 重新查。/);
-    const attempts = [(client: ImapFlow) => loadMessage(client, other), (client: ImapFlow) => loadThread(client, other, { self: env.account.address }), (client: ImapFlow) => loadAttachment(client, other, undefined), (client: ImapFlow) => markMessages(client, [id, other], { read: true }), (client: ImapFlow) => moveMessages(client, [other], { role: 'trash' }), (client: ImapFlow) => updateDraft(client, env.account, other, { body: 'x' })];
-    for (const attempt of attempts) await assert.rejects(run<unknown>(attempt), /这是另一个邮箱的邮件编号，不能用在 163 邮箱里/);
-    await assert.rejects(sendDraft(pool, env.account, other), /这是另一个邮箱的邮件编号/);
-    assert.equal(env.sent.length, 0);
-    assert.deepEqual(await subjects({ unread: true }), ['账单', '装修方案'], '一封都没有动');
-    for (const wrong of ['', '163.', '163.1.5', '99.SU5CT1g.1.5', '163.163.SU5CT1g.1.5', 'SU5CT1g.1']) assert.throws(() => decodeId(wrong, NETEASE), /邮件编号/, wrong);
-    // 编出来正好全是数字的文件夹名，不会当成标记
-    assert.equal(encodeId({ folder: '睴', uidValidity: '1', uid: 5 }, QQ), '5520.1.5');
-    assert.equal(decodeId('5520.1.5', QQ).folder, '睴');
-    assert.equal(decodeId('163.5520.1.5', NETEASE).folder, '睴');
-  });
-
   it('列出每个文件夹的邮件数', async () => {
     const server = createMailServer({ pool, account: () => env.account, permissions: { organize: true, send: false } });
     const client = new Client({ name: 'test', version: '1' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(a), client.connect(b)]);
     assert.deepEqual([client.getServerVersion()?.name, client.getServerVersion()?.title], ['163-mail', '163 邮箱']);
-    assert.match(client.getInstructions() ?? '', /^读写用户自己的 163 邮箱（含 @163\.com、@126\.com、@yeah\.net）。/);
+    assert.match(client.getInstructions() ?? '', /^读写用户自己的 163 邮箱（tester@163\.com）。/);
     const { tools } = await client.listTools();
     for (const { name, title, description } of tools) assert.doesNotMatch(`${title} ${description}`, /QQ/, name);
-    for (const name of ['search_messages', 'check_connection', 'create_draft']) assert.match(tools.find((tool) => tool.name === name)?.description ?? '', /163 邮箱/);
+    for (const name of ['search_messages', 'check_connection', 'create_draft']) assert.match(tools.find((tool) => tool.name === name)?.description ?? '', /163 邮箱（tester@163\.com）/, name);
     const result = await client.callTool({ name: 'list_folders', arguments: {} });
     const text = (result.content as { text: string }[])[0]!.text;
     assert.match(text, /^邮箱：tester@163\.com\n/);
@@ -358,6 +340,77 @@ describe('163：发信', () => {
     env.smtp.rejectData = 'DT:SPM 163 smtp11,D8CowABXN_example,please see http://mail.163.com/help/help_spam_16.htm';
     await assert.rejects(send('拒收'), /没有发出去：163 邮箱拒绝了这封信（.*DT:SPM/);
     assert.equal(env.sent.length, 0);
+  });
+});
+
+/** 163 所有邮箱的编号版本都是 1，两个账号里会有一模一样的编号。拿错了要拦下，不能动到另一封信。 */
+describe('几个邮箱都连着', () => {
+  const second = (): MailAccount => ({ ...env.account, address: SECOND_USER_163, authCode: SECOND_CODE });
+  const list = (account: MailAccount, request: { limit?: number; cursor?: string } = {}): Promise<SearchResult> =>
+    pool.run(account, { readOnly: true }, (client) => searchMessages(client, { criteria: { ...EMPTY_CRITERIA, folder: '合同' }, limit: 20, timeZone: zone, ...request }));
+  const state = async (account: MailAccount): Promise<string[]> => (await list(account)).hits.map((hit) => `${hit.subject}${hit.unread ? '' : ' 已读'}`);
+
+  before(async () => {
+    for (const [account, owner] of [[env.account, '第一个'], [second(), '第二个']] as const) {
+      await pool.run(account, { readOnly: false }, async (client) => {
+        await client.mailboxCreate('合同');
+        for (let n = 1; n <= 4; n++) await client.append('合同', mail(`${owner}的 ${n}`, { date: at(n) }), [], at(n));
+        const drafts = (await listFolders(client)).find((folder) => folder.role === 'drafts')!;
+        await client.append(drafts.path, mail(`${owner}的草稿`, { from: account.address, to: 'a@example.com' }), ['\\Draft'], at(5));
+      });
+    }
+  });
+
+  it('两个 163 邮箱：编号除了标记一模一样，拿错了每个工具都会拦下', async () => {
+    const [mine, theirs] = [(await list(env.account)).hits, (await list(second())).hits];
+    assert.deepEqual([mine.length, theirs.length], [4, 4]);
+    const bare = (id: string): string => id.slice(id.indexOf('.') + 1);
+    assert.match(mine[0]!.id, /^163-[0-9a-f]{6}\.[\w-]+\.1\.\d+$/);
+    assert.deepEqual(mine.map((hit) => bare(hit.id)), theirs.map((hit) => bare(hit.id)), '不加标记就分不出来');
+    assert.ok(mine.every((hit, index) => hit.id !== theirs[index]!.id));
+
+    const wrong = theirs[0]!.id;
+    const draft = (await pool.run(second(), { readOnly: true }, (client) => searchMessages(client, { criteria: { ...EMPTY_CRITERIA, folder: '草稿箱' }, limit: 5, timeZone: zone }))).hits.find((hit) => hit.subject === '第二个的草稿')!.id;
+    const actions: Record<string, (client: ImapFlow) => Promise<unknown>> = {
+      get_message: (client) => loadMessage(client, wrong),
+      get_thread: (client) => loadThread(client, wrong, { self: env.account.address }),
+      get_attachment: (client) => loadAttachment(client, wrong, undefined),
+      mark_messages: (client) => markMessages(client, [mine[0]!.id, wrong], { read: true }),
+      move_messages: (client) => moveMessages(client, [mine[0]!.id, wrong], '收件箱'),
+      trash_messages: (client) => moveMessages(client, [wrong], { role: 'trash' }),
+      update_draft: (client) => updateDraft(client, env.account, draft, { body: 'x' }),
+      '回复 create_draft': (client) => saveDraft(client, env.account, { body: 'x', replyTo: wrong }),
+      '转发 create_draft': (client) => saveDraft(client, env.account, { body: 'x', forward: wrong }),
+    };
+    const refused = /^MailError: 这是另一个邮箱的邮件编号，不能用在 163 邮箱（tester@163\.com）里。请用这个邮箱的 search_messages 重新查。$/;
+    for (const [name, action] of Object.entries(actions)) await assert.rejects(run(action), (error: Error) => refused.test(`${error.name}: ${error.message}`), name);
+    await assert.rejects(sendDraft(pool, env.account, draft), /这是另一个邮箱的邮件编号/);
+    await assert.rejects(sendNew(pool, env.account, { to: ['a@example.com'], subject: 'x', body: 'x', replyTo: wrong }), /这是另一个邮箱的邮件编号/);
+    assert.equal(env.sent.length, 0);
+    assert.deepEqual(await state(env.account), ['第一个的 4', '第一个的 3', '第一个的 2', '第一个的 1'], '对的编号和错的混在一起时，也一封都没动');
+    assert.deepEqual(await state(second()), ['第二个的 4', '第二个的 3', '第二个的 2', '第二个的 1']);
+  });
+
+  it('翻页用的 cursor 也分得清', async () => {
+    const [mine, theirs] = [await list(env.account, { limit: 2 }), await list(second(), { limit: 2 })];
+    assert.deepEqual((await list(env.account, { cursor: mine.cursor! })).hits.map((hit) => hit.subject), ['第一个的 2', '第一个的 1']);
+    assert.deepEqual((await list(second(), { cursor: theirs.cursor! })).hits.map((hit) => hit.subject), ['第二个的 2', '第二个的 1']);
+    await assert.rejects(list(env.account, { cursor: theirs.cursor! }), /这是另一个邮箱的 cursor，不能用在 163 邮箱（tester@163\.com）里。请在这个邮箱里重新搜索。/);
+  });
+
+  it('QQ 邮箱和 163 邮箱之间也分得清；QQ 邮箱旧对话里没有标记的编号还能用', () => {
+    const [qq, other, first] = [{ provider: QQ, address: '10001@qq.com' }, { provider: QQ, address: '10002@qq.com' }, { provider: NETEASE, address: '10001@163.com' }];
+    const ref = { folder: '合同', uidValidity: '1', uid: 5 };
+    const id = encodeId(ref, qq);
+    assert.match(id, /^qq-[0-9a-f]{6}\.5ZCI5ZCM\.1\.5$/);
+    assert.deepEqual(decodeId(` ${id}\n`, qq), ref);
+    for (const owner of [other, first]) assert.throws(() => decodeId(id, owner), /这是另一个邮箱的邮件编号/);
+    assert.throws(() => decodeId(encodeId(ref, first), qq), /这是另一个邮箱的邮件编号，不能用在 QQ 邮箱（10001@qq\.com）里/);
+    assert.deepEqual(decodeId('5ZCI5ZCM.1.5', qq), ref);
+    assert.throws(() => decodeId('5ZCI5ZCM.1.5', first), /这是另一个邮箱的邮件编号/);
+    // 编出来正好全是数字的文件夹名，不会当成标记
+    assert.equal(decodeId('5520.1.5', qq).folder, '睴');
+    for (const wrong of ['', '.', 'qq-', '1.5', 'SU5CT1g.1', `${id}.6`, `x.${id}`, id.replace('.5', '.0'), id.replace('5ZCI5ZCM', '')]) assert.throws(() => decodeId(wrong, qq), /邮件编号/, wrong);
   });
 });
 

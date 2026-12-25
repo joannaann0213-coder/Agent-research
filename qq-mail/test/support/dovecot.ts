@@ -12,6 +12,10 @@ export interface Dovecot {
 /** 测试用的邮箱账号。授权码是假的。 */
 export const TEST_USER = 'tester@qq.com';
 export const TEST_USER_163 = 'tester@163.com';
+/** 同一个服务器上的另一个账号。 */
+export const SECOND_USER = 'second@foxmail.com';
+export const SECOND_USER_163 = 'second@163.com';
+export const SECOND_CODE = 'ponmlkjihgfedcba';
 export const TEST_CODE = 'abcdefghijklmnop';
 
 /** 测试数据放在项目的 test/.tmp 里（已加入 .gitignore），用完删除。邮件进程以 nobody 运行，所以路径要能访问到。 */

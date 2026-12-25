@@ -81,7 +81,7 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
 
   it('允许发送后能发出去', async () => {
     const { client } = await startLocal({ QQMAIL_ADDRESS: TEST_USER, QQMAIL_AUTH_CODE: TEST_CODE, QQMAIL_NAME: '小明', QQMAIL_ALLOW_SEND: 'true' });
-    assert.match(textOf(await client.callTool({ name: 'send_message', arguments: { to: ['a@qq.com'], subject: '你好', body: '在吗' } })), /^已发出/);
+    assert.match(textOf(await client.callTool({ name: 'send_message', arguments: { to: ['a@qq.com'], subject: '你好', body: '在吗' } })), /^已从 tester@qq\.com 发出。/);
     assert.equal(env.sent.length, 1);
     await client.close();
   });
@@ -224,6 +224,9 @@ describe('云端版', () => {
       assert.match(textOf(await client.callTool({ name: 'search_messages', arguments: {} })), /1\. 装修方案/);
       assert.match(textOf(await client.callTool({ name: 'check_connection', arguments: {} })), /^163 邮箱已经连上，可以正常使用。/);
       await client.close();
+      const { client: another } = await connect(`${base}/163/2`);
+      assert.deepEqual([another.getServerVersion()?.name, another.getServerVersion()?.title], ['163-mail-2', '163 邮箱 2']);
+      await another.close();
       const { client: qq } = await connect(base);
       assert.match(textOf(await qq.callTool({ name: 'search_messages', arguments: {} })), /1\. 明天开会/);
       await qq.close();

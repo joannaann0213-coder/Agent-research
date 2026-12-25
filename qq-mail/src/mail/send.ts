@@ -57,7 +57,7 @@ export async function sendNew(pool: MailPool, account: MailAccount, request: Com
 }
 
 export async function sendDraft(pool: MailPool, account: MailAccount, id: string): Promise<SendResult> {
-  const ref = decodeId(id, pool.provider);
+  const ref = decodeId(id, { provider: pool.provider, address: account.address });
   const source = await pool.run(account, { readOnly: true }, async (client) => {
     await requireDraft(client, ref, await folderByRole(client, 'drafts'));
     await openMessageFolder(client, ref, { readOnly: true });

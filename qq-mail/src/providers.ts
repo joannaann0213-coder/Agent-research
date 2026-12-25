@@ -150,5 +150,37 @@ export const NETEASE: Provider = {
 
 export const PROVIDERS: Provider[] = [QQ, NETEASE];
 
+/**
+ * 网站里的一个连接器，一个只管一个邮箱。同一家有好几个邮箱时，每个用单独的网址，
+ * 免得 AI 应用把它们当成同一个，连上第二个就顶掉第一个。
+ */
+export interface Connector {
+  provider: Provider;
+  /** 第几个，最多 9 个。 */
+  number: number;
+  /** 在网站里的位置：第一个是 /163，第二个是 /163/2。 */
+  path: string;
+  /** 给人看的名字：163 邮箱、163 邮箱 2。 */
+  name: string;
+  /** 给程序看的名字：163-mail、163-mail-2。 */
+  id: string;
+}
+
+export const MAX_CONNECTORS = 9;
+
+export function connectorOf(provider: Provider, number = 1): Connector {
+  if (number === 1) return { provider, number, path: provider.base, name: provider.name, id: provider.id };
+  return { provider, number, path: `${provider.base}/${number}`, name: `${provider.name} ${number}`, id: `${provider.id}-${number}` };
+}
+
+/** 具体的一个邮箱：哪一家的、哪个地址。还不知道地址时是空的。 */
+export interface Owner {
+  provider: Provider;
+  address: string;
+}
+
+/** 「163 邮箱（name@163.com）」。同一家的邮箱连了好几个时，要靠地址分清楚。 */
+export const labelOf = ({ provider, address }: Owner): string => (address ? `${provider.name}（${address}）` : provider.name);
+
 /** 「@qq.com、@vip.qq.com、@foxmail.com」这样的写法。 */
 export const listDomains = (provider: Provider): string => [...provider.servers.keys()].map((domain) => `@${domain}`).join('、');

@@ -252,8 +252,8 @@ describe('整理', () => {
   it('新旧编号混在一起时，旧编号不会碰到别的邮件', async () => {
     const fresh = await find('通知 0');
     const other = await find('装修方案');
-    const [folder, validity, uid] = other.id.split('.');
-    const stale = `${folder}.${Number(validity) - 1}.${uid}`;
+    const stale = other.id.replace(/\.(\d+)\.(\d+)$/, (_, validity: string, uid: string) => `.${Number(validity) - 1}.${uid}`);
+    assert.notEqual(stale, other.id);
     const marked = await run((client) => markMessages(client, [fresh.id, stale], { starred: true }));
     assert.deepEqual([marked.changed, marked.failedIds], [1, [stale]]);
     assert.equal((await find('装修方案')).starred, false);
@@ -290,8 +290,7 @@ describe('整理', () => {
 
   it('一次处理太多会要求分批', async () => {
     const { id } = await find('通知 5');
-    const [folder, validity] = id.split('.');
-    await assert.rejects(run((client) => markMessages(client, Array.from({ length: 101 }, (_, i) => `${folder}.${validity}.${i + 1}`), { read: true })), /一次最多处理 100 封/);
+    await assert.rejects(run((client) => markMessages(client, Array.from({ length: 101 }, (_, i) => id.replace(/\d+$/, String(i + 1))), { read: true })), /一次最多处理 100 封/);
   });
 });
 

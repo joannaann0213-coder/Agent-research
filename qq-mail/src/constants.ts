@@ -1,5 +1,5 @@
 /** 版本号：打包时会写进插件清单、桌面扩展清单和 MCP 服务信息。 */
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 
 export interface MailEndpoints {
   imapHost: string;

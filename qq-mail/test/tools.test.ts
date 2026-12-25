@@ -94,7 +94,7 @@ describe('调用工具', () => {
   it('搜索 → 读信 → 看附件', async () => {
     const client = await connect();
     const found = await call(client, 'search_messages', { query: '报价' });
-    assert.match(found.text, /在「收件箱」，条件：关键词「报价」：1 封，从新到旧（北京时间）/);
+    assert.match(found.text, /^在 QQ 邮箱（tester@qq\.com）的「收件箱」，条件：关键词「报价」：1 封，从新到旧（北京时间）/);
     assert.match(found.text, /1\. 报价单 {2}\[未读\]\n {3}发件人：供应商 <sales@corp\.example> {2}2026-12-20 周日 10:00\n {3}附件：说明\.txt、照片\.png、合同\.pdf、安装\.exe/);
     const id = firstId(found.text);
     const message = await call(client, 'get_message', { id });
@@ -143,12 +143,12 @@ describe('调用工具', () => {
   it('写草稿 → 修改 → 发送', async () => {
     const client = await connect();
     const draft = await call(client, 'create_draft', { to: ['张三 <zhang@qq.com>'], subject: '周五开会', body: '下午三点' });
-    assert.match(draft.text, /已存进草稿箱，还没有发送。\n主题：周五开会\n收件人：张三 <zhang@qq\.com>/);
+    assert.match(draft.text, /^已存进 tester@qq\.com 的草稿箱，还没有发送。\n主题：周五开会\n收件人：张三 <zhang@qq\.com>/);
     const changed = await call(client, 'update_draft', { draft_id: firstId(draft.text), body: '下午四点' });
     assert.match(changed.text, /草稿已修改，还没有发送/);
     const before = env.sent.length;
     const sent = await call(client, 'send_draft', { draft_id: firstId(changed.text) });
-    assert.match(sent.text, /^已发出。\n主题：周五开会/);
+    assert.match(sent.text, /^已从 tester@qq\.com 发出。\n主题：周五开会/);
     assert.equal(env.sent.length, before + 1);
     assert.match(env.sent.at(-1)!.raw.toString(), /zhang@qq\.com/);
   });

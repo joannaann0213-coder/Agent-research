@@ -19,7 +19,7 @@ import { embedHtml, expandLinks, textToHtml } from '../mime/html.ts';
 import { draftRecipients, parseRecipients } from '../mime/recipients.ts';
 import { draftHistory } from '../mime/text.ts';
 import type { Provider } from '../providers.ts';
-import { type MailAccount, openFolder, providerOf, toMailError } from './client.ts';
+import { type MailAccount, openFolder, ownerOf, providerOf, toMailError } from './client.ts';
 import { type Folder, folderByRole, resolveFolder } from './folders.ts';
 import { decodeId, encodeId, groupByFolder, type MessageRef, openMessageFolder, validityOf } from './ids.ts';
 import { downloadParts, loadMessage, toOriginal } from './read.ts';
@@ -142,7 +142,7 @@ export interface DraftUpdate extends DraftResult {
 export async function updateDraft(client: ImapFlow, account: MailAccount, id: string, changes: DraftChanges): Promise<DraftUpdate> {
   if (Object.values(changes).every((value) => value === undefined)) throw new MailError('invalid_input', '请写明要改什么：to、cc、bcc、subject 或 body。');
   const folder = await draftsFolder(client);
-  const ref = decodeId(id, providerOf(client));
+  const ref = decodeId(id, ownerOf(client));
   await requireDraft(client, ref, folder);
   const old = await loadMessage(client, id, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
   if (old.missing) throw new MailError('mail_error', '这封草稿的内容没有下载成功，所以没有修改。请再试一次。');
@@ -209,7 +209,7 @@ async function draftsFolder(client: ImapFlow): Promise<Folder> {
 async function storeDraft(client: ImapFlow, folder: Folder, message: OutgoingMessage): Promise<string | null> {
   const raw = await buildRaw(message, { keepBcc: true });
   const ref = await appendMessage(client, folder, raw, ['\\Draft', '\\Seen'], message.messageId);
-  return ref ? encodeId(ref, providerOf(client)) : null;
+  return ref ? encodeId(ref, ownerOf(client)) : null;
 }
 
 /** 确认这个编号是草稿箱里的一封草稿，免得把普通邮件当草稿发出或删除。 */
@@ -307,7 +307,7 @@ export async function moveMessages(client: ImapFlow, ids: string[], target: stri
     if (moved && moved.uidMap && moved.uidValidity) {
       for (const uid of uids) {
         const next = moved.uidMap.get(uid);
-        if (next && !stuck.includes(uid)) result.newIds.push(encodeId({ folder: folder.path, uidValidity: String(moved.uidValidity), uid: next }, providerOf(client)));
+        if (next && !stuck.includes(uid)) result.newIds.push(encodeId({ folder: folder.path, uidValidity: String(moved.uidValidity), uid: next }, ownerOf(client)));
       }
     }
     return { found: uids.length, stuck };
@@ -330,13 +330,14 @@ async function inGroups(
   if (ids.length === 0) throw new MailError('invalid_input', '请给出至少一封邮件的 id。');
   if (ids.length > LIMITS.modifyMaxMessages) throw new MailError('invalid_input', `一次最多处理 ${LIMITS.modifyMaxMessages} 封，请分批进行。`);
   const errors: MailError[] = [];
-  const provider = providerOf(client);
+  const owner = ownerOf(client);
+  const { provider } = owner;
   const fail = (refs: MessageRef[], error: MailError): void => {
     errors.push(error);
-    result.failedIds.push(...refs.map((ref) => encodeId(ref, provider)));
+    result.failedIds.push(...refs.map((ref) => encodeId(ref, owner)));
     if (!result.reasons.includes(error.message)) result.reasons.push(error.message);
   };
-  const groups = groupByFolder(ids, provider);
+  const groups = groupByFolder(ids, owner);
   for (const [index, refs] of groups.entries()) {
     try {
       const { found, stuck } = await action(refs);

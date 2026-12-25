@@ -3,7 +3,7 @@ import type { ConnectionOptions } from 'node:tls';
 import { ImapFlow, type MailboxObject } from 'imapflow';
 import { LIMITS, type MailEndpoints, VERSION } from '../constants.ts';
 import { cleanServerText, errorTag, MailError } from '../errors.ts';
-import { type Provider, QQ } from '../providers.ts';
+import { type Owner, type Provider, QQ } from '../providers.ts';
 
 /** 一个已经授权的邮箱。授权码只在内存里用，不写日志、不落盘。 */
 export interface MailAccount {
@@ -48,10 +48,11 @@ export interface PoolOptions {
 
 const CHECK_NETWORK = '请检查网络，稍后再试。';
 
-const providers = new WeakMap<ImapFlow, Provider>();
+const owners = new WeakMap<ImapFlow, Owner>();
 
-/** 这个连接通往哪一家的邮箱。测试里自己建的连接没有登记，都当作 QQ 邮箱。 */
-export const providerOf = (client: ImapFlow): Provider => providers.get(client) ?? QQ;
+/** 这个连接通往哪个邮箱。测试里自己建的连接没有登记，都当作 QQ 邮箱。 */
+export const ownerOf = (client: ImapFlow): Owner => owners.get(client) ?? { provider: QQ, address: '' };
+export const providerOf = (client: ImapFlow): Provider => ownerOf(client).provider;
 
 /**
  * 一家邮箱的 IMAP 连接池。邮箱会限制频繁登录，所以同一个账号的连续操作共用连接；
@@ -201,7 +202,7 @@ export class MailPool {
       maxResponseSize: Math.ceil(LIMITS.saveMaxBytes * 1.6),
       tls: this.imapTls,
     });
-    providers.set(client, this.provider);
+    owners.set(client, { provider: this.provider, address: account.address });
     // 不监听的话，空闲连接被服务器断开会让整个进程崩溃
     client.on('error', () => {});
     try {

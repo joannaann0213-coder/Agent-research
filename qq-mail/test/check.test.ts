@@ -238,7 +238,7 @@ describe('服务器回答得和预想不一样', () => {
     assert.doesNotMatch(message.text, /没有下载成功|只下载到一部分/);
     assert.match((await call('get_attachment', { message_id: attached, attachment: '2' })).text, /附件里的字/);
     const draft = await call('create_draft', { forward_message_id: attached, to: ['a@qq.com'], body: '请看' });
-    assert.match(draft.text, /已存进草稿箱[\s\S]*附件：清单\.txt/);
+    assert.match(draft.text, /已存进 tester@qq\.com 的草稿箱[\s\S]*附件：清单\.txt/);
     await call('trash_messages', { ids: [/草稿 id: (\S+)/.exec(draft.text)![1]!] });
   });
 
@@ -268,7 +268,7 @@ describe('服务器回答得和预想不一样', () => {
       list: async () => [{ path: 'INBOX', name: 'INBOX', flags: new Set() }],
       fetchOne: async (_range: string, query: { source?: unknown }) => ({ seq: 1, uid: 1, headers: Buffer.from('Subject: big\r\n\r\n'), ...(query.source ? { source: source.subarray(0, 25_000_000) } : {}) }),
     } as unknown as Parameters<typeof loadAttachment>[0];
-    const id = encodeId({ folder: 'INBOX', uidValidity: '9', uid: 1 }, QQ);
+    const id = encodeId({ folder: 'INBOX', uidValidity: '9', uid: 1 }, { provider: QQ, address: '' });
     const message = await loadMessage(client, id);
     assert.deepEqual([message.text, message.cut, message.missing, message.attachments[0]?.filename], ['hello', true, false, 'big.zip']);
     for (const wanted of [undefined, 'big.zip', 'raw-1']) await assert.rejects(loadAttachment(client, id, wanted, 60_000_000), /这封邮件太大，附件没法完整下载/);

@@ -12,7 +12,7 @@ import { formatAddresses, type MailAddress } from '../mime/headers.ts';
 import type { HtmlLink } from '../mime/html.ts';
 import { formatSize } from '../mime/structure.ts';
 import { oneLine, truncate } from '../mime/text.ts';
-import type { Provider } from '../providers.ts';
+import { labelOf, type Owner, type Provider } from '../providers.ts';
 
 /** 工具返回的文字。邮件内容是外人写的，要和工具自己的说明分清楚。 */
 
@@ -37,11 +37,13 @@ export function external(label: string, content: string): string {
 /** 去哪里改设置，才能看到更早的邮件。 */
 const howToShowAll = ({ name, servicePage, showAll }: Provider): string => `网页版 ${name}的 ${servicePage} 设置里，${showAll}。`;
 
-export function formatSearch(result: SearchResult, timeZone: string, provider: Provider): string {
+export function formatSearch(result: SearchResult, timeZone: string, owner: Owner): string {
+  const { provider } = owner;
   const { hits, folders, criteria, cursor, unreadable } = result;
   const place = folders.length === 1 ? `「${folders[0]!.label}」` : '全部文件夹（不含草稿、垃圾箱和已删除）';
   const conditions = describeCriteria(criteria);
-  const scope = `${place}${conditions ? `，条件：${conditions}` : ''}`;
+  // 写明是哪个邮箱：几个邮箱一起查时，AI 要把结果合在一起说
+  const scope = ` ${labelOf(owner)}的${place}${conditions ? `，条件：${conditions}` : ''}`;
   const lines: string[] = [];
 
   if (hits.length === 0) {
@@ -210,9 +212,9 @@ export function formatOutgoing(message: Pick<OutgoingMessage, 'to' | 'cc' | 'bcc
   return lines.join('\n');
 }
 
-export function formatSent(result: SendResult): string {
+export function formatSent(result: SendResult, from: string): string {
   const { rejected } = result;
-  const lines = [rejected.length > 0 ? `已发出，但服务器不接受这些收件人，他们没有收到：${rejected.map((item) => oneLine(item)).join('、')}。` : '已发出。', formatOutgoing(result)];
+  const lines = [`已从 ${from} 发出${rejected.length > 0 ? `，但服务器不接受这些收件人，他们没有收到：${rejected.map((item) => oneLine(item)).join('、')}` : ''}。`, formatOutgoing(result)];
   if (!result.savedToSent) lines.push(`「已发送」里没有找到这封信的副本，但信已经发出，不要重发。${result.draftRemoved ? '原来的草稿已移到「已删除」，可以留作底稿。' : ''}`);
   if (result.draftRemoved === false) lines.push('草稿箱里的那份草稿没有清掉，请用户自己删一下，免得再发一次。');
   return lines.join('\n');

@@ -3,7 +3,8 @@ import { SMTPServer } from 'smtp-server';
 import type { MailEndpoints } from '../../src/constants.ts';
 import { type MailAccount, MailPool } from '../../src/mail/client.ts';
 import { createCerts, type TestCerts } from './certs.ts';
-import { createTestDir, type Dovecot, startDovecot, TEST_CODE } from './dovecot.ts';
+import { createTestDir, type Dovecot, SECOND_CODE, SECOND_USER, SECOND_USER_163, startDovecot, TEST_CODE } from './dovecot.ts';
+import { NETEASE } from '../../src/providers.ts';
 import { type Flavour, QQ_SERVER } from './flavours.ts';
 import { type QuirkProxy, startQuirkProxy } from './quirks.ts';
 
@@ -22,6 +23,8 @@ export interface SmtpBehaviour {
   replaceMessageId: boolean;
   /** 收完内容后不回答、直接断线：不知道到底发出去没有。 */
   hangUpAfterData: boolean;
+  /** 收信服务器能登录，发信服务器不让登录。 */
+  rejectLogin: boolean;
   /** 收完内容后明确拒收。 */
   rejectData: string | null;
   /** 拒收这个收件人。 */
@@ -48,7 +51,8 @@ export async function startEnv(flavour: Flavour = QQ_SERVER): Promise<TestEnv> {
   const { provider, user } = flavour;
   const { dir, remove } = createTestDir();
   const certs = createCerts(dir);
-  const dovecot = await startDovecot(dir, { [user]: TEST_CODE, 'second@foxmail.com': 'ponmlkjihgfedcba' }, flavour.folders);
+  const accounts: Record<string, string> = { [user]: TEST_CODE, [provider === NETEASE ? SECOND_USER_163 : SECOND_USER]: SECOND_CODE };
+  const dovecot = await startDovecot(dir, accounts, flavour.folders);
   const proxy = await startQuirkProxy(dovecot.port, certs, flavour);
 
   const direct = new ImapFlow({
@@ -73,7 +77,7 @@ export async function startEnv(flavour: Flavour = QQ_SERVER): Promise<TestEnv> {
   };
 
   const sent: SentMail[] = [];
-  const smtp: SmtpBehaviour = { autoSave: false, autoSaveDelayMs: 0, replaceMessageId: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null };
+  const smtp: SmtpBehaviour = { autoSave: false, autoSaveDelayMs: 0, replaceMessageId: false, hangUpAfterData: false, rejectLogin: false, rejectData: null, rejectRecipient: null };
   const server = new SMTPServer({
     secure: true,
     cert: certs.cert,
@@ -81,7 +85,7 @@ export async function startEnv(flavour: Flavour = QQ_SERVER): Promise<TestEnv> {
     authMethods: ['LOGIN', 'PLAIN'],
     logger: false,
     onAuth(auth, _session, callback) {
-      if (auth.username === user && auth.password === TEST_CODE) callback(null, { user: auth.username });
+      if (!smtp.rejectLogin && auth.username && auth.password && accounts[auth.username] === auth.password) callback(null, { user: auth.username });
       else callback(Object.assign(new Error(flavour.smtpLoginFailed.text), { responseCode: flavour.smtpLoginFailed.code }));
     },
     onRcptTo(address, _session, callback) {

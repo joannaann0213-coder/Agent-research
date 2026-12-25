@@ -116,6 +116,8 @@ button{min-height:48px;padding:0 18px;font:inherit;font-weight:600;border-radius
 button.main{flex:1;background:var(--btn);border-color:var(--btn);color:var(--btnink)}
 button[disabled]{opacity:.65;cursor:progress}
 .fine{color:var(--soft);font-size:14px;margin:0 0 8px}
+.withbutton+.fine{margin-top:10px}
+.whole{display:inline-block}
 .address{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;overflow-wrap:anywhere;background:var(--tint);border-radius:6px;padding:13px 14px;margin:0;flex:1;user-select:all}
 .state{display:grid;grid-template-columns:1fr auto;margin:0}
 .state dt,.state dd{margin:0;padding:10px 0;border-top:1px solid var(--line)}

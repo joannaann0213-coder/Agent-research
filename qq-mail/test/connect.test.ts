@@ -6,12 +6,12 @@ import { type App, createApp } from '../src/http/app.ts';
 import { createNodeServer, visitorAddress } from '../src/http/node-adapter.ts';
 import { ZipReader } from '../src/mime/zip.ts';
 import { Browser, CHATGPT, CLAUDE, connect, hidden, openConsent, submit, textOf } from './support/claude.ts';
-import { TEST_CODE } from './support/dovecot.ts';
+import { SECOND_CODE, SECOND_USER_163, TEST_CODE } from './support/dovecot.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
 import { NETEASE_SERVER } from './support/flavours.ts';
 import { sample } from './support/messages.ts';
 
-const SETTINGS = { QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: 'tester@qq.com, 10001, tester@163.com' };
+const SETTINGS = { QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: 'tester@qq.com, 10001, tester@163.com, second@163.com' };
 
 let env: TestEnv;
 let netease: TestEnv;
@@ -33,6 +33,9 @@ before(async () => {
   [env, netease] = await Promise.all([startEnv(), startEnv(NETEASE_SERVER)]);
   await env.deliver('INBOX', sample({ from: '老板 <boss@corp.example>', subject: '明天开会', text: '上午十点，带上报表。' }));
   await netease.deliver('INBOX', sample({ from: '老周 <zhou@163.com>', to: 'tester@163.com', subject: '装修方案', text: '图纸在附件里。' }));
+  // 第二个 163 邮箱里的第一封信，编号和上面那封一模一样
+  await netease.pool.run({ ...netease.account, address: SECOND_USER_163, authCode: SECOND_CODE }, { readOnly: false }, (client) =>
+    client.append('INBOX', sample({ from: '小李 <li@163.com>', to: SECOND_USER_163, subject: '报销单', text: '请核对金额。' })));
 });
 after(async () => {
   for (const { server } of running) server.close(), server.closeAllConnections();
@@ -257,6 +260,85 @@ describe('163 邮箱', () => {
     await Promise.all([qq.client.close(), mail163.client.close()]);
   });
 
+  it('QQ 和两个 163 邮箱同时连着：名字、凭据、邮件编号都分得清', async () => {
+    const urls = [site, base, `${base}/2`];
+    const second = { address: SECOND_USER_163, auth_code: SECOND_CODE };
+    const boxes = await Promise.all(urls.map((url, index) => connect(url, { send: '1', ...(index === 2 ? second : {}) }, '/mcp', new Browser(CHATGPT[1]))));
+    assert.match(boxes[2]!.page, /<title>连接第 2 个 163 邮箱<\/title>[\s\S]*<h1>连接第 2 个 163 邮箱<\/h1>[\s\S]*action="\/163\/2\/authorize"/);
+    const clients = boxes.map(({ client }) => client);
+    assert.deepEqual(clients.map((client) => [client.getServerVersion()?.name, client.getServerVersion()?.title, client.getServerVersion()?.icons?.[0]?.src]), [
+      ['qq-mail', 'QQ 邮箱', `${site}/icon.png`],
+      ['163-mail', '163 邮箱', `${base}/icon.png`],
+      ['163-mail-2', '163 邮箱 2', `${base}/2/icon.png`],
+    ]);
+
+    // AI 靠说明里的地址分清楚用哪一个
+    const owners = ['QQ 邮箱（tester@qq.com）', '163 邮箱（tester@163.com）', '163 邮箱（second@163.com）'];
+    for (const [index, client] of clients.entries()) {
+      assert.ok(client.getInstructions()?.startsWith(`读写用户自己的 ${owners[index]}。`));
+      const { tools } = await client.listTools();
+      for (const name of ['search_messages', 'check_connection', 'create_draft', 'send_message']) assert.ok(tools.find((tool) => tool.name === name)?.description?.includes(owners[index]!), name);
+    }
+
+    // 凭据只能在自己的地址上用
+    const tokens = boxes.map(({ browser }) => browser.saved!.access_token);
+    const usable = await Promise.all(tokens.map((token) => Promise.all(urls.map((url) => ping(`${url}/mcp`, token)))));
+    assert.deepEqual(usable, [[200, 401, 401], [401, 200, 401], [401, 401, 200]]);
+
+    // 每个邮箱只看到自己的信；编号拿到别的邮箱去用，一定被拦下
+    const found = await Promise.all(clients.map(async (client) => textOf(await client.callTool({ name: 'search_messages', arguments: {} }))));
+    assert.deepEqual(found.map((text) => /1\. (\S+)/.exec(text)?.[1]), ['明天开会', '装修方案', '报销单']);
+    for (const [index, text] of found.entries()) assert.ok(text.startsWith(`在 ${owners[index]}的「收件箱」：1 封`), text.slice(0, 60));
+    const ids = found.map((text) => /id: (\S+)/.exec(text)![1]!);
+    assert.equal(ids[1]!.split('.').slice(1).join('.'), ids[2]!.split('.').slice(1).join('.'), '两个 163 邮箱的编号只差一个标记');
+    for (const [from, id] of ids.entries()) {
+      for (const [to, client] of clients.entries()) {
+        const answer = textOf(await client.callTool({ name: 'get_message', arguments: { id } }));
+        assert.match(answer, from === to ? /邮件原文/ : new RegExp(`^这是另一个邮箱的邮件编号，不能用在 ${owners[to]}里`), `${from} → ${to}`);
+      }
+    }
+    const trashed = textOf(await clients[1]!.callTool({ name: 'trash_messages', arguments: { ids: [ids[2]!] } }));
+    assert.match(trashed, /^这是另一个邮箱的邮件编号/);
+    assert.match(textOf(await clients[1]!.callTool({ name: 'search_messages', arguments: {} })), /1\. 装修方案/, '没有误删');
+
+    // 用哪个邮箱发，就从哪个地址出去，结果里也写明
+    const sent = textOf(await clients[2]!.callTool({ name: 'send_message', arguments: { to: ['a@example.com'], subject: '你好', body: '在吗' } }));
+    assert.match(sent, /^已从 second@163\.com 发出。/);
+    assert.deepEqual([netease.sent.at(-1)!.from, /^From: .*$/m.exec(netease.sent.at(-1)!.raw.toString())?.[0].trim()], ['second@163.com', 'From: second@163.com']);
+    await Promise.all(clients.map((client) => client.close()));
+  });
+
+  it('第 2 到第 9 个各有各的地址；别的数字不算', async () => {
+    const read = async (path: string): Promise<Record<string, unknown>> => (await (await fetch(`${site}${path}`)).json()) as Record<string, unknown>;
+    for (const [path, name] of [['/163/2', '163 邮箱 2'], ['/163/9', '163 邮箱 9'], ['/3', 'QQ 邮箱 3']] as const) {
+      const own = `${site}${path}`;
+      const response = await fetch(`${own}/mcp`, { method: 'POST', body: '{}' });
+      assert.deepEqual([response.status, response.headers.get('www-authenticate')], [401, `Bearer resource_metadata="${site}/.well-known/oauth-protected-resource${path}/mcp"`]);
+      for (const place of [`/.well-known/oauth-protected-resource${path}/mcp`, `${path}/.well-known/oauth-protected-resource/mcp`]) {
+        assert.deepEqual(await read(place), { resource: `${own}/mcp`, resource_name: name, authorization_servers: [own], bearer_methods_supported: ['header'] }, place);
+      }
+      for (const place of [`/.well-known/oauth-authorization-server${path}`, `${path}/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration${path}`]) {
+        const { issuer, authorization_endpoint, token_endpoint, registration_endpoint } = await read(place);
+        assert.deepEqual([issuer, authorization_endpoint, token_endpoint, registration_endpoint], [own, `${own}/authorize`, `${own}/token`, `${own}/register`], place);
+      }
+    }
+    for (const path of ['/163/0/mcp', '/163/1/mcp', '/163/10/mcp', '/163/22/mcp', '/163/2x/mcp', '/163/2/2/mcp', '/1/mcp', '/10/mcp', '/163/1', '/0']) {
+      assert.equal((await fetch(`${site}${path}`, { method: 'POST', body: '{}' })).status, 404, path);
+    }
+  });
+
+  it('第二个邮箱的说明页：名字和地址都是它自己的，从第一个的页面能点过来', async () => {
+    const [first, second, last, qq] = await Promise.all([base, `${base}/2`, `${base}/9`, `${site}/2`].map(async (url) => (await fetch(url)).text()));
+    assert.match(first!, /还有别的 163 邮箱？一个地址只连一个邮箱，<a href="\/163\/2">第 2 个用这个地址<\/a>。/);
+    assert.ok(second!.includes(`id="url">${base}/2/mcp<`));
+    assert.match(second!, /<h1>163 邮箱连接器<span class="whole">（第 2 个）<\/span><\/h1>[\s\S]*<a href="\/163\/3">第 3 个用这个地址<\/a>[\s\S]*名字填「163 邮箱 2」[\s\S]*弹出「连接第 2 个 163 邮箱」的页面[\s\S]*「检查一下 163 邮箱 2 连上了吗」[\s\S]*名字填 <code>163-mail-2<\/code>/);
+    assert.match(second!, /<a href="\/163" aria-current="true">163 邮箱<\/a>/);
+    assert.doesNotMatch(last!, /个用这个地址/);
+    assert.match(qq!, /<h1>QQ 邮箱连接器<span class="whole">（第 2 个）<\/span><\/h1>[\s\S]*名字填 <code>qq-mail-2<\/code>/);
+    assert.deepEqual([first, second, last, qq].map((page) => page!.includes('plugin.zip')), [false, false, false, false], '插件里写死了第一个 QQ 邮箱的地址');
+    assert.equal((await fetch(`${site}/2/plugin.zip`)).status, 404);
+  });
+
   it('填错时说的是 163 邮箱；QQ 邮箱的地址不会拿去登录', async () => {
     const { page } = await openConsent(`${base}/mcp`);
     const logins = [env.proxy.logins, netease.proxy.logins];
@@ -403,10 +485,17 @@ describe('授权页', () => {
 
   it('开放直接发送时，也会验证能不能登录发信服务器', async () => {
     const { page } = await openConsent(`${base}/mcp`);
-    // 测试用的发信服务器只认识 tester，收信服务器两个都认识
-    const response = await submit(base, page, { address: 'second@foxmail.com', auth_code: 'ponmlkjihgfedcba', send: '1' });
-    assert.equal(response.status, 400);
-    assert.match(warning(await response.text()), /没有接受这个邮箱和授权码/);
+    const answer = (send: string): Promise<Response> => submit(base, page, { address: 'second@foxmail.com', auth_code: 'ponmlkjihgfedcba', send });
+    env.smtp.rejectLogin = true;
+    try {
+      const response = await answer('1');
+      assert.equal(response.status, 400);
+      assert.match(warning(await response.text()), /没有接受这个邮箱和授权码/);
+      assert.equal((await answer('')).status, 303, '不开放发送，就不用登录发信服务器');
+    } finally {
+      env.smtp.rejectLogin = false;
+    }
+    assert.equal((await answer('1')).status, 303);
   });
 });
 

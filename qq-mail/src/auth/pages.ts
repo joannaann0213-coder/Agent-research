@@ -1,5 +1,5 @@
 import { html, type Page, STAMP } from '../http/layout.ts';
-import { listDomains, type Provider } from '../providers.ts';
+import { type Connector, listDomains } from '../providers.ts';
 import { askerOf } from './oauth.ts';
 
 /** 授权页：用户在这里填邮箱、授权码，决定允许对方（Claude、ChatGPT 或本机程序）做什么。 */
@@ -21,9 +21,14 @@ export interface ConsentError {
   serverText?: string;
 }
 
-export function consentPage(options: { provider: Provider; sealedRequest: string; redirectUri: string; host: string; form: ConsentForm; error?: ConsentError | undefined }): Page {
-  const { provider, sealedRequest, redirectUri, host, form, error } = options;
+/** 授权页的标题。连好几个时写明是第几个，免得填错。 */
+export const consentTitle = ({ provider, number }: Connector): string => (number === 1 ? `连接 ${provider.name}` : `连接第 ${number} 个 ${provider.name}`);
+
+export function consentPage(options: { connector: Connector; sealedRequest: string; redirectUri: string; host: string; form: ConsentForm; error?: ConsentError | undefined }): Page {
+  const { connector, sealedRequest, redirectUri, host, form, error } = options;
+  const { provider } = connector;
   const { name } = provider;
+  const title = consentTitle(connector);
   const target = new URL(redirectUri);
   const asker = askerOf(redirectUri);
   // 前后的空格是中文和英文名字之间的间隔
@@ -37,14 +42,14 @@ export function consentPage(options: { provider: Provider; sealedRequest: string
       : `<p class="asker">请求来自 <b>${html(target.hostname)}</b>。只有你刚才在${app}里点了「连接」，才继续填写；别人发来的链接不要填。</p>`;
 
   return {
-    title: `连接 ${name}`,
+    title,
     status: error ? 400 : 200,
     leavesSite: true,
     body: `<main><div class="letter"><div class="inner">
-<header><div><h1>连接 ${name}</h1><p>连上以后，在${app}里说一句话，就能查信、读信、写草稿。</p></div>${STAMP}</header>
+<header><div><h1>${title}</h1><p>连上以后，在${app}里说一句话，就能查信、读信、写草稿。</p></div>${STAMP}</header>
 ${source}
 ${error ? failure(error, name) : ''}
-<form method="post" action="${provider.base}/authorize" id="form" autocomplete="off">
+<form method="post" action="${connector.path}/authorize" id="form" autocomplete="off">
 <input type="hidden" name="request" value="${html(sealedRequest)}">
 <input type="hidden" name="time_zone" id="zone" value="">
 <div class="field">

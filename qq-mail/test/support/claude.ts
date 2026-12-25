@@ -48,9 +48,9 @@ export async function openConsent(url: string, browser = new Browser()): Promise
   return { browser, page: await response.text(), response, client };
 }
 
-/** 填好授权页并提交。base 是连接器的网址：QQ 邮箱的就是网站本身，163 邮箱的末尾有 /163。 */
+/** 填好授权页并提交。base 是连接器的网址：QQ 邮箱的就是网站本身，163 邮箱的在 /163 下面。 */
 export async function submit(base: string, page: string, fields: Record<string, string>, headers: Record<string, string> = {}): Promise<Response> {
-  const address = base.endsWith('/163') ? TEST_USER_163 : TEST_USER;
+  const address = new URL(base).pathname.startsWith('/163') ? TEST_USER_163 : TEST_USER;
   return await fetch(`${base}/authorize`, {
     method: 'POST',
     redirect: 'manual',

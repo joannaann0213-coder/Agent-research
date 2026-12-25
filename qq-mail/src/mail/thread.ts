@@ -3,7 +3,7 @@ import { LIMITS } from '../constants.ts';
 import { baseSubject, hasAnswerPrefix, type Headers, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
 import { ShownText, splitHistory } from '../mime/text.ts';
 import { hasHeaders, messageDate, requireHeaders } from './body.ts';
-import { openFolder, providerOf } from './client.ts';
+import { openFolder, ownerOf } from './client.ts';
 import { type Folder, folderByPath, folderByRole } from './folders.ts';
 import { decodeId, messageGone, openMessageFolder, validityOf } from './ids.ts';
 import { loadBody, type LoadedMessage } from './read.ts';
@@ -43,7 +43,7 @@ interface Candidate {
  * 所以在收件箱、已发送和它所在的文件夹里，按邮件头的引用关系和主题自己拼。
  */
 export async function loadThread(client: ImapFlow, id: string, options: { self: string; maxMessages?: number }): Promise<Thread> {
-  const ref = decodeId(id, providerOf(client));
+  const ref = decodeId(id, ownerOf(client));
   const mailbox = await openMessageFolder(client, ref, { readOnly: true });
   const message = await client.fetchOne(String(ref.uid), { uid: true, flags: true, internalDate: true, headers: FIELDS }, { uid: true });
   if (!message || message.uid !== ref.uid) throw messageGone();
