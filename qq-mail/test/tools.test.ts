@@ -65,7 +65,7 @@ describe('工具清单', () => {
   it('每个工具都有中文标题、说明和读写标注，参数都有说明', async () => {
     const { tools } = await (await connect()).listTools();
     assert.deepEqual(tools.map((tool) => tool.name), [
-      'search_messages', 'get_message', 'get_thread', 'get_attachment', 'list_folders', 'save_attachment',
+      'search_messages', 'get_message', 'get_thread', 'get_attachment', 'list_folders', 'check_connection', 'save_attachment',
       'create_draft', 'update_draft', 'mark_messages', 'move_messages', 'trash_messages', 'send_message', 'send_draft',
     ]);
     for (const tool of tools) {
@@ -82,7 +82,7 @@ describe('工具清单', () => {
   it('没开放的权限连工具都看不到', async () => {
     const readOnly = await connect({ permissions: { organize: false, send: false }, saveAttachment: undefined } as Partial<ServerContext>);
     const { tools } = await readOnly.listTools();
-    assert.deepEqual(tools.map((tool) => tool.name), ['search_messages', 'get_message', 'get_thread', 'get_attachment', 'list_folders']);
+    assert.deepEqual(tools.map((tool) => tool.name), ['search_messages', 'get_message', 'get_thread', 'get_attachment', 'list_folders', 'check_connection']);
     const { isError } = await call(readOnly, 'send_message', { to: ['a@qq.com'], subject: 'x', body: 'x' });
     assert.equal(isError, true);
     assert.equal(env.sent.length, 0);

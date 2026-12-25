@@ -61,7 +61,8 @@ export async function sendDraft(pool: MailPool, account: MailAccount, id: string
     await requireDraft(client, ref, await folderByRole(client, 'drafts'));
     await openMessageFolder(client, ref, { readOnly: true });
     const message = await client.fetchOne(String(ref.uid), { uid: true, source: true }, { uid: true });
-    if (!message || !message.source) throw messageGone();
+    if (!message) throw messageGone();
+    if (!message.source?.length) throw new MailError('mail_error', '这封草稿的内容没有下载成功，所以没有发出。请再试一次。');
     return message.source;
   });
 

@@ -24,10 +24,17 @@ export function decodeId(id: string): MessageRef {
   return { folder, uidValidity: match[2]!, uid };
 }
 
-/** 打开邮件所在的文件夹，并确认编号仍然有效。 */
+/** 服务器没报编号版本时用这个代替，这时没法核对编号有没有变。 */
+const UNKNOWN_VALIDITY = '0';
+
+/** 文件夹的编号版本。它变了，旧编号就可能指着别的信。 */
+export const validityOf = (mailbox: MailboxObject): string => (/^\d+$/.test(String(mailbox.uidValidity)) ? String(mailbox.uidValidity) : UNKNOWN_VALIDITY);
+
+/** 打开邮件所在的文件夹，并确认编号仍然有效。没法核对时，只读可以放行，改动和删除不行：可能会动到别的信。 */
 export async function openMessageFolder(client: ImapFlow, ref: MessageRef, options: { readOnly: boolean }): Promise<MailboxObject> {
   const mailbox = await openFolder(client, ref.folder, options);
-  if (String(mailbox.uidValidity) !== ref.uidValidity) {
+  const current = validityOf(mailbox);
+  if (current !== ref.uidValidity && !(options.readOnly && current === UNKNOWN_VALIDITY)) {
     throw new MailError('invalid_id', '邮箱里的编号已经变化，这个 id 失效了。请用 search_messages 重新查。');
   }
   return mailbox;

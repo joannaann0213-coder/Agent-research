@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ConnectionOptions } from 'node:tls';
 import { ImapFlow, type MailboxObject } from 'imapflow';
 import { LIMITS, type MailEndpoints, SERVER_NAME, VERSION } from '../constants.ts';
-import { cleanServerText, MailError } from '../errors.ts';
+import { cleanServerText, errorTag, MailError } from '../errors.ts';
 
 /** 一个已经授权的邮箱。授权码只在内存里用，不写日志、不落盘。 */
 export interface MailAccount {
@@ -18,6 +18,8 @@ const IDLE_CLOSE_MS = 50_000;
 const HEALTH_CHECK_AFTER_MS = 10_000;
 const HEALTH_CHECK_TIMEOUT_MS = 4_000;
 const WAIT_FOR_CONNECTION_MS = 20_000;
+/** 很快就断开的才换一个连接重来。等了很久才断的，再等一遍就超过 Claude 愿意等的时间了。 */
+const RETRY_WITHIN_MS = 15_000;
 /** 登录失败后短时间内不再用同一个授权码去试，免得账号被 QQ 限制登录。 */
 const AUTH_FAILURE_MEMORY_MS = 30_000;
 
@@ -37,7 +39,11 @@ interface Slot {
 export interface PoolOptions {
   endpoints: MailEndpoints;
   tls?: ConnectionOptions;
+  /** 连不上服务器时给用户的建议。默认是检查网络。 */
+  networkAdvice?: string;
 }
+
+const CHECK_NETWORK = '请检查网络，稍后再试。';
 
 /**
  * IMAP 连接池。QQ 邮箱会限制频繁登录，所以同一个邮箱的连续操作共用连接；
@@ -46,6 +52,7 @@ export interface PoolOptions {
 export class MailPool {
   readonly endpoints: MailEndpoints;
   readonly tls: ConnectionOptions | undefined;
+  private readonly networkAdvice: string;
   private readonly slots = new Map<string, Slot>();
   private readonly failures = new Map<string, { error: MailError; until: number }>();
   private total = 0;
@@ -53,6 +60,7 @@ export class MailPool {
   constructor(options: PoolOptions) {
     this.endpoints = options.endpoints;
     this.tls = options.tls;
+    this.networkAdvice = options.networkAdvice ?? CHECK_NETWORK;
   }
 
   /**
@@ -61,6 +69,7 @@ export class MailPool {
    */
   async run<T>(account: MailAccount, options: { readOnly: boolean }, action: (client: ImapFlow) => Promise<T>): Promise<T> {
     for (;;) {
+      const started = Date.now();
       const { entry, reused } = await this.acquire(account, { check: !options.readOnly });
       try {
         const result = await action(entry.client);
@@ -72,7 +81,7 @@ export class MailPool {
           throw toMailError(error);
         }
         this.discard(entry);
-        if (options.readOnly && reused && isConnectionLost(error)) continue;
+        if (options.readOnly && reused && isConnectionLost(error) && Date.now() - started < RETRY_WITHIN_MS) continue;
         throw toMailError(error);
       }
     }
@@ -170,7 +179,7 @@ export class MailPool {
       return client;
     } catch (error) {
       client.close();
-      const mapped = toMailError(error);
+      const mapped = toMailError(error, this.networkAdvice);
       if (mapped.code === 'auth_failed') {
         if (this.failures.size > 1000) this.failures.clear();
         this.failures.set(keyOf(account), { error: mapped, until: Date.now() + AUTH_FAILURE_MEMORY_MS });
@@ -316,18 +325,20 @@ function isConnectionLost(error: unknown): boolean {
 }
 
 /** 把底层错误翻译成用户看得懂、知道下一步该做什么的说法。 */
-export function toMailError(error: unknown): MailError {
+export function toMailError(error: unknown, networkAdvice = CHECK_NETWORK): MailError {
   if (error instanceof MailError) return error;
   const details = (error ?? {}) as ServerError;
   const code = details.code ?? '';
-  const serverText = cleanServerText(details.responseText ?? (typeof details.response === 'string' ? details.response : ''));
+  // 没说原因的回答只有编号和「NO」，去掉以后就是空的
+  const bare = typeof details.response === 'string' ? details.response.replace(/^\S+ (?:NO|BAD)\b/, '') : '';
+  const serverText = cleanServerText(details.responseText ?? bare);
   if (details.authenticationFailed) return authFailed(serverText, error);
   if (details.mailboxMissing) return new MailError('folder_not_found', '找不到这个文件夹，可能已经改名或删除。', { cause: error });
   if (code.startsWith('CERT_') || code.includes('CERT') || details.tlsFailed) {
     return new MailError('unreachable', `和邮件服务器建立加密连接失败（${cleanServerText(code || 'TLS', 60)}）。请检查网络或代理设置。`, { cause: error });
   }
   if (UNREACHABLE_CODES.has(code)) {
-    return new MailError('unreachable', `连不上邮件服务器（${cleanServerText(code, 60)}）。请检查网络，稍后再试。`, { cause: error });
+    return new MailError('unreachable', `连不上邮件服务器（${cleanServerText(code, 60)}）。${networkAdvice}`, { cause: error });
   }
   if (code === 'LiteralTooLarge' || code === 'ResponseTooLarge') {
     return new MailError('too_large', '这封邮件太大，读不了。请到网页版或手机 App 查看。', { cause: error });
@@ -335,7 +346,8 @@ export function toMailError(error: unknown): MailError {
   if (LOST_CODES.has(code) || code === 'LockTimeout') {
     return new MailError('timeout', '和邮件服务器的连接中断了，请再试一次。', { cause: error });
   }
-  return new MailError('mail_error', `邮件服务器没有完成这个操作${serverText ? `：${serverText}` : '，请稍后再试。'}`, { cause: error });
+  if (serverText) return new MailError('mail_error', `邮件服务器没有完成这个操作：${serverText}`, { cause: error });
+  return new MailError('mail_error', `这个操作没有完成，请再试一次。如果一直这样，请把这个代号告诉开发者：${VERSION} ${errorTag(error)}`, { cause: error });
 }
 
 export function authFailed(serverText: string, cause?: unknown): MailError {

@@ -2,10 +2,10 @@ import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import { LIMITS } from '../constants.ts';
 import { baseSubject, hasAnswerPrefix, type Headers, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
 import { ShownText, splitHistory } from '../mime/text.ts';
-import { messageDate } from './body.ts';
+import { hasHeaders, messageDate, requireHeaders } from './body.ts';
 import { openFolder } from './client.ts';
 import { type Folder, folderByPath, folderByRole } from './folders.ts';
-import { decodeId, messageGone, openMessageFolder } from './ids.ts';
+import { decodeId, messageGone, openMessageFolder, validityOf } from './ids.ts';
 import { loadBody, type LoadedMessage } from './read.ts';
 
 export interface ThreadMessage extends LoadedMessage {
@@ -18,6 +18,8 @@ export interface Thread {
   messages: ThreadMessage[];
   /** 对话太长时，没有列出的较早邮件数量。 */
   omitted: number;
+  /** 这些文件夹里有邮件没能读出来，对话可能没列全。 */
+  unreadable: string[];
 }
 
 const FIELDS = ['subject', 'from', 'to', 'cc', 'bcc', 'reply-to', 'date', 'message-id', 'in-reply-to', 'references'];
@@ -45,11 +47,13 @@ export async function loadThread(client: ImapFlow, id: string, options: { self: 
   const mailbox = await openMessageFolder(client, ref, { readOnly: true });
   const message = await client.fetchOne(String(ref.uid), { uid: true, flags: true, internalDate: true, headers: FIELDS }, { uid: true });
   if (!message || message.uid !== ref.uid) throw messageGone();
+  requireHeaders(message);
   const own = await folderByPath(client, ref.folder);
   const base = toCandidate(own, ref.uidValidity, message);
 
   const folders = [own, await folderByRole(client, 'inbox'), await folderByRole(client, 'sent')].filter((folder, index, list): folder is Folder => folder !== undefined && list.findIndex((item) => item?.path === folder.path) === index);
   const candidates: Candidate[] = [base];
+  const unreadable: string[] = [];
   for (const folder of folders) {
     const opened = folder === own ? mailbox : await openFolder(client, folder.path, { readOnly: true });
     if (opened.exists === 0) continue;
@@ -58,10 +62,9 @@ export async function loadThread(client: ImapFlow, id: string, options: { self: 
     const high = Math.min(opened.exists, Math.max(center + half, LIMITS.threadScanPerFolder));
     const low = Math.max(1, high - LIMITS.threadScanPerFolder + 1);
     const messages = await client.fetchAll(`${low}:${high}`, { uid: true, flags: true, internalDate: true, headers: FIELDS });
-    for (const item of messages) {
-      if (item.headers === undefined || (folder === own && item.uid === ref.uid)) continue;
-      candidates.push(toCandidate(folder, String(opened.uidValidity), item));
-    }
+    const usable = messages.filter((item) => item.uid > 0 && hasHeaders(item));
+    if (new Set(usable.map((item) => item.seq)).size < high - low + 1) unreadable.push(folder.label);
+    for (const item of usable) if (folder !== own || item.uid !== ref.uid) candidates.push(toCandidate(folder, validityOf(opened), item));
   }
 
   const linked = link(base, candidates, options.self.toLowerCase());
@@ -100,7 +103,7 @@ export async function loadThread(client: ImapFlow, id: string, options: { self: 
     messages.push({ ...message, text: historyRemoved ? own : message.text, historyRemoved });
     shown.add(message.text);
   }
-  return { subject: baseSubject(base.subject) || base.subject, messages, omitted: linked.length - chosen.length };
+  return { subject: baseSubject(base.subject) || base.subject, messages, omitted: linked.length - chosen.length, unreadable };
 }
 
 function toCandidate(folder: Folder, uidValidity: string, message: FetchMessageObject): Candidate {

@@ -39,3 +39,14 @@ export function cleanServerText(value: unknown, max = 200): string {
     .trim();
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
+
+/**
+ * 意外错误的代号，比如「TypeError index.mjs:4123」：错误类型、代码、执行的命令、出错位置。
+ * 用户不用看懂，发回来开发者就能找到原因。不含邮件内容、授权码和本机路径。
+ */
+export function errorTag(error: unknown): string {
+  const source = ((error instanceof MailError ? error.cause : undefined) ?? error ?? {}) as Record<string, unknown>;
+  const command = /\b(?:UID )?[A-Z]{3,12}\b/.exec(String(source.executedCommand ?? ''))?.[0];
+  const place = /([\w.-]+\.[cm]?[jt]s:\d+):\d+\)?$/m.exec(String(source.stack ?? ''))?.[1];
+  return cleanServerText([source.name, source.code ?? source.responseStatus, command, place].filter(Boolean).join(' '), 80) || '未知';
+}

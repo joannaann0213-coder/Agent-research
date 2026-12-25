@@ -2,12 +2,12 @@ import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import { LIMITS } from '../constants.ts';
 import { MailError } from '../errors.ts';
 import { type Headers, headerAddresses, headerText, type MailAddress, parseHeaders } from '../mime/headers.ts';
-import { describeLayout, type MessageLayout } from '../mime/structure.ts';
+import { describeLayout, isEmptyLayout, type MessageLayout } from '../mime/structure.ts';
 import { foldForMatch, oneLine, splitHistory, truncate } from '../mime/text.ts';
-import { fetchParts, messageDate, type PartRequest, renderSection } from './body.ts';
+import { fetchParts, hasHeaders, messageDate, type PartRequest, renderSection } from './body.ts';
 import { openFolder } from './client.ts';
 import { type Folder, folderByPath, listFolders, resolveFolder, searchableFolders } from './folders.ts';
-import { encodeId } from './ids.ts';
+import { encodeId, validityOf } from './ids.ts';
 import { parseDate } from './time.ts';
 
 /**
@@ -46,7 +46,8 @@ export interface SearchHit {
   unread: boolean;
   starred: boolean;
   answered: boolean;
-  attachments: string[];
+  /** 服务器没给出结构信息时是 null：不知道有没有附件。 */
+  attachments: string[] | null;
   snippet: string;
 }
 
@@ -55,6 +56,8 @@ export interface SearchResult {
   folders: Folder[];
   criteria: SearchCriteria;
   scanned: number;
+  /** 服务器没给出信头或结构，没法判断的邮件数量。不能当作「没有」。 */
+  unreadable: number;
   /** 所有文件夹都翻到头了。 */
   complete: boolean;
   /** 没翻完时，已经翻到的最早时间。 */
@@ -78,6 +81,7 @@ interface Found {
   message: FetchMessageObject;
   headers: Headers;
   date: Date | null;
+  /** 还没取，或者服务器没给出可用的结构信息时是 null。 */
   layout: MessageLayout | null;
 }
 
@@ -92,6 +96,7 @@ interface Budget {
   deadline: number;
   remaining: number;
   scanned: number;
+  unreadable: number;
 }
 
 export async function searchMessages(
@@ -113,6 +118,7 @@ export async function searchMessages(
     deadline: Date.now() + LIMITS.searchDeadlineMs,
     remaining: criteria.searchBody && filter.terms.length > 0 ? LIMITS.searchMaxScannedWithBody : LIMITS.searchMaxScanned,
     scanned: 0,
+    unreadable: 0,
   };
   const scans = folders.map((folder) => new FolderScan(client, folder, criteria, filter, resume?.positions.get(folder.path) ?? null, limit));
 
@@ -145,6 +151,7 @@ export async function searchMessages(
     folders,
     criteria,
     scanned: budget.scanned,
+    unreadable: budget.unreadable,
     complete: open.length === 0,
     reached: reached.length > 0 ? new Date(Math.max(...reached)) : null,
     cursor: open.length === 0 ? null : encodeCursor(criteria, open),
@@ -223,9 +230,11 @@ class FolderScan {
     budget.scanned += batch.length;
 
     const wanted = new Set(batch);
-    const found: Found[] = messages
-      // 服务器可能顺带报告别的邮件的变化，那些没有信头
-      .filter((message) => wanted.has(message.seq) && message.uid > 0 && message.headers !== undefined && message.uid < (this.lowest?.uid ?? Number.POSITIVE_INFINITY))
+    // 服务器可能顺带报告别的邮件的变化，那些没有信头
+    const usable = messages.filter((message) => wanted.has(message.seq) && message.uid > 0 && hasHeaders(message));
+    budget.unreadable += batch.length - new Set(usable.map((message) => message.seq)).size;
+    const found: Found[] = usable
+      .filter((message) => message.uid < (this.lowest?.uid ?? Number.POSITIVE_INFINITY))
       .sort((a, b) => b.seq - a.seq)
       .map((message) => {
         const headers = parseHeaders(message.headers);
@@ -235,7 +244,7 @@ class FolderScan {
     this.lowest = { uid: Math.min(last?.message.uid ?? Number.MAX_SAFE_INTEGER, this.lowest?.uid ?? this.start?.uid ?? 0xffffffff), seq: batch.at(-1)! };
     if (last?.date) this.reached = last.date.getTime();
 
-    this.buffer.push(...(await this.select(found)));
+    this.buffer.push(...(await this.select(found, budget)));
   }
 
   private batchSize(): number {
@@ -248,7 +257,7 @@ class FolderScan {
 
   private async open(): Promise<void> {
     const mailbox = await openFolder(this.client, this.folder.path, { readOnly: true });
-    this.uidValidity = String(mailbox.uidValidity);
+    this.uidValidity = validityOf(mailbox);
     let top = mailbox.exists;
     if (this.start) {
       if (this.start.uidValidity !== this.uidValidity) throw new MailError('invalid_input', '邮箱内容有变化，cursor 失效了。请重新搜索。');
@@ -323,7 +332,7 @@ class FolderScan {
     return seqs;
   }
 
-  private async select(found: Found[]): Promise<Found[]> {
+  private async select(found: Found[], budget: Budget): Promise<Found[]> {
     const { criteria, filter } = this;
     const candidates = found.filter((item) => matchesHeaders(item, criteria, filter));
     const byBody = criteria.searchBody && filter.terms.length > 0;
@@ -331,18 +340,24 @@ class FolderScan {
     if (selected.length === 0 || (criteria.hasAttachment === null && !byBody)) return selected;
 
     await loadLayouts(this.client, selected);
-    if (criteria.hasAttachment !== null) selected = selected.filter((item) => (item.layout?.attachments.length ?? 0) > 0 === criteria.hasAttachment);
+    if (criteria.hasAttachment !== null) {
+      budget.unreadable += selected.filter((item) => item.layout === null).length;
+      selected = selected.filter((item) => item.layout !== null && item.layout.attachments.length > 0 === criteria.hasAttachment);
+    }
     if (!byBody) return selected;
 
     // 已经开始看的这一批要看完，时间不够也不能半途停下：翻过去的邮件不会再回头看
     const needBody = selected.filter((item) => !matchesTerms(filter.terms, headerHaystack(item.headers)));
+    budget.unreadable += needBody.filter((item) => item.layout === null).length;
     const contents = await fetchParts(this.client, new Map(needBody.map((item) => [item.message.uid, textRequests(item.layout, LIMITS.bodySearchFetchBytes, LIMITS.bodySearchFetchBytes)])));
     return selected.filter((item) => {
       if (!needBody.includes(item)) return true;
-      const parts = contents.get(item.message.uid);
-      if (!parts) return false;
-      const text = (item.layout?.sections ?? []).slice(0, 3).map((section) => renderSection(section, parts, { partial: true }).text).join('\n');
-      return matchesTerms(filter.terms, `${headerHaystack(item.headers)} ${foldForMatch(text)}`);
+      const parts = contents.get(item.message.uid) ?? new Map<string, Buffer>();
+      const sections = (item.layout?.sections ?? []).slice(0, 3).map((section) => renderSection(section, parts, { partial: true }));
+      const matched = matchesTerms(filter.terms, `${headerHaystack(item.headers)} ${foldForMatch(sections.map((section) => section.text).join('\n'))}`);
+      // 正文没取全时，不能肯定里面没有这个词
+      if (!matched && sections.some((section) => section.lost)) budget.unreadable++;
+      return matched;
     });
   }
 }
@@ -423,13 +438,16 @@ async function loadLayouts(client: ImapFlow, items: Found[]): Promise<void> {
   if (missing.length === 0) return;
   const structures = await client.fetchAll(missing.map((item) => item.message.uid).join(','), { uid: true, bodyStructure: true }, { uid: true });
   const byUid = new Map(structures.filter((message) => message.bodyStructure).map((message) => [message.uid, message.bodyStructure]));
-  for (const item of missing) item.layout = describeLayout(byUid.get(item.message.uid));
+  for (const item of missing) {
+    const layout = describeLayout(byUid.get(item.message.uid));
+    item.layout = isEmptyLayout(layout) ? null : layout;
+  }
 }
 
 /** 预览和正文搜索只看前几段；网页版开头常有大段样式，所以多取一些。 */
-function textRequests(layout: MessageLayout | null, htmlBytes: number, plainBytes: number): PartRequest[] {
+function textRequests(layout: MessageLayout | null, htmlBytes: number, plainBytes: number, sections = 3): PartRequest[] {
   const requests: PartRequest[] = [];
-  for (const section of (layout?.sections ?? []).slice(0, 3)) {
+  for (const section of (layout?.sections ?? []).slice(0, sections)) {
     if (section.html) requests.push({ key: section.html.part, maxLength: htmlBytes });
     if (section.plain) requests.push({ key: section.plain.part, maxLength: plainBytes });
   }
@@ -443,7 +461,7 @@ async function describe(client: ImapFlow, picked: { scan: FolderScan; found: Fou
     const items = picked.filter((item) => item.scan === scan).map((item) => item.found);
     if (!client.mailbox || client.mailbox.path !== scan.folder.path) await openFolder(client, scan.folder.path, { readOnly: true });
     await loadLayouts(client, items);
-    const requests = new Map(items.map((item) => [item.message.uid, textRequests({ ...item.layout!, sections: item.layout!.sections.slice(0, 1) }, LIMITS.snippetFetchBytes * 5, LIMITS.snippetFetchBytes)]));
+    const requests = new Map(items.map((item) => [item.message.uid, textRequests(item.layout, LIMITS.snippetFetchBytes * 5, LIMITS.snippetFetchBytes, 1)]));
     const contents = await fetchParts(client, requests);
     for (const item of items) {
       const section = item.layout?.sections[0];
@@ -464,7 +482,7 @@ async function describe(client: ImapFlow, picked: { scan: FolderScan; found: Fou
       unread: !flags.has('\\Seen'),
       starred: flags.has('\\Flagged'),
       answered: flags.has('\\Answered'),
-      attachments: (found.layout?.attachments ?? []).map((part) => part.filename),
+      attachments: found.layout ? found.layout.attachments.map((part) => part.filename) : null,
       snippet: snippets.get(found) ?? '',
     };
   });

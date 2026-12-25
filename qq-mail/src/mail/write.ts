@@ -20,7 +20,7 @@ import { draftRecipients, parseRecipients } from '../mime/recipients.ts';
 import { draftHistory } from '../mime/text.ts';
 import { type MailAccount, openFolder, toMailError } from './client.ts';
 import { type Folder, folderByRole, resolveFolder } from './folders.ts';
-import { decodeId, encodeId, groupByFolder, type MessageRef, openMessageFolder } from './ids.ts';
+import { decodeId, encodeId, groupByFolder, type MessageRef, openMessageFolder, validityOf } from './ids.ts';
 import { downloadParts, loadMessage, toOriginal } from './read.ts';
 
 export interface ComposeRequest {
@@ -42,6 +42,8 @@ export interface PreparedMessage {
   original: MessageRef | null;
 }
 
+const incomplete = (result: string): MailError => new MailError('mail_error', `原邮件的内容没有下载成功，所以${result}。请再试一次。`);
+
 /** 把要写的内容整理成一封完整的邮件：补全收件人、主题、引用原文和附件。 */
 export async function prepareMessage(client: ImapFlow, account: MailAccount, request: ComposeRequest): Promise<PreparedMessage> {
   if (request.replyTo && request.forward) throw new MailError('invalid_input', '回复和转发只能选一个。');
@@ -59,6 +61,7 @@ export async function prepareMessage(client: ImapFlow, account: MailAccount, req
 
   if (request.replyTo) {
     const loaded = await loadMessage(client, request.replyTo);
+    if (loaded.missing) throw incomplete('没有写回复');
     const original = toOriginal(loaded);
     const chinese = isChineseContext(own, original.subject, original.text.slice(0, 500));
     const suggested = replyRecipients(original, account.address, request.replyAll ?? false);
@@ -77,6 +80,7 @@ export async function prepareMessage(client: ImapFlow, account: MailAccount, req
   if (request.forward) {
     const loaded = await loadMessage(client, request.forward, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
     if (loaded.cut) throw new MailError('too_large', '这封邮件的正文太长，没法在这里完整转发。请到网页版或手机 App 转发。');
+    if (loaded.missing) throw incomplete('没有转发');
     const original = toOriginal(loaded);
     const chinese = isChineseContext(own, original.subject, original.text.slice(0, 500));
     if (loaded.attachments.some((item) => item.id.startsWith('raw-'))) throw new MailError('unsupported', '这封邮件的格式不标准，没法连附件一起转发。请到网页版或手机 App 转发。');
@@ -140,6 +144,7 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
   const ref = decodeId(id);
   await requireDraft(client, ref, folder);
   const old = await loadMessage(client, id, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
+  if (old.missing) throw new MailError('mail_error', '这封草稿的内容没有下载成功，所以没有修改。请再试一次。');
   if (old.cut || old.attachments.some((item) => item.id.startsWith('raw-'))) throw new MailError('unsupported', '这封草稿太大或格式特殊，没法在这里修改。请到网页版或手机 App 修改。');
 
   const { history, unsure } = changes.body === undefined ? { history: '', unsure: false } : draftHistory(old.text, old.inReplyTo.length + old.references.length > 0 || hasAnswerPrefix(old.subject));
@@ -228,7 +233,7 @@ export async function findByMessageId(client: ImapFlow, folder: Folder, messageI
   if (mailbox.exists === 0) return null;
   const recent = await client.fetchAll(`${Math.max(1, mailbox.exists - 19)}:${mailbox.exists}`, { uid: true, headers: ['message-id'] });
   const found = recent.reverse().find((item) => parseMessageIds(headerText(parseHeaders(item.headers), 'message-id'))[0] === messageId);
-  return found ? { folder: folder.path, uidValidity: String(mailbox.uidValidity), uid: found.uid } : null;
+  return found ? { folder: folder.path, uidValidity: validityOf(mailbox), uid: found.uid } : null;
 }
 
 /** 彻底删除一封（只用于草稿）。返回有没有真的删掉。 */

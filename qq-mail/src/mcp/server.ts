@@ -5,6 +5,7 @@ import zhCN from 'zod/v4/locales/zh-CN.js';
 import { DISPLAY_NAME, LIMITS, SERVER_NAME, VERSION } from '../constants.ts';
 import { MailError } from '../errors.ts';
 import { viewAttachment } from '../mail/attachment-text.ts';
+import { checkConnection } from '../mail/check.ts';
 import { type MailAccount, type MailPool, toMailError } from '../mail/client.ts';
 import { listFolders } from '../mail/folders.ts';
 import { loadAttachment, loadMessage, pageText } from '../mail/read.ts';
@@ -14,7 +15,7 @@ import { loadThread } from '../mail/thread.ts';
 import { type ChangeResult, type ComposeRequest, markMessages, moveMessages, type MoveResult, saveDraft, updateDraft } from '../mail/write.ts';
 import { formatSize } from '../mime/structure.ts';
 import { oneLine } from '../mime/text.ts';
-import { external, formatFolders, formatMessage, formatOutgoing, formatSearch, formatSent, formatThread } from './format.ts';
+import { external, formatCheck, formatFolders, formatMessage, formatOutgoing, formatSearch, formatSent, formatThread } from './format.ts';
 import type { SaveAttachment } from './save.ts';
 
 config(zhCN());
@@ -239,6 +240,23 @@ export function createMailServer(context: ServerContext): McpServer {
         });
         const allowed = ['读取', permissions.organize ? '写草稿和整理' : '', permissions.send ? '直接发送' : ''].filter(Boolean).join('、');
         return text(`邮箱：${account.address}\n已开放：${allowed}\n\n${formatFolders(folders, counts)}`);
+      }),
+  );
+
+  server.registerTool(
+    'check_connection',
+    {
+      title: '检查连接',
+      description:
+        '检查 QQ 邮箱有没有连上：登录、文件夹、收件箱、读信逐项试一遍，说明哪里有问题、怎么解决。不显示邮件内容，也不改动邮箱。用户刚装好、问有没有连上，或者别的工具连续出错时用，平时不用先检查。',
+      inputSchema: z.strictObject({}),
+      annotations: { title: '检查连接', ...read },
+    },
+    () =>
+      run(async () => {
+        const account = context.account();
+        const check = await checkConnection(pool, account, permissions);
+        return text(formatCheck(check, { ...permissions, timeZone: account.timeZone }));
       }),
   );
 

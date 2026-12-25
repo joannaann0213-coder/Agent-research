@@ -1,4 +1,5 @@
 import type { FetchMessageObject, ImapFlow } from 'imapflow';
+import { MailError } from '../errors.ts';
 import { decodeBytes, decodeTransfer } from '../mime/charset.ts';
 import { type HtmlLink, htmlToText } from '../mime/html.ts';
 import type { BodySection, PartInfo } from '../mime/structure.ts';
@@ -11,16 +12,22 @@ export interface RenderedText {
   hiddenOnly: boolean;
 }
 
+export interface RenderedSection extends RenderedText {
+  /** 有内容却没取到，上面的文字不全。不能当成「没有写」。 */
+  lost: boolean;
+}
+
 /**
  * 把一段正文变成文字。优先用网页版：那才是人在邮箱里看到的样子。
  * 纯文字版常常缺表格和链接，也可能和网页版内容不一致。
  */
-export function renderSection(section: BodySection, parts: Map<string, Buffer>, options: { partial: boolean }): RenderedText {
+export function renderSection(section: BodySection, parts: Map<string, Buffer>, options: { partial: boolean }): RenderedSection {
+  const isLost = (part: PartInfo | undefined): boolean => part !== undefined && part.size > 0 && !parts.get(part.part)?.length;
   const html = section.html ? renderHtml(section.html, parts.get(section.html.part), options.partial) : null;
-  if (html && html.text && !html.hiddenOnly) return html;
+  if (html && html.text && !html.hiddenOnly) return { ...html, lost: false };
   const plain = section.plain ? renderPlain(section.plain, parts.get(section.plain.part), options.partial) : '';
-  if (plain) return { text: plain, links: html?.links ?? [], hiddenOnly: false };
-  return html ?? { text: '', links: [], hiddenOnly: false };
+  if (plain) return { text: plain, links: html?.links ?? [], hiddenOnly: false, lost: isLost(section.html) };
+  return { ...(html ?? { text: '', links: [], hiddenOnly: false }), lost: isLost(section.html) || isLost(section.plain) };
 }
 
 export function decodeText(part: PartInfo, content: Buffer | undefined, partial: boolean): string {
@@ -43,6 +50,14 @@ function renderPlain(part: PartInfo, content: Buffer | undefined, partial: boole
   if (part.flowed) text = unwrapFlowed(text, part.delSp);
   // QQ 邮箱生成的纯文字版里会残留网页的空格写法
   return tidyText(stripInvisible(text.replace(/&nbsp;/g, ' ')));
+}
+
+/** 服务器有没有给出信头。正常的回答至少有一个空行；没给时可能是空的，也可能是 NIL。 */
+export const hasHeaders = (message: FetchMessageObject): boolean => (message.headers?.length ?? 0) > 0;
+
+/** 没有信头就不知道是谁写的、主题是什么，不能当成「没有主题的信」。 */
+export function requireHeaders(message: FetchMessageObject): void {
+  if (!hasHeaders(message)) throw new MailError('mail_error', '这封邮件的主题和收发件人没能读出来，请再试一次。如果一直这样，用 check_connection 检查连接。');
 }
 
 export interface PartRequest {

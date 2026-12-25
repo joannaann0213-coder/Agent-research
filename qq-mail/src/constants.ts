@@ -1,5 +1,5 @@
 /** 版本号：打包时会写进插件清单、桌面扩展清单和 MCP 服务信息。 */
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export const SERVER_NAME = 'qq-mail';
 export const DISPLAY_NAME = 'QQ 邮箱';

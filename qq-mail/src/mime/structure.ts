@@ -36,6 +36,9 @@ interface Leaf {
 
 const MAX_PARTS = 500;
 
+/** 一封信至少有一段正文或一个附件；什么都没有，说明服务器没给出可用的结构信息。 */
+export const isEmptyLayout = (layout: MessageLayout): boolean => layout.sections.length + layout.attachments.length + layout.inlineImages.length === 0;
+
 export function describeLayout(root: MessageStructureObject | undefined): MessageLayout {
   const layout: MessageLayout = { sections: [], attachments: [], inlineImages: [] };
   if (!root) return layout;

@@ -6,9 +6,9 @@ import { decodeTransfer } from '../mime/charset.ts';
 import type { OriginalMessage } from '../mime/compose.ts';
 import { type Headers, headerAddresses, headerText, type MailAddress, parseHeaders, parseMessageIds } from '../mime/headers.ts';
 import { expandLinks, type HtmlLink, htmlToText, textToHtml } from '../mime/html.ts';
-import { decodedSize, describeLayout, type MessageLayout, type PartInfo } from '../mime/structure.ts';
+import { decodedSize, describeLayout, isEmptyLayout, type MessageLayout, type PartInfo } from '../mime/structure.ts';
 import { oneLine, safeCut, stripInvisible, tidyText } from '../mime/text.ts';
-import { decodeText, fetchParts, messageDate, type PartRequest, renderSection } from './body.ts';
+import { decodeText, fetchParts, messageDate, type PartRequest, renderSection, requireHeaders } from './body.ts';
 import { type Folder, folderByPath } from './folders.ts';
 import { decodeId, encodeId, type MessageRef, messageGone, openMessageFolder } from './ids.ts';
 
@@ -46,6 +46,8 @@ export interface LoadedMessage {
   hiddenOnly: boolean;
   /** 正文太大，只取了前面一部分。 */
   cut: boolean;
+  /** 服务器没有给出正文，或者只给了一部分。和「正文是空的」不是一回事。 */
+  missing: boolean;
   html: string;
   attachments: AttachmentInfo[];
   inlineImages: AttachmentInfo[];
@@ -62,6 +64,7 @@ export async function loadMessage(client: ImapFlow, id: string, options: { keepH
   await openMessageFolder(client, ref, { readOnly: true });
   const message = await client.fetchOne(String(ref.uid), { uid: true, flags: true, internalDate: true, headers: HEADER_FIELDS, bodyStructure: true }, { uid: true });
   if (!message || message.uid !== ref.uid) throw messageGone();
+  requireHeaders(message);
   const folder = await folderByPath(client, ref.folder);
   return await loadBody(client, { ref, folder, message }, options);
 }
@@ -110,15 +113,14 @@ export async function loadBody(
     draft: flags.has('\\Draft') || folder.role === 'drafts',
     ...merged,
     cut,
+    missing: false,
     html: options.keepHtml && sections.some((section) => section.html) ? sections.map((section, index) => (section.html ? decodeText(section.html, contents.get(section.html.part), true) : `<div>${textToHtml(rendered[index]!.text)}</div>`)).join('\n') : '',
     attachments: layout.attachments.map(toAttachmentInfo),
     inlineImages: layout.inlineImages.map(toAttachmentInfo),
     layout,
   };
 
-  const expected = sections.reduce((sum, section) => sum + (section.html ?? section.plain)!.size, 0);
-  const structureUseless = sections.length === 0 && layout.attachments.length === 0 && layout.inlineImages.length === 0;
-  if (structureUseless || (contents.size === 0 && expected > 0)) return await loadFromSource(client, loaded, options);
+  if (isEmptyLayout(layout) || rendered.some((section) => section.lost)) return await loadFromSource(client, loaded, options);
   return loaded;
 }
 
@@ -169,10 +171,14 @@ async function fixFilenames(client: ImapFlow, uid: number, layout: MessageLayout
   }
 }
 
-/** 服务器给的结构信息不可用时，下载整封原文自己解析。 */
+/** 结构信息不可用，或者正文没取全时，下载整封原文自己解析。 */
 async function loadFromSource(client: ImapFlow, loaded: LoadedMessage, options: { keepHtml?: boolean }): Promise<LoadedMessage> {
-  const parsed = await parseSource(client, loaded.ref.uid).catch(() => null);
-  if (!parsed) return loaded;
+  const parsed = await parseSource(client, loaded.ref.uid).catch((error: unknown) => {
+    // 连接断了就换一个连接重来，不能当成这封信有问题
+    if (!client.usable) throw error;
+    return null;
+  });
+  if (!parsed) return { ...loaded, missing: true };
   const html = parsed.html ? htmlToText(parsed.html) : null;
   const plain = tidyText(stripInvisible(parsed.text ?? ''));
   const useHtml = html !== null && html.text !== '' && (!html.hiddenOnly || !plain);
@@ -181,21 +187,31 @@ async function loadFromSource(client: ImapFlow, loaded: LoadedMessage, options: 
     text: useHtml ? html.text : plain,
     links: useHtml ? html.links : [],
     hiddenOnly: useHtml && html.hiddenOnly,
+    cut: parsed.cut,
     html: options.keepHtml ? (parsed.html ?? '') : '',
-    attachments: parsed.attachments.map((item, index) => ({
-      id: `${RAW_PREFIX}${index + 1}`,
-      filename: oneLine(item.filename ?? '') || '未命名附件',
-      type: item.mimeType,
-      size: (item.content as ArrayBuffer).byteLength,
-    })),
-    inlineImages: [],
+    // 结构信息可用时，附件还是按原来的编号单独下载
+    ...(isEmptyLayout(loaded.layout) ? { attachments: sourceAttachments(parsed), inlineImages: [] } : {}),
   };
 }
 
-async function parseSource(client: ImapFlow, uid: number): Promise<Awaited<ReturnType<typeof PostalMime.parse>>> {
+/** cut：邮件太大，只下载了前面一部分。 */
+type ParsedSource = Awaited<ReturnType<typeof PostalMime.parse>> & { cut: boolean };
+
+function sourceAttachments(parsed: ParsedSource): AttachmentInfo[] {
+  return parsed.attachments.map((item, index) => ({
+    id: `${RAW_PREFIX}${index + 1}`,
+    filename: oneLine(item.filename ?? '') || '未命名附件',
+    type: item.mimeType,
+    size: (item.content as ArrayBuffer).byteLength,
+  }));
+}
+
+async function parseSource(client: ImapFlow, uid: number): Promise<ParsedSource> {
   const message = await client.fetchOne(String(uid), { uid: true, source: { maxLength: RAW_LIMIT } }, { uid: true });
-  if (!message || !message.source) throw messageGone();
-  return await PostalMime.parse(message.source, { maxNestingDepth: 50, maxRfc822NestingDepth: 3 });
+  if (!message) throw messageGone();
+  const { source } = message;
+  if (!source?.length) throw new MailError('mail_error', '这封邮件的内容没有下载成功，请再试一次。');
+  return { ...(await PostalMime.parse(source, { maxNestingDepth: 50, maxRfc822NestingDepth: 3 })), cut: source.length >= RAW_LIMIT };
 }
 
 export interface AttachmentContent extends AttachmentInfo {
@@ -209,28 +225,32 @@ export async function loadAttachment(client: ImapFlow, id: string, wanted: strin
   const ref = decodeId(id);
   await openMessageFolder(client, ref, { readOnly: true });
   const key = wanted?.trim() ?? '';
-  if (key.startsWith(RAW_PREFIX)) return await loadRawAttachment(client, ref.uid, key, maxBytes);
+  if (key.startsWith(RAW_PREFIX)) return sourceAttachment(await parseSource(client, ref.uid), key, maxBytes);
 
   const message = await client.fetchOne(String(ref.uid), { uid: true, bodyStructure: true }, { uid: true });
   if (!message || message.uid !== ref.uid) throw messageGone();
   const layout = describeLayout(message.bodyStructure);
+  if (isEmptyLayout(layout)) {
+    const parsed = await parseSource(client, ref.uid);
+    return sourceAttachment(parsed, pickAttachment(sourceAttachments(parsed), [], key).id, maxBytes);
+  }
   await fixFilenames(client, ref.uid, layout);
-  const part = pickAttachment(layout, key);
-  const [content] = await downloadParts(client, ref.uid, [part], maxBytes);
+  const wantedId = pickAttachment(layout.attachments.map(toAttachmentInfo), layout.inlineImages.map(toAttachmentInfo), key).id;
+  const [content] = await downloadParts(client, ref.uid, [...layout.attachments, ...layout.inlineImages].filter((part) => part.part === wantedId).slice(0, 1), maxBytes);
   return content!;
 }
 
-function pickAttachment(layout: MessageLayout, key: string): PartInfo {
-  const all = [...layout.attachments, ...layout.inlineImages];
+function pickAttachment(attachments: AttachmentInfo[], images: AttachmentInfo[], key: string): AttachmentInfo {
+  const all = [...attachments, ...images];
   if (all.length === 0) throw new MailError('not_found', '这封邮件没有附件。QQ 邮箱的「超大附件」不在邮件里，而是正文中的下载链接。');
   if (!key) {
-    if (layout.attachments.length === 1) return layout.attachments[0]!;
+    if (attachments.length === 1) return attachments[0]!;
     if (all.length === 1) return all[0]!;
   }
-  const byName = all.filter((part) => part.filename.toLowerCase() === key.toLowerCase());
-  const found = all.find((part) => part.part === key) ?? (byName.length === 1 ? byName[0] : undefined);
+  const byName = all.filter((item) => item.filename.toLowerCase() === key.toLowerCase());
+  const found = all.find((item) => item.id === key) ?? (byName.length === 1 ? byName[0] : undefined);
   if (found) return found;
-  const list = all.slice(0, 30).map((part) => `${part.part}（${part.filename}）`).join('、');
+  const list = all.slice(0, 30).map((item) => `${item.id}（${item.filename}）`).join('、');
   throw new MailError('not_found', `${key ? `没有编号或文件名是「${oneLine(key).slice(0, 60)}」的附件` : '请指明要哪个附件'}。这封邮件的附件：${list}。`);
 }
 
@@ -254,10 +274,10 @@ export async function downloadParts(client: ImapFlow, uid: number, parts: PartIn
   });
 }
 
-async function loadRawAttachment(client: ImapFlow, uid: number, key: string, maxBytes: number): Promise<AttachmentContent> {
-  const parsed = await parseSource(client, uid);
+function sourceAttachment(parsed: ParsedSource, key: string, maxBytes: number): AttachmentContent {
   const item = parsed.attachments[Number(key.slice(RAW_PREFIX.length)) - 1];
   if (!item) throw new MailError('not_found', '找不到这个附件，请用 get_message 重新查看附件编号。');
+  if (parsed.cut) throw new MailError('too_large', '这封邮件太大，附件没法完整下载。请到网页版或手机 App 下载。');
   const content = Buffer.from(item.content as ArrayBuffer);
   if (content.length > maxBytes) throw new MailError('too_large', '附件太大，请到网页版或手机 App 下载。');
   return { id: key, filename: oneLine(item.filename ?? '') || '未命名附件', type: item.mimeType, size: content.length, content };

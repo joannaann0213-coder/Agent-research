@@ -98,6 +98,15 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
     assert.ok(saved.some((message) => message.envelope?.subject === '关掉之前'));
   });
 
+  it('连不上时：电脑上请用户检查网络，云端会话里说明要换个地方用', async () => {
+    const settings = { QQMAIL_ADDRESS: TEST_USER, QQMAIL_AUTH_CODE: TEST_CODE, QQMAIL_IMAP_PORT: '1' };
+    for (const [extra, expected] of [[{}, /✗ 登录：连不上邮件服务器（\w+）。请检查网络，稍后再试。\n/], [{ CLAUDE_CODE_REMOTE: 'true' }, /✗ 登录：连不上邮件服务器（\w+）。现在是 Claude 的云端会话，.*请在自己电脑上的 Claude 里用，或者改用云端连接器。\n/]] as const) {
+      const { client } = await startLocal({ ...settings, ...extra });
+      assert.match(textOf(await client.callTool({ name: 'check_connection', arguments: {} })), expected);
+      await client.close();
+    }
+  });
+
   it('没填设置也能启动，用的时候说明去哪里填', async () => {
     const { client } = await startLocal({ QQMAIL_ADDRESS: '${user_config.address}', QQMAIL_AUTH_CODE: '' });
     assert.ok((await client.listTools()).tools.length > 0);
@@ -162,7 +171,7 @@ describe('清单', () => {
     const manifest = JSON.parse(zip.text('manifest.json') ?? '') as { version: string; name: string; tools: { name: string }[]; server: { entry_point: string } };
     assert.deepEqual([plugin.version, manifest.version], [VERSION, VERSION]);
     assert.ok(zip.names().includes(manifest.server.entry_point));
-    assert.equal(manifest.tools.length, 13);
+    assert.equal(manifest.tools.length, 14);
     for (const file of ['server/index.mjs', 'server/pdf.mjs']) assert.equal(zip.text(file), readFileSync(at(`plugin/${file}`), 'utf8'));
     assert.deepEqual(readFileSync(at('cloud/server/pdf.mjs')), readFileSync(at('plugin/server/pdf.mjs')));
   });

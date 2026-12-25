@@ -40,9 +40,9 @@ export async function deliver(pool: MailPool, account: MailAccount, raw: Buffer,
   );
 }
 
-/** 授权页用：确认这个授权码也能登录发信服务器。 */
+/** 只登录，不发信：确认这个授权码也能用来发信。 */
 export async function verifySmtp(pool: MailPool, account: MailAccount): Promise<void> {
-  await withSmtp<void>(pool, account, (_connection, resolve) => resolve(), (error) => toSendError(error, false));
+  await withSmtp<void>(pool, account, (_connection, resolve) => resolve(), toLoginError);
 }
 
 async function withSmtp<T>(
@@ -86,10 +86,18 @@ async function withSmtp<T>(
   }
 }
 
+const loginRefused = (error: SmtpError): boolean => error.code === 'EAUTH' || error.responseCode === 535;
+
+function toLoginError(error: SmtpError): MailError {
+  const text = cleanServerText(error.response ?? '');
+  if (loginRefused(error)) return authFailed(text, error);
+  return new MailError('unreachable', `连不上发信服务器（${text || cleanServerText(error.code ?? '未知错误', 60)}）。请检查网络，稍后再试。`, { cause: error });
+}
+
 function toSendError(error: SmtpError, bodyStarted: boolean): MailError {
   const text = cleanServerText(error.response ?? '');
   const detail = text ? `（${text}）` : '';
-  if (error.code === 'EAUTH' || error.responseCode === 535) return authFailed(text, error);
+  if (loginRefused(error)) return authFailed(text, error);
   if (error.command === 'RCPT TO') {
     const who = (error.rejected ?? []).slice(0, 5).map((address) => oneLine(String(address)).slice(0, 80)).join('、');
     return new MailError('rejected', `没有发出去：服务器不接受收件人${who ? `「${who}」` : ''}${detail}。请核对地址。`, { cause: error });

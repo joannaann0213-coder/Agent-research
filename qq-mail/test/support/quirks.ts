@@ -23,6 +23,13 @@ export interface QuirkOptions {
   dropAfterCommands: number | null;
   /** 服务器每次回答都慢这么多毫秒。 */
   delayMs: number;
+  /**
+   * 不把符合的命令交给后端，直接这样回答，比如「NO system busy」「OK done」（什么都不给）。
+   * data 是先给出的内容，要自带「* 」；answer 写空就一直不回答。
+   */
+  intercept: { command: RegExp; answer: string; data?: string } | null;
+  /** 改写服务器的回答，模拟意料之外的格式。 */
+  rewrite: ((line: string) => string) | null;
 }
 
 export interface QuirkProxy {
@@ -45,7 +52,7 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
   const sockets = new Set<TLSSocket | Socket>();
   const proxy: QuirkProxy = {
     port: 0,
-    options: { refuseSentCopy: null, brokenDateSearch: false, ignoreMoves: false, noMove: false, dropAfterCommands: null, delayMs: 0 },
+    options: { refuseSentCopy: null, brokenDateSearch: false, ignoreMoves: false, noMove: false, dropAfterCommands: null, delayMs: 0, intercept: null, rewrite: null },
     commands: [],
     logins: 0,
     dropAll: () => {
@@ -99,6 +106,11 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
           proxy.logins++;
           loginTags.add(tag);
         }
+        if (options.intercept?.command.test(command)) {
+          const { answer, data } = options.intercept;
+          if (answer) client.write(`${data ? `${data}\r\n` : ''}${tag} ${answer}\r\n`);
+          return null;
+        }
         if (options.refuseSentCopy && /^APPEND "?Sent Messages"?/i.test(command)) {
           const size = Number(/\{(\d+)\+?\}$/.exec(line)?.[1] ?? 0);
           swallow = { tag, remaining: size, answer: options.refuseSentCopy };
@@ -140,7 +152,8 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
         }
         if (/^\* CAPABILITY /i.test(line)) return `* CAPABILITY ${capability(options)} `;
         if (/^\* OK \[CAPABILITY/i.test(line)) return `* OK [CAPABILITY ${capability(options)}] QQMail XMIMAP4Server ready`;
-        return line.replace(/\[CAPABILITY [^\]]*\] ?/i, '');
+        const answer = line.replace(/\[CAPABILITY [^\]]*\] ?/i, '');
+        return options.rewrite ? options.rewrite(answer) : answer;
       },
       (chunk) => client.write(chunk),
     );

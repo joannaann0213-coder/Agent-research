@@ -33,7 +33,11 @@ function readAccount(): MailAccount {
   }
 }
 
-const pool = new MailPool({ endpoints: endpointsFromEnv() });
+const pool = new MailPool({
+  endpoints: endpointsFromEnv(),
+  // Claude 的云端会话只放行网页流量，在里面装这个插件连不上邮件服务器
+  ...(process.env.CLAUDE_CODE_REMOTE === 'true' ? { networkAdvice: '现在是 Claude 的云端会话，通常只能访问网页，连不上邮件服务器，重试也没有用。请在自己电脑上的 Claude 里用，或者改用云端连接器。' } : {}),
+});
 const tasks = new Set<Promise<unknown>>();
 const downloads = setting('QQMAIL_DOWNLOADS');
 const server = createMailServer({
