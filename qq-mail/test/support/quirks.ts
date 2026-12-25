@@ -15,12 +15,14 @@ export interface QuirkOptions {
   refuseSentCopy: string | null;
   /** 日期搜索也返回错误结果。 */
   brokenDateSearch: boolean;
-  /** 模拟「禁止收信软件删信」：移动和删除命令返回成功但不生效。 */
-  ignoreMoves: boolean;
+  /** 模拟「禁止收信软件删信」：移动和删除命令返回成功但不生效。写文件夹名时只对那个文件夹这样。 */
+  ignoreMoves: boolean | string;
   /** 服务器不支持 MOVE。 */
   noMove: boolean;
   /** 收到第几条命令后直接断开连接（测试重连）。 */
   dropAfterCommands: number | null;
+  /** 服务器每次回答都慢这么多毫秒。 */
+  delayMs: number;
 }
 
 export interface QuirkProxy {
@@ -43,7 +45,7 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
   const sockets = new Set<TLSSocket | Socket>();
   const proxy: QuirkProxy = {
     port: 0,
-    options: { refuseSentCopy: null, brokenDateSearch: false, ignoreMoves: false, noMove: false, dropAfterCommands: null },
+    options: { refuseSentCopy: null, brokenDateSearch: false, ignoreMoves: false, noMove: false, dropAfterCommands: null, delayMs: 0 },
     commands: [],
     logins: 0,
     dropAll: () => {
@@ -76,6 +78,7 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
     /** 正在吞掉的 APPEND：先假装同意接收，等内容传完再回答失败。 */
     let swallow: { tag: string; remaining: number; answer: string } | null = null;
     const loginTags = new Set<string>();
+    let selected = '';
 
     const fromClient = new LineSplitter(
       (line) => {
@@ -102,7 +105,8 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
           client.write('+ Ready for literal data\r\n');
           return null;
         }
-        if (options.ignoreMoves && /^(?:UID )?(?:MOVE|EXPUNGE)/i.test(command)) {
+        selected = /^(?:SELECT|EXAMINE) "?([^"]+)"?/i.exec(command)?.[1] ?? selected;
+        if ((options.ignoreMoves === true || options.ignoreMoves === selected) && /^(?:UID )?(?:MOVE|EXPUNGE)/i.test(command)) {
           client.write(`${tag} OK Completed\r\n`);
           return null;
         }
@@ -140,7 +144,10 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
       },
       (chunk) => client.write(chunk),
     );
-    upstream.on('data', (data: Buffer) => fromServer.push(data));
+    upstream.on('data', (data: Buffer) => {
+      if (options.delayMs > 0) setTimeout(() => fromServer.push(data), options.delayMs);
+      else fromServer.push(data);
+    });
   });
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

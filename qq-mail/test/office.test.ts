@@ -17,6 +17,24 @@ describe('Word、Excel、PPT', () => {
     assert.deepEqual(officeToText(createZip({ 'word/document.xml': xml })), { kind: 'docx', text: '合同 第 1 条 & 附件一\n上\n下\n品名 | 单价\n纸 | 3.5' });
   });
 
+  it('Word：格子里再套表格，文字不丢、顺序不乱；文本框不重复', () => {
+    const p = (text: string): string => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const cell = (content: string): string => `<w:tc>${content}</w:tc>`;
+    const inner = `<w:tbl><w:tr>${cell(p('电脑'))}${cell(p('2 台'))}</w:tr></w:tbl>`;
+    const box = `<w:p><w:r><mc:AlternateContent><mc:Choice><w:txbxContent>${p('文本框')}</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>${p('文本框')}</w:txbxContent></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+    const xml = `<w:document><w:body><w:tbl><w:tr>${cell(p('申请人'))}${cell(p('申请理由：设备老化') + inner + p('以上属实'))}${cell(p('张三'))}</w:tr></w:tbl>${box}</w:body></w:document>`;
+    assert.equal(officeToText(createZip({ 'word/document.xml': xml }))?.text, '申请人 | 申请理由：设备老化\n电脑 | 2 台\n以上属实 | 张三\n文本框');
+  });
+
+  it('Excel：超过 24 小时的累计时长', () => {
+    const files = {
+      'xl/workbook.xml': '<workbook><sheets><sheet name="工时" r:id="a"/></sheets></workbook>',
+      'xl/styles.xml': '<styleSheet><numFmts><numFmt numFmtId="180" formatCode="[h]:mm"/><numFmt numFmtId="181" formatCode="[$-804]h:mm;@"/></numFmts><cellXfs><xf numFmtId="180"/><xf numFmtId="46"/><xf numFmtId="181"/></cellXfs></styleSheet>',
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row><c s="0"><v>1.0625</v></c><c s="1"><v>4.1666666666666664E-2</v></c><c s="0"><v>-0.5</v></c><c s="2"><v>0.75</v></c></row></sheetData></worksheet>',
+    };
+    assert.equal(officeToText(createZip(files))?.text, '【工作表：工时】\n25:30:00 | 1:00:00 | -12:00:00 | 18:00:00');
+  });
+
   it('Excel：日期、百分比、空格子、公式结果、隐藏工作表', () => {
     const files = {
       'xl/workbook.xml': '<workbook><sheets><sheet name="报价" sheetId="1" r:id="rId1"/><sheet name="底价" sheetId="2" state="hidden" r:id="rId2"/></sheets></workbook>',

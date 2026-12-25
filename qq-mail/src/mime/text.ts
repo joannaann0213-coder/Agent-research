@@ -86,32 +86,44 @@ const QUOTE_MARKERS: RegExp[] = [
   /^[ \t>]*-{2,}\s*(?:原始邮件|原始郵件|原邮件|转发邮件|轉寄郵件|Original(?: Message)?|Original Email|Forwarded message)\s*-{2,}/im,
   // Outlook 中文 / 英文：发件人在前、紧跟发送时间
   /^[ \t>]*(?:发件人|寄件者|寄件人|From)\s*[:：].{0,300}\n(?:[ \t>]*\n)?[ \t>]*(?:发送时间|发送日期|日期|寄件日期|傳送時間|時間|时间|Sent|Date)\s*[:：]/im,
-  // 网易、Gmail、Apple Mail：……写道：／On ... wrote:
-  /^[ \t>]*(?:在\s?|于\s?|At\s|On\s)?[^\n]{0,200}(?:写道|寫道|编写|来信)\s*[:：][ \t]*$/im,
+  // 网易、Gmail、Apple Mail：……写道：／On ... wrote:。同一行里要有日期或邮箱地址，不然可能是正文自己的话
+  /^(?=[^\n]{0,300}(?:@|\d[ \t]*[-/.年月:：][ \t]*\d))[^\n]{0,300}(?:写道|寫道|编写|来信)\s*[:：][ \t]*$/im,
   /^[ \t>]*(?:On|At)\s[^\n]{4,200}(?:\n[^\n]{0,200})?\swrote\s*:[ \t]*$/im,
-  /^[ \t>]*_{20,}[ \t]*$/m,
+  // Outlook 的分隔线，下面要紧跟发件人；单独一条横线常常是正文或签名里的
+  /^[ \t>]*_{20,}[ \t]*\n(?:[ \t>]*\n)?[ \t>]*(?:发件人|寄件者|寄件人|From)\s*[:：]/im,
 ];
+
+/** 引用的历史内容从第几个字开始；没有引用时等于全文长度。 */
+function historyStart(text: string): number {
+  let cut = text.length;
+  for (const marker of QUOTE_MARKERS) {
+    const match = marker.exec(text);
+    if (match && match.index < cut) cut = match.index;
+  }
+  // 结尾成片的「> 」引用行也算；夹在中间的引用是对方逐条回复，保留。
+  const lines = text.slice(0, cut).split('\n');
+  let end = lines.length;
+  while (end > 0 && (/^\s*>/.test(lines[end - 1]!) || !lines[end - 1]!.trim())) end--;
+  return end < lines.length && lines.slice(end).some((line) => /^\s*>/.test(line)) ? lines.slice(0, end).join('\n').length : cut;
+}
 
 /**
  * 去掉邮件里引用的历史内容，只留这一封新写的部分。用在「看整个对话」时，
  * 因为历史内容在前面几封里已经有了。去掉后什么都不剩就返回原文。
  */
 export function stripQuotedHistory(text: string): { text: string; removed: boolean } {
-  let cut = text.length;
-  for (const marker of QUOTE_MARKERS) {
-    const match = marker.exec(text);
-    if (match && match.index < cut) cut = match.index;
-  }
-  let kept = text.slice(0, cut);
-  // 结尾成片的「> 」引用行也去掉；夹在中间的引用是对方逐条回复，保留。
-  const lines = kept.split('\n');
-  let end = lines.length;
-  while (end > 0 && (/^\s*>/.test(lines[end - 1]!) || !lines[end - 1]!.trim())) end--;
-  if (end < lines.length && lines.slice(end).some((line) => /^\s*>/.test(line))) kept = lines.slice(0, end).join('\n');
-
-  kept = kept.trimEnd();
+  const kept = text.slice(0, historyStart(text)).trimEnd();
   if (!kept.trim()) return { text, removed: false };
   return { text: kept, removed: kept.length < text.trimEnd().length };
+}
+
+/**
+ * 草稿里引用的原邮件，没有就是空的。新写的信只认「原始邮件」分隔线：
+ * 别的写法可能是用户自己的话，改正文时留下来，会把旧内容混进新的信里。
+ */
+export function draftHistory(text: string, isReply: boolean): string {
+  const start = isReply ? historyStart(text) : (QUOTE_MARKERS[0]!.exec(text)?.index ?? text.length);
+  return text.slice(start).trim();
 }
 
 /** 按「字」粗略判断有没有中日韩文字，用来决定回复前缀用「回复：」还是「Re:」。 */

@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import MailComposer from 'nodemailer/lib/mail-composer';
 import { LIMITS } from '../constants.ts';
 import { MailError } from '../errors.ts';
-import { formatAddress, type MailAddress, parseAddresses } from './headers.ts';
+import { decodeWords, formatAddress, type MailAddress, parseAddresses } from './headers.ts';
 import { embedHtml, escapeHtml, textToHtml } from './html.ts';
-import { hasCjk, oneLine } from './text.ts';
+import { hasCjk, oneLine, safeCut } from './text.ts';
 
 export interface OutgoingAttachment {
   filename: string;
@@ -42,6 +42,8 @@ export interface OriginalMessage {
   date: Date | null;
   text: string;
   html?: string;
+  /** 原邮件太长，text 只有前面一部分。 */
+  cut?: boolean;
 }
 
 const ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[^\s@<>()[\]\\,;:"'，；。]+\.[^\s@<>()[\]\\,;:"'，；。]{2,}$/;
@@ -50,18 +52,56 @@ const ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[^\s@<>()[\]\\,;:"'，；。]
 export function parseRecipients(input: string | string[] | undefined, label: string): MailAddress[] {
   const values = (Array.isArray(input) ? input : [input ?? '']).filter((value) => value.trim() !== '');
   const result: MailAddress[] = [];
+  const bad = (text: string): MailError => new MailError('invalid_input', `${label}里的「${oneLine(text).slice(0, 80)}」不是有效的邮箱地址，请写完整地址，例如 name@example.com。名字里有逗号时要给名字加双引号。`);
   for (const value of values) {
     // 中文标点也当作分隔符，但引号里的名字不动。
     const normalized = value.replace(/"[^"]*"|[，；、\r\n]/g, (part) => (part.startsWith('"') ? part : ',')).replace(/＜/g, '<').replace(/＞/g, '>');
-    for (const entry of parseAddresses(normalized)) {
-      const address = entry.address.trim();
-      if (address.length > 254 || !ADDRESS.test(address)) {
-        throw new MailError('invalid_input', `${label}里的「${oneLine(address || entry.name).slice(0, 80)}」不是有效的邮箱地址，请写完整地址，例如 name@example.com。`);
-      }
-      result.push({ name: oneLine(entry.name).slice(0, 100), address });
+    const { list, nameless, extra } = inspectRecipients(normalized);
+    if (nameless.length > 0) throw bad(nameless[0]!);
+    if (extra.length > 0) throw new MailError('invalid_input', `${label}里的「${oneLine(value).slice(0, 80)}」不止一个地址，请用逗号隔开，或者分成几项写。`);
+    for (const entry of list) {
+      if (entry.address.length > 254 || !ADDRESS.test(entry.address)) throw bad(entry.address);
+      result.push({ name: oneLine(entry.name).slice(0, 100), address: entry.address });
     }
   }
   return result;
+}
+
+/**
+ * 草稿里的收件人。草稿可能是在别处写的：没隔开的地址拆成两个人，
+ * 只有名字没有地址的单独列出来，都不能悄悄漏掉。
+ */
+export function draftRecipients(values: string[]): { list: MailAddress[]; nameless: string[] } {
+  const found = values.map(inspectRecipients);
+  return {
+    list: found.flatMap(({ list, extra }) => [...list, ...extra.map((address) => ({ name: '', address }))]),
+    nameless: found.flatMap((item) => item.nameless),
+  };
+}
+
+/**
+ * 解析收件人，并逐段核对原文有没有被漏掉的人：
+ * - 「a@qq.com b@qq.com」没隔开，解析库只认一个地址，另一个变成了名字，那个人就收不到信；
+ * - 「张三, 李四 <b@qq.com>」里的张三没有地址，解析库会把他并进后一个人的名字。
+ * 引号、括号里的和编码过的整个算名字或备注。
+ */
+function inspectRecipients(source: string): { list: MailAddress[]; nameless: string[]; extra: string[] } {
+  const parsed = parseAddresses(source).filter((item) => item.address);
+  const known = new Set(parsed.map((item) => item.address.toLowerCase()));
+  const names: string[] = [];
+  const bare = source.replace(/"(?:\\.|[^"\\])*"|\([^()]*\)|=\?[^?\s]*\?[bq]\?[^?\s]*\?=/gi, (part) => `\u0001${names.push(part) - 1}\u0001`);
+  const nameless: string[] = [];
+  const extra: string[] = [];
+  for (const segment of bare.split(/[,;]/)) {
+    const addresses = segment.split(/[\s<>:]+/).filter((token) => /^[^@]+@[^@]+$/.test(token));
+    extra.push(...addresses.filter((address) => !address.includes('\u0001') && !known.has(address.toLowerCase())));
+    if (addresses.length > 0 || segment.trim().endsWith(':')) continue;
+    const name = oneLine(decodeWords(segment.replace(/\u0001(\d+)\u0001/g, (_, index: string) => names[Number(index)] ?? '')).replace(/[<>"]/g, ' '));
+    if (name) nameless.push(name.slice(0, 80));
+  }
+  // 被并进来的部分从名字里去掉
+  const list = parsed.map((item) => ({ ...item, name: [...nameless, ...extra].reduce((name, part) => name.replace(part, ''), item.name).replace(/^[\s,]+|[\s,]+$/g, '') }));
+  return { list, nameless, extra: [...new Set(extra)] };
 }
 
 /** 同一个地址只留第一次出现的位置（收件人优先于抄送，抄送优先于密送）。 */
@@ -156,7 +196,9 @@ export function withOriginal(
   ];
   const shown = rows.filter(([, value]) => value !== '');
   const title = `------------------ ${chinese ? '原始邮件' : 'Original'} ------------------`;
-  const quoted = original.text.slice(0, 100_000);
+  // 回复时引用的原文只是给对方提个醒，太长就截短并注明；转发必须完整
+  const short = safeCut(original.text, options.keepHtml ? original.text.length : 100_000);
+  const quoted = short < original.text.length || original.cut ? `${original.text.slice(0, short)}\n\n${chinese ? '（原邮件太长，后面的省略了）' : '(The rest of the original message is omitted.)'}` : original.text;
 
   const text = `${own.trimEnd()}\n\n\n${title}\n${shown.map(([key, value]) => `${key}: ${value}`).join('\n')}\n\n${quoted}`;
   const header = shown.map(([key, value]) => `<div><b>${key}:</b> ${escapeHtml(value)}</div>`).join('');

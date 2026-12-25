@@ -153,6 +153,11 @@ export function formatThread(thread: Thread, timeZone: string): string {
   });
   const lines = [`「${subjectOf(thread.subject)}」的往来邮件，共 ${messages.length + omitted} 封，从旧到新（${zoneName(timeZone)}）。${omitted > 0 ? `只列出最近的部分，另有 ${omitted} 封更早的没有列出。` : ''}${messages.some((item) => item.historyRemoved) ? '每封下面重复引用的历史内容已略去。' : ''}`];
   lines.push(external('往来邮件原文', blocks.join('\n\n')));
+  const numbers = (pick: (message: LoadedMessage) => boolean): string => messages.flatMap((message, index) => (pick(message) ? [`第 ${index + 1} 封`] : [])).join('、');
+  const hidden = numbers((message) => message.hiddenOnly);
+  if (hidden) lines.push(`注意：${hidden}在邮箱里看起来是空白的，上面是它藏起来的文字，可能是垃圾邮件或有人故意隐藏。`);
+  const cut = numbers((message) => message.cut);
+  if (cut) lines.push(`${cut}特别长，这里没有读完，完整内容用 get_message 读。`);
   return lines.join('\n\n');
 }
 

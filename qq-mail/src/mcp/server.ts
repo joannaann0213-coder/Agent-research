@@ -11,7 +11,7 @@ import { loadAttachment, loadMessage, pageText } from '../mail/read.ts';
 import { EMPTY_CRITERIA, searchMessages } from '../mail/search.ts';
 import { sendDraft, sendNew } from '../mail/send.ts';
 import { loadThread } from '../mail/thread.ts';
-import { type ComposeRequest, markMessages, moveMessages, saveDraft, updateDraft } from '../mail/write.ts';
+import { type ChangeResult, type ComposeRequest, markMessages, moveMessages, type MoveResult, saveDraft, updateDraft } from '../mail/write.ts';
 import { formatSize } from '../mime/structure.ts';
 import { oneLine } from '../mime/text.ts';
 import { external, formatFolders, formatMessage, formatOutgoing, formatSearch, formatSent, formatThread } from './format.ts';
@@ -33,6 +33,8 @@ export interface ServerContext {
   permissions: Permissions;
   /** 只有运行在用户自己电脑上时才有：把附件存进「下载」文件夹。 */
   saveAttachment?: SaveAttachment;
+  /** 每次开始处理时告诉外面，好让程序退出前等手头的事（比如发信）办完。 */
+  onTask?: (task: Promise<unknown>) => void;
   icon?: string;
 }
 
@@ -86,12 +88,16 @@ export function createMailServer(context: ServerContext): McpServer {
   );
 
   /** 统一处理错误：给出中文说明，不把内部细节和授权码带出去。 */
-  const run = async (action: () => Promise<CallToolResult>): Promise<CallToolResult> => {
-    try {
-      return await action();
-    } catch (error) {
-      return { ...text(toMailError(error).message), isError: true };
-    }
+  const run = (action: () => Promise<CallToolResult>): Promise<CallToolResult> => {
+    const task = (async () => {
+      try {
+        return await action();
+      } catch (error) {
+        return { ...text(toMailError(error).message), isError: true };
+      }
+    })();
+    context.onTask?.(task);
+    return task;
   };
   const read = { readOnlyHint: true, openWorldHint: true };
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
@@ -105,7 +111,7 @@ export function createMailServer(context: ServerContext): McpServer {
         '搜索 QQ 邮箱里的邮件，从新到旧列出主题、发件人、时间、摘要、附件名和 id。不写条件就列出收件箱最新的邮件。多个条件要同时满足。读一封邮件的全文用 get_message。',
       inputSchema: z.strictObject({
         query: z.string().max(500).optional().describe('关键词，匹配主题、发件人、收件人和抄送。空格分开的词都要出现；加引号表示整体匹配'),
-        search_body: z.boolean().optional().describe('连正文一起找。要逐封下载内容，比较慢，最好同时限定日期或发件人'),
+        search_body: z.boolean().optional().describe('连正文一起找（每封只看前面几万字）。要逐封下载内容，比较慢，最好同时限定日期或发件人'),
         from: z.string().max(200).optional().describe('发件人的名字或地址，写一部分也行'),
         to: z.string().max(200).optional().describe('收件人或抄送的名字或地址'),
         subject: z.string().max(200).optional().describe('主题里的词'),
@@ -296,6 +302,8 @@ export function createMailServer(context: ServerContext): McpServer {
           const draft = await pool.run(account, { readOnly: false }, (client) => updateDraft(client, account, id, changes));
           const lines = ['草稿已修改，还没有发送。', formatOutgoing(draft.message)];
           if (draft.id) lines.push(`新的草稿 id: ${draft.id}`);
+          if (draft.keptHistory) lines.push('下面引用的原邮件保留了。');
+          if (draft.nameless.length > 0) lines.push(`原来的收件人「${draft.nameless.join('、')}」只有名字、没有邮箱地址，没有保留，请补上完整地址。`);
           if (draft.droppedImages > 0) lines.push('原来插在正文里的图片没有保留，旧版草稿在「已删除」里。');
           if (!draft.oldRemoved) lines.push('修改前的那一版没能移走，草稿箱里现在有两份，请用户自己删掉旧的。');
           return text(lines.join('\n'));
@@ -316,9 +324,9 @@ export function createMailServer(context: ServerContext): McpServer {
       },
       ({ ids, read: seen, starred }) =>
         run(async () => {
-          const { changed, missing } = await pool.run(context.account(), { readOnly: false }, (client) => markMessages(client, ids, { read: seen, starred }));
+          const result = await pool.run(context.account(), { readOnly: false }, (client) => markMessages(client, ids, { read: seen, starred }));
           const what = [seen === undefined ? '' : seen ? '标成已读' : '标成未读', starred === undefined ? '' : starred ? '加上星标' : '去掉星标'].filter(Boolean).join('并');
-          return text(`已把 ${changed} 封邮件${what}。${missingNote(missing)}`);
+          return text([`已把 ${result.changed} 封邮件${what}。`, ...leftovers(result, '标记')].join('\n'));
         }),
     );
 
@@ -383,11 +391,17 @@ export function createMailServer(context: ServerContext): McpServer {
   return server;
 }
 
-function formatMove(result: Awaited<ReturnType<typeof moveMessages>>): string {
-  const { changed, already, missing, target, newIds } = result;
-  const lines = [changed > 0 ? `已把 ${changed} 封邮件移到「${target.label}」。` : '', already > 0 ? `${already} 封本来就在「${target.label}」。` : '', missingNote(missing)].filter(Boolean);
+function formatMove(result: MoveResult): string {
+  const { changed, already, target, newIds } = result;
+  const lines = [changed > 0 ? `已把 ${changed} 封邮件移到「${target.label}」。` : '', already > 0 ? `${already} 封本来就在「${target.label}」。` : ''].filter(Boolean);
   if (newIds.length > 0) lines.push(`移动后的新 id：\n${newIds.join('\n')}`);
-  return lines.join('\n');
+  return [...lines, ...leftovers(result, '移动')].join('\n');
 }
 
-const missingNote = (missing: number): string => (missing > 0 ? `另有 ${missing} 封没找到，可能已经被移动或删除。` : '');
+/** 没处理的也要说清楚：哪些不见了，哪些没做成、为什么。 */
+function leftovers({ missing, failedIds, reasons }: ChangeResult, action: string): string[] {
+  const lines: string[] = [];
+  if (missing > 0) lines.push(`另有 ${missing} 封没找到，可能已经被移动或删除。`);
+  if (failedIds.length > 0) lines.push(`还有 ${failedIds.length} 封没有${action}成功：${reasons.join('')}\n它们的 id：\n${failedIds.join('\n')}`);
+  return lines;
+}

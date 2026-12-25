@@ -5,7 +5,7 @@ import { MailError } from '../errors.ts';
 import { decodeTransfer } from '../mime/charset.ts';
 import type { OriginalMessage } from '../mime/compose.ts';
 import { type Headers, headerAddresses, headerText, type MailAddress, parseHeaders, parseMessageIds } from '../mime/headers.ts';
-import { expandLinks, type HtmlLink, htmlToText } from '../mime/html.ts';
+import { expandLinks, type HtmlLink, htmlToText, textToHtml } from '../mime/html.ts';
 import { decodedSize, describeLayout, type MessageLayout, type PartInfo } from '../mime/structure.ts';
 import { oneLine, safeCut, stripInvisible, tidyText } from '../mime/text.ts';
 import { decodeText, fetchParts, messageDate, type PartRequest, renderSection } from './body.ts';
@@ -26,6 +26,7 @@ export interface LoadedMessage {
   ref: MessageRef;
   folder: Folder;
   seq: number;
+  headers: Headers;
   date: Date | null;
   subject: string;
   from: MailAddress[];
@@ -90,7 +91,7 @@ export async function loadBody(
   if (retry.length > 0) await load(retry.map((section) => section.plain!));
 
   const isCut = (part: PartInfo | undefined): boolean => part !== undefined && (contents.get(part.part)?.length ?? 0) >= limit;
-  const cut = sections.some((section) => isCut(section.html ?? section.plain));
+  const cut = layout.sections.length > sections.length || sections.some((section) => isCut(section.html ?? section.plain));
   const rendered = sections.map((section) => renderSection(section, contents, { partial: isCut(section.html ?? section.plain) }));
   const merged = mergeSections(rendered);
 
@@ -100,6 +101,7 @@ export async function loadBody(
     ref,
     folder,
     seq: message.seq,
+    headers,
     date: messageDate(message, headers.get('date')?.[0]),
     ...describeHeaders(headers),
     unread: !flags.has('\\Seen'),
@@ -108,7 +110,7 @@ export async function loadBody(
     draft: flags.has('\\Draft') || folder.role === 'drafts',
     ...merged,
     cut,
-    html: options.keepHtml ? sections.map((section) => (section.html ? decodeText(section.html, contents.get(section.html.part), true) : '')).join('\n') : '',
+    html: options.keepHtml && sections.some((section) => section.html) ? sections.map((section, index) => (section.html ? decodeText(section.html, contents.get(section.html.part), true) : `<div>${textToHtml(rendered[index]!.text)}</div>`)).join('\n') : '',
     attachments: layout.attachments.map(toAttachmentInfo),
     inlineImages: layout.inlineImages.map(toAttachmentInfo),
     layout,
@@ -274,6 +276,7 @@ export function toOriginal(message: LoadedMessage): OriginalMessage {
     cc: message.cc,
     date: message.date,
     text: expandLinks(message.text, message.links),
+    cut: message.cut,
     ...(message.html.trim() ? { html: message.html } : {}),
   };
 }

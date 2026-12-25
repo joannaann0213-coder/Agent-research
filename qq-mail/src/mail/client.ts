@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ConnectionOptions } from 'node:tls';
 import { ImapFlow, type MailboxObject } from 'imapflow';
-import { type MailEndpoints, SERVER_NAME, VERSION } from '../constants.ts';
+import { LIMITS, type MailEndpoints, SERVER_NAME, VERSION } from '../constants.ts';
 import { cleanServerText, MailError } from '../errors.ts';
 
 /** 一个已经授权的邮箱。授权码只在内存里用，不写日志、不落盘。 */
@@ -56,12 +56,12 @@ export class MailPool {
   }
 
   /**
-   * 借一个连接执行 action。readOnly 的操作在连接已被服务器断开时会换新连接重试一次；
-   * 会改动邮箱的操作不重试，免得做两遍。
+   * 借一个连接执行 action。旧连接可能已经被服务器断开：readOnly 的操作换一个连接重试；
+   * 会改动邮箱的操作不重试，免得做两遍，所以动手前先确认旧连接还通。
    */
   async run<T>(account: MailAccount, options: { readOnly: boolean }, action: (client: ImapFlow) => Promise<T>): Promise<T> {
-    for (let attempt = 0; ; attempt++) {
-      const { entry, reused } = await this.acquire(account);
+    for (;;) {
+      const { entry, reused } = await this.acquire(account, { check: !options.readOnly });
       try {
         const result = await action(entry.client);
         this.release(entry);
@@ -72,7 +72,7 @@ export class MailPool {
           throw toMailError(error);
         }
         this.discard(entry);
-        if (options.readOnly && reused && attempt === 0 && isConnectionLost(error)) continue;
+        if (options.readOnly && reused && isConnectionLost(error)) continue;
         throw toMailError(error);
       }
     }
@@ -106,7 +106,7 @@ export class MailPool {
     return slot;
   }
 
-  private async acquire(account: MailAccount): Promise<{ entry: Entry; reused: boolean }> {
+  private async acquire(account: MailAccount, options: { check: boolean }): Promise<{ entry: Entry; reused: boolean }> {
     const key = keyOf(account);
     const failure = this.failures.get(key);
     if (failure) {
@@ -121,7 +121,7 @@ export class MailPool {
       if (entry) {
         if (entry.timer) clearTimeout(entry.timer);
         entry.timer = null;
-        if (await isHealthy(entry)) return { entry, reused: true };
+        if (await isHealthy(entry, options.check)) return { entry, reused: true };
         this.discard(entry);
         continue;
       }
@@ -158,8 +158,9 @@ export class MailPool {
       connectionTimeout: 12_000,
       greetingTimeout: 10_000,
       socketTimeout: 45_000,
-      maxLiteralSize: 60_000_000,
-      maxResponseSize: 80_000_000,
+      // 附件传输时用 base64，比原文件大三分之一多，这里要留够
+      maxLiteralSize: Math.ceil(LIMITS.saveMaxBytes * 1.5),
+      maxResponseSize: Math.ceil(LIMITS.saveMaxBytes * 1.6),
       ...(this.tls ? { tls: this.tls } : {}),
     });
     // 不监听的话，空闲连接被服务器断开会让整个进程崩溃
@@ -250,9 +251,9 @@ function waitForTurn(slot: Slot, timeout: number): Promise<void> {
   });
 }
 
-async function isHealthy(entry: Entry): Promise<boolean> {
+async function isHealthy(entry: Entry, always: boolean): Promise<boolean> {
   if (!entry.client.usable) return false;
-  if (Date.now() - entry.lastUsed < HEALTH_CHECK_AFTER_MS) return true;
+  if (!always && Date.now() - entry.lastUsed < HEALTH_CHECK_AFTER_MS) return true;
   let timer: NodeJS.Timeout | undefined;
   try {
     await Promise.race([

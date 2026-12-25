@@ -49,6 +49,8 @@ export const LIMITS = {
   bodyChars: 20_000,
   /** 从服务器取正文时，每个文本部分最多取多少字节。 */
   bodyFetchBytes: 2_000_000,
+  /** 转发和修改草稿时正文必须完整，多取一些；还不够就不做，不能悄悄少一截。 */
+  wholeBodyBytes: 12_000_000,
   snippetFetchBytes: 3_000,
   snippetChars: 140,
   bodySearchFetchBytes: 64_000,

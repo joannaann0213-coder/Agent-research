@@ -4,6 +4,7 @@ import { MailError } from '../errors.ts';
 import {
   buildRaw,
   dedupeRecipients,
+  draftRecipients,
   forwardSubject,
   isChineseContext,
   newMessageId,
@@ -17,11 +18,11 @@ import {
 } from '../mime/compose.ts';
 import { headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
 import { embedHtml, expandLinks, textToHtml } from '../mime/html.ts';
-import { stripQuotedHistory } from '../mime/text.ts';
-import { type MailAccount, openFolder } from './client.ts';
+import { draftHistory } from '../mime/text.ts';
+import { type MailAccount, openFolder, toMailError } from './client.ts';
 import { type Folder, folderByRole, resolveFolder } from './folders.ts';
 import { decodeId, encodeId, groupByFolder, type MessageRef, openMessageFolder } from './ids.ts';
-import { downloadParts, type LoadedMessage, loadMessage, toOriginal } from './read.ts';
+import { downloadParts, loadMessage, toOriginal } from './read.ts';
 
 export interface ComposeRequest {
   to?: string[] | undefined;
@@ -75,7 +76,8 @@ export async function prepareMessage(client: ImapFlow, account: MailAccount, req
 
   const recipients = dedupeRecipients(given);
   if (request.forward) {
-    const loaded = await loadMessage(client, request.forward, { keepHtml: true });
+    const loaded = await loadMessage(client, request.forward, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
+    if (loaded.cut) throw new MailError('too_large', '这封邮件的正文太长，没法在这里完整转发。请到网页版或手机 App 转发。');
     const original = toOriginal(loaded);
     const chinese = isChineseContext(own, original.subject, original.text.slice(0, 500));
     if (loaded.attachments.some((item) => item.id.startsWith('raw-'))) throw new MailError('unsupported', '这封邮件的格式不标准，没法连附件一起转发。请到网页版或手机 App 转发。');
@@ -121,6 +123,10 @@ export interface DraftUpdate extends DraftResult {
   oldRemoved: boolean;
   /** 原来插在正文里的图片，换了正文后没有保留的数量。 */
   droppedImages: number;
+  /** 换正文时，下面引用的原邮件有没有留着；没换正文时为 null。 */
+  keptHistory: boolean | null;
+  /** 原来的收件人里只有名字没有地址的，没法保留。 */
+  nameless: string[];
 }
 
 /**
@@ -132,18 +138,22 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
   const folder = await draftsFolder(client);
   const ref = decodeId(id);
   await requireDraft(client, ref, folder);
-  const old = await loadMessage(client, id, { keepHtml: true });
+  const old = await loadMessage(client, id, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
   if (old.cut || old.attachments.some((item) => item.id.startsWith('raw-'))) throw new MailError('unsupported', '这封草稿太大或格式特殊，没法在这里修改。请到网页版或手机 App 修改。');
 
-  const content = changes.body === undefined ? { text: expandLinks(old.text, old.links), html: old.html.trim() ? embedHtml(old.html) : textToHtml(old.text) } : replaceOwnText(old, changes.body);
+  const history = changes.body === undefined ? '' : draftHistory(old.text, old.inReplyTo.length + old.references.length > 0);
+  const content =
+    changes.body === undefined
+      ? { text: expandLinks(old.text, old.links), html: old.html.trim() ? embedHtml(old.html) : textToHtml(old.text) }
+      : replaceOwnText(changes.body, expandLinks(history, old.links), old.html);
   const { attachments, inlineImages } = old.layout;
   const images = inlineImages.filter((part) => part.contentId && content.html.includes(part.contentId));
   const files = await downloadParts(client, ref.uid, [...attachments, ...images], LIMITS.forwardMaxBytes);
-  const recipients = dedupeRecipients({
-    to: changes.to ? parseRecipients(changes.to, '收件人') : old.to,
-    cc: changes.cc ? parseRecipients(changes.cc, '抄送') : old.cc,
-    bcc: changes.bcc ? parseRecipients(changes.bcc, '密送') : old.bcc,
+  const people = ([['to', '收件人'], ['cc', '抄送'], ['bcc', '密送']] as const).map(([key, label]) => {
+    const value = changes[key];
+    return value ? { list: parseRecipients(value, label), nameless: [] } : draftRecipients(old.headers.get(key) ?? []);
   });
+  const recipients = dedupeRecipients({ to: people[0]!.list, cc: people[1]!.list, bcc: people[2]!.list });
   const message: OutgoingMessage = {
     from: old.from[0]?.address ? old.from[0] : { name: account.displayName, address: account.address },
     ...recipients,
@@ -160,24 +170,26 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
   };
   const newId = await storeDraft(client, folder, message);
   const oldRemoved = await moveMessages(client, [id], { role: 'trash' }).then((result) => result.changed === 1, () => false);
-  return { id: newId, message, oldRemoved, droppedImages: inlineImages.length - images.length };
+  return {
+    id: newId,
+    message,
+    oldRemoved,
+    droppedImages: inlineImages.length - images.length,
+    keptHistory: changes.body === undefined ? null : history !== '',
+    nameless: people.flatMap((item) => item.nameless),
+  };
 }
 
 /** 换掉自己写的部分，下面引用的原邮件原样留着。 */
-function replaceOwnText(old: LoadedMessage, body: string): { text: string; html: string } {
+function replaceOwnText(body: string, history: string, oldHtml: string): { text: string; html: string } {
   const own = body.replace(/\r\n?/g, '\n').trimEnd();
-  const { text: kept, removed } = stripQuotedHistory(old.text);
-  if (!removed) {
-    // 整封都是引用的原文（比如转发时自己没写话）也要认出来
-    const onlyQuote = /^\s*-{6,}\s*(?:原始邮件|Original)/.test(old.text);
-    if (!onlyQuote) return { text: own, html: textToHtml(own) };
-  }
-  const history = expandLinks(removed ? old.text.slice(kept.length).trimStart() : old.text, old.links);
-  const html = embedHtml(old.html);
-  const marker = /-{6,}(?:&nbsp;|\s)*(?:原始邮件|Original)(?:&nbsp;|\s)*-{6,}/i.exec(html);
+  if (!history) return { text: own, html: textToHtml(own) };
+  // 引用是从「原始邮件」分隔线开始的，就能在网页版里找到同一条线，连排版一起留下；否则只留文字
+  const title = /-{2,}(?:&nbsp;|\s)*(?:原始邮件|Original)(?:&nbsp;|\s)*-{2,}/i;
+  const html = embedHtml(oldHtml);
+  const marker = title.exec(history)?.index === 0 ? title.exec(html) : null;
   const start = marker ? html.lastIndexOf('<', marker.index) : -1;
-  const historyHtml = start === -1 ? textToHtml(history) : html.slice(start);
-  return { text: `${own}\n\n\n${history}`, html: `${textToHtml(own)}\n<div><br></div><div><br></div>\n${historyHtml}` };
+  return { text: `${own}\n\n\n${history}`, html: `${textToHtml(own)}\n<div><br></div><div><br></div>\n${start === -1 ? textToHtml(history) : html.slice(start)}` };
 }
 
 async function draftsFolder(client: ImapFlow): Promise<Folder> {
@@ -229,17 +241,18 @@ export interface ChangeResult {
   changed: number;
   /** 已经不存在的邮件数量。 */
   missing: number;
+  /** 没处理成的邮件编号，原因在 reasons 里。 */
+  failedIds: string[];
+  reasons: string[];
 }
 
 export async function markMessages(client: ImapFlow, ids: string[], change: { read?: boolean | undefined; starred?: boolean | undefined }): Promise<ChangeResult> {
   if (change.read === undefined && change.starred === undefined) throw new MailError('invalid_input', '请指明要改什么：read（已读/未读）或 starred（星标）。');
-  let changed = 0;
-  let missing = 0;
-  for (const refs of groups(ids)) {
+  const result: ChangeResult = { changed: 0, missing: 0, failedIds: [], reasons: [] };
+  const error = await inGroups(client, ids, result, '标记', async (refs) => {
     await openMessageFolder(client, refs[0]!, { readOnly: false });
     const uids = await existing(client, refs.map((ref) => ref.uid));
-    missing += refs.length - uids.length;
-    if (uids.length === 0) continue;
+    if (uids.length === 0) return { found: 0, stuck: [] };
     const range = uids.join(',');
     for (const [value, flag] of [[change.read, '\\Seen'], [change.starred, '\\Flagged']] as const) {
       if (value === undefined) continue;
@@ -248,12 +261,17 @@ export async function markMessages(client: ImapFlow, ids: string[], change: { re
     }
     // 以服务器上的实际状态为准
     const after = await client.fetchAll(range, { uid: true, flags: true }, { uid: true });
-    changed += after.filter(
-      ({ flags }) => flags !== undefined && (change.read === undefined || flags.has('\\Seen') === change.read) && (change.starred === undefined || flags.has('\\Flagged') === change.starred),
-    ).length;
-  }
-  if (changed === 0) throw missing > 0 ? gone(missing) : notApplied('标记');
-  return { changed, missing };
+    const applied = new Set(
+      after
+        .filter(({ flags }) => flags !== undefined && (change.read === undefined || flags.has('\\Seen') === change.read) && (change.starred === undefined || flags.has('\\Flagged') === change.starred))
+        .map(({ uid }) => uid),
+    );
+    const stuck = uids.filter((uid) => !applied.has(uid));
+    result.changed += uids.length - stuck.length;
+    return { found: uids.length, stuck };
+  });
+  if (result.changed === 0) throw error ?? gone(result.missing);
+  return result;
 }
 
 export interface MoveResult extends ChangeResult {
@@ -267,37 +285,65 @@ export interface MoveResult extends ChangeResult {
 export async function moveMessages(client: ImapFlow, ids: string[], target: string | { role: 'trash' }): Promise<MoveResult> {
   const folder = typeof target === 'string' ? await resolveFolder(client, target) : await folderByRole(client, 'trash');
   if (!folder) throw new MailError('folder_not_found', '没有找到「已删除」文件夹。');
-  const result: MoveResult = { target: folder, changed: 0, missing: 0, already: 0, newIds: [] };
-  let failed = 0;
-  for (const refs of groups(ids)) {
-    if (refs[0]!.folder === folder.path) {
-      result.already += refs.length;
-      continue;
-    }
-    await openMessageFolder(client, refs[0]!, { readOnly: false });
+  const result: MoveResult = { target: folder, changed: 0, missing: 0, failedIds: [], reasons: [], already: 0, newIds: [] };
+  const error = await inGroups(client, ids, result, '移动', async (refs) => {
+    const inTarget = refs[0]!.folder === folder.path;
+    await openMessageFolder(client, refs[0]!, { readOnly: inTarget });
     const uids = await existing(client, refs.map((ref) => ref.uid));
-    result.missing += refs.length - uids.length;
-    if (uids.length === 0) continue;
+    if (inTarget) result.already += uids.length;
+    if (inTarget || uids.length === 0) return { found: uids.length, stuck: [] };
     if (!client.capabilities.has('MOVE')) await guardExpunge(client, uids);
     const moved = await client.messageMove(uids.join(','), folder.path, { uid: true });
-    const left = await existing(client, uids);
-    failed += left.length;
-    result.changed += uids.length - left.length;
+    const stuck = await existing(client, uids);
+    result.changed += uids.length - stuck.length;
     if (moved && moved.uidMap && moved.uidValidity) {
       for (const uid of uids) {
         const next = moved.uidMap.get(uid);
-        if (next && !left.includes(uid)) result.newIds.push(encodeId({ folder: folder.path, uidValidity: String(moved.uidValidity), uid: next }));
+        if (next && !stuck.includes(uid)) result.newIds.push(encodeId({ folder: folder.path, uidValidity: String(moved.uidValidity), uid: next }));
       }
     }
-  }
-  if (result.changed === 0 && result.already === 0) throw failed > 0 ? notApplied('移动') : gone(result.missing);
+    return { found: uids.length, stuck };
+  });
+  if (result.changed === 0 && result.already === 0) throw error ?? gone(result.missing);
   return result;
 }
 
-function groups(ids: string[]): MessageRef[][] {
+/**
+ * 按文件夹一组一组地处理，返回遇到的第一个错误。中途出错时接着做后面的，已经做完的照实报告：
+ * 不然会以为全都没做，拿着已经失效的编号再来一遍。
+ */
+async function inGroups(
+  client: ImapFlow,
+  ids: string[],
+  result: ChangeResult,
+  name: '标记' | '移动',
+  action: (refs: MessageRef[]) => Promise<{ found: number; stuck: number[] }>,
+): Promise<MailError | undefined> {
   if (ids.length === 0) throw new MailError('invalid_input', '请给出至少一封邮件的 id。');
   if (ids.length > LIMITS.modifyMaxMessages) throw new MailError('invalid_input', `一次最多处理 ${LIMITS.modifyMaxMessages} 封，请分批进行。`);
-  return [...groupByFolder(ids).values()];
+  const errors: MailError[] = [];
+  const fail = (refs: MessageRef[], error: MailError): void => {
+    errors.push(error);
+    result.failedIds.push(...refs.map(encodeId));
+    if (!result.reasons.includes(error.message)) result.reasons.push(error.message);
+  };
+  const groups = groupByFolder(ids);
+  for (const [index, refs] of groups.entries()) {
+    try {
+      const { found, stuck } = await action(refs);
+      result.missing += refs.length - found;
+      if (stuck.length > 0) fail(refs.filter((ref) => stuck.includes(ref.uid)), notApplied(name));
+    } catch (error) {
+      if (client.usable) {
+        fail(refs, toMailError(error));
+        continue;
+      }
+      // 连接断了，后面的也没法做
+      fail(groups.slice(index).flat(), toMailError(error));
+      break;
+    }
+  }
+  return errors[0];
 }
 
 async function existing(client: ImapFlow, uids: number[]): Promise<number[]> {
@@ -322,6 +368,6 @@ function gone(count: number): MailError {
   return new MailError('not_found', count > 1 ? `这 ${count} 封邮件都找不到了，可能已经被移动或删除。请重新搜索。` : '找不到这封邮件，可能已经被移动或删除。请重新搜索。');
 }
 
-function notApplied(action: string): MailError {
+function notApplied(action: '标记' | '移动'): MailError {
   return new MailError('rejected', `QQ 邮箱没有执行${action}。请到网页版「设置 → 账号与安全」看看是不是勾选了「禁止收信软件删信」。`);
 }

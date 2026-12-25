@@ -7,9 +7,18 @@ import { oneLine } from '../mime/text.ts';
 
 export type SaveAttachment = (filename: string, content: Buffer) => Promise<string>;
 
-/** 打开就会运行的文件类型，不替用户保存。 */
+/** 打开就可能运行程序、改系统设置或连到陌生电脑的文件类型，不替用户保存。 */
 const RUNNABLE = new Set(
-  'exe com scr pif bat cmd ps1 psm1 vbs vbe js jse wsf wsh hta msi msp msix appx appxbundle cpl reg lnk url inf jar sh bash zsh command tool app pkg dmg workflow terminal scpt applescript desktop appimage deb rpm apk iso img vhd vhdx chm gadget application settingcontent-ms'.split(' '),
+  [
+    // Windows 的程序、脚本和安装包
+    'exe com scr pif bat cmd ps1 psm1 psd1 ps1xml vb vbs vbe js jse mjs ws wsf wsh wsc sct hta msi msp mst msu msix msixbundle appx appxbundle appinstaller application gadget cpl msc dll ocx sys drv xll wll xbap jar jnlp py pyw pyz pyzw',
+    // Windows 的快捷方式、设置和磁盘映像
+    'lnk url website scf shb shs reg inf ins isp chm hlp theme themepack deskthemepack rdp appref-ms settingcontent-ms library-ms search-ms searchconnector-ms diagcab iso img vhd vhdx',
+    // macOS、iOS
+    'app command tool terminal workflow action scpt scptd applescript pkg mpkg dmg webloc fileloc inetloc afploc mobileconfig kext prefpane',
+    // Linux、安卓
+    'sh bash zsh csh ksh fish run desktop appimage deb rpm snap flatpakref apk',
+  ].flatMap((list) => list.split(' ')),
 );
 
 /** 存进「下载」文件夹。文件名是发件人起的，要先清理干净。 */
@@ -17,7 +26,7 @@ export function createSaver(folder = join(homedir(), 'Downloads')): SaveAttachme
   return async (filename, content) => {
     const name = safeFilename(filename);
     const extension = extname(name).slice(1).toLowerCase();
-    if (RUNNABLE.has(extension)) throw new MailError('unsupported', `「${name}」是能直接运行的程序，为了安全没有保存。确实需要的话，请用户自己到 QQ 邮箱里下载。`);
+    if (RUNNABLE.has(extension)) throw new MailError('unsupported', `「${name}」这类文件一打开就可能运行程序或改动电脑设置，为了安全没有保存。确实需要的话，请用户自己到 QQ 邮箱里下载。`);
     await mkdir(folder, { recursive: true });
     const base = extension ? name.slice(0, -extension.length - 1) : name;
     for (let i = 0; i < 1000; i++) {

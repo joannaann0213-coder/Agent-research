@@ -8,7 +8,7 @@ import { verifySmtp } from '../src/mail/smtp.ts';
 import { markMessages, moveMessages, saveDraft, updateDraft } from '../src/mail/write.ts';
 import { headerAddresses, headerText, parseHeaders } from '../src/mime/headers.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
-import { sample } from './support/messages.ts';
+import { sample, word } from './support/messages.ts';
 
 let env: TestEnv;
 const at = (n: number): Date => new Date(Date.UTC(2026, 10, 1) + n * 3_600_000);
@@ -24,7 +24,12 @@ const listed = async (folder: string): Promise<string[]> => {
   const result = await env.pool.run(env.account, { readOnly: true }, (client) => searchMessages(client, { criteria: { ...EMPTY_CRITERIA, folder }, limit: 50, timeZone: 'Asia/Shanghai' }));
   return result.hits.map((hit) => hit.subject);
 };
-const open = (id: string): ReturnType<typeof loadMessage> => env.pool.run(env.account, { readOnly: true }, (client) => loadMessage(client, id));
+const open = (id: string): ReturnType<typeof loadMessage> => env.pool.run(env.account, { readOnly: true }, (client) => loadMessage(client, id, { keepHtml: true, maxBodyBytes: 20_000_000 }));
+/** 在别的软件里写的草稿。 */
+async function foreignDraft(subject: string, headers: string[], text = '正文'): Promise<string> {
+  await env.deliver('Drafts', `${headers.join('\n')}\nFrom: tester@qq.com\nSubject: ${word(subject)}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n${text}\n`, { flags: ['\\Draft', '\\Seen'] });
+  return (await find(subject, '草稿箱')).id;
+}
 const addresses = (raw: Buffer, key: string): string[] => headerAddresses(parseHeaders(raw), key).map((item) => item.address);
 
 before(async () => {
@@ -38,7 +43,7 @@ before(async () => {
 });
 after(() => env.stop());
 beforeEach(() => {
-  Object.assign(env.smtp, { autoSave: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null });
+  Object.assign(env.smtp, { autoSave: false, replaceMessageId: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null });
   Object.assign(env.proxy.options, { refuseSentCopy: null, ignoreMoves: false, noMove: false });
   env.sent.length = 0;
 });
@@ -117,6 +122,71 @@ describe('草稿', () => {
     assert.match(message.text, /^二\n[\s\S]*方案一/);
   });
 
+  it('换正文时，自己写的横线和「写道：」不会被当成引用留下来', async () => {
+    const line = '_'.repeat(30);
+    for (const body of [`报价如下\n${line}\n单价 100 元`, '客户 2026/12/1 写道：\n单价 100 元', '> 单价 100 元']) {
+      const draft = await run((client) => saveDraft(client, env.account, { subject: '报价', body }));
+      const next = await run((client) => updateDraft(client, env.account, draft.id!, { body: '单价 120 元' }));
+      const message = await open(next.id!);
+      assert.equal(message.text, '单价 120 元');
+      assert.equal(next.keptHistory, false);
+    }
+    const { id } = await find('装修方案');
+    const reply = await run((client) => saveDraft(client, env.account, { replyTo: id, body: `报价如下\n${line}\n单价 100 元` }));
+    const next = await run((client) => updateDraft(client, env.account, reply.id!, { body: '单价 120 元' }));
+    const message = await open(next.id!);
+    assert.equal(next.keptHistory, true);
+    assert.match(message.text, /^单价 120 元\n[\s\S]*原始邮件[\s\S]*方案一/);
+    assert.ok(!message.text.includes('100') && !message.html.includes('100 元'));
+  });
+
+  it('改别的软件写的回复草稿：引用的原文从第一层就留着', async () => {
+    const quoted = '好的\n\n在 2026-12-01 10:00:00，张三 <a@163.com> 写道：\n> 第一层\n>\n> ------------------ 原始邮件 ------------------\n> 第二层';
+    const id = await foreignDraft('别处的回复', ['To: a@163.com', 'In-Reply-To: <x@163.com>'], quoted);
+    const message = await open((await run((client) => updateDraft(client, env.account, id, { body: '改过了' }))).id!);
+    assert.match(message.text, /^改过了\n\n+在 2026-12-01[\s\S]*第一层[\s\S]*第二层/);
+    assert.match(message.html, /第一层[\s\S]*第二层/);
+  });
+
+  it('转发特别长的信，后面的内容不会少', async () => {
+    await env.deliver('INBOX', sample({ from: 'a@163.com', subject: '贴了大图', html: `<p>开头</p><img src="data:image/png;base64,${'A'.repeat(3_000_000)}"><p>结尾的话</p>` }), { date: at(20) });
+    const { id } = await find('贴了大图');
+    const draft = await run((client) => saveDraft(client, env.account, { forward: id, body: '请看' }));
+    const message = await open(draft.id!);
+    assert.match(message.text, /结尾的话$/);
+    assert.ok(message.html.length > 3_000_000);
+    const long = `${'长'.repeat(150_000)}末尾`;
+    await env.deliver('INBOX', sample({ from: 'a@163.com', subject: '很长的文字', text: long }), { date: at(21) });
+    const text = await open((await run(async (client) => saveDraft(client, env.account, { forward: (await find('很长的文字')).id, body: '请看' }))).id!);
+    assert.ok(text.text.endsWith('末尾'));
+    const reply = await open((await run(async (client) => saveDraft(client, env.account, { replyTo: (await find('很长的文字')).id, body: '收到' }))).id!);
+    assert.ok(reply.text.endsWith('（原邮件太长，后面的省略了）') && reply.text.length < 110_000);
+  });
+
+  it('正文分成几段的信：文字段和网页段转发、改主题后都还在', async () => {
+    const raw = `From: a@163.com\nTo: tester@qq.com\nSubject: ${word('两段正文')}\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary="m"\n\n--m\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n真正的内容 a<b\n--m\nContent-Type: text/html; charset=utf-8\nContent-Transfer-Encoding: 8bit\n\n<p>免责声明</p>\n--m--\n`;
+    await env.deliver('INBOX', raw, { date: at(22) });
+    const { id } = await find('两段正文');
+    const draft = await run((client) => saveDraft(client, env.account, { forward: id, body: '请看' }));
+    assert.match((await open(draft.id!)).html, /真正的内容 a&#60;b[\s\S]*免责声明/);
+    await env.deliver('Drafts', raw.replace(word('两段正文'), word('两段草稿')), { flags: ['\\Draft'] });
+    const changed = await run(async (client) => updateDraft(client, env.account, (await find('两段草稿', '草稿箱')).id, { subject: '改过的两段' }));
+    const message = await open(changed.id!);
+    assert.match(message.text, /真正的内容 a<b[\s\S]*免责声明/);
+    assert.match(message.html, /真正的内容 a&#60;b[\s\S]*免责声明/);
+  });
+
+  it('改草稿时，没隔开的地址拆成两个人，只有名字的说明没保留', async () => {
+    const id = await foreignDraft('收件人不全', [`To: ${word('张三')}, li@b.com x@b.com`, 'Cc: "y@b.com" <y@b.com>']);
+    const result = await run((client) => updateDraft(client, env.account, id, { subject: '收件人不全 2' }));
+    assert.deepEqual(result.nameless, ['张三']);
+    assert.deepEqual(result.message.to, [{ name: '', address: 'li@b.com' }, { name: '', address: 'x@b.com' }]);
+    assert.deepEqual((await open(result.id!)).cc, [{ name: '', address: 'y@b.com' }]);
+    const merged = await foreignDraft('名字被并在一起', [`To: ${word('张三')}, ${word('李四')} <li@b.com>`]);
+    const next = await run((client) => updateDraft(client, env.account, merged, { body: 'x' }));
+    assert.deepEqual([next.nameless, next.message.to], [['张三'], [{ name: '李四', address: 'li@b.com' }]]);
+  });
+
   it('拿普通邮件当草稿改会被拒绝', async () => {
     const { id } = await find('装修方案');
     await assert.rejects(run((client) => updateDraft(client, env.account, id, { body: 'x' })), /这个编号不是草稿/);
@@ -132,7 +202,7 @@ describe('草稿', () => {
 describe('整理', () => {
   it('标已读/未读、加星标，结果以服务器为准', async () => {
     const { id } = await find('通知 0');
-    assert.deepEqual(await run((client) => markMessages(client, [id], { read: true, starred: true })), { changed: 1, missing: 0 });
+    assert.deepEqual(await run((client) => markMessages(client, [id], { read: true, starred: true })), { changed: 1, missing: 0, failedIds: [], reasons: [] });
     const hit = await find('通知 0');
     assert.equal(hit.unread, false);
     assert.equal(hit.starred, true);
@@ -165,6 +235,35 @@ describe('整理', () => {
     const { id } = await find('通知 4');
     await assert.rejects(run((client) => moveMessages(client, [id], { role: 'trash' })), /没有执行移动.*禁止收信软件删信/);
     assert.ok((await listed('inbox')).includes('通知 4'));
+  });
+
+  it('新旧编号混在一起时，旧编号不会碰到别的邮件', async () => {
+    const fresh = await find('通知 0');
+    const other = await find('装修方案');
+    const [folder, validity, uid] = other.id.split('.');
+    const stale = `${folder}.${Number(validity) - 1}.${uid}`;
+    const marked = await run((client) => markMessages(client, [fresh.id, stale], { starred: true }));
+    assert.deepEqual([marked.changed, marked.failedIds], [1, [stale]]);
+    assert.equal((await find('装修方案')).starred, false);
+    const moved = await run((client) => moveMessages(client, [fresh.id, stale], { role: 'trash' }));
+    assert.deepEqual([moved.changed, moved.newIds.length, moved.failedIds], [1, 1, [stale]]);
+    assert.match(moved.reasons.join(), /这个 id 失效了/);
+    assert.ok((await listed('inbox')).includes('装修方案'));
+    await assert.rejects(run((client) => moveMessages(client, [stale], { role: 'trash' })), /这个 id 失效了/);
+  });
+
+  it('只移动成一部分时，说清楚是哪几封、为什么', async () => {
+    await env.deliver('Sent Messages', sample({ from: 'tester@qq.com', to: 'a@qq.com', subject: '发过的信', text: 'x' }), { date: at(30) });
+    await env.deliver('INBOX', sample({ from: 'a@qq.com', subject: '收到的信', text: 'x' }), { date: at(31) });
+    const sent = (await find('发过的信', '已发送')).id;
+    const received = (await find('收到的信')).id;
+    env.proxy.options.ignoreMoves = 'Sent Messages';
+    const result = await run((client) => moveMessages(client, [sent, received, sent.replace(/\d+$/, '99999')], '工作'));
+    assert.deepEqual([result.changed, result.missing, result.newIds.length, result.failedIds], [1, 1, 1, [sent]]);
+    assert.match(result.reasons.join(), /没有执行移动/);
+    assert.ok((await listed('已发送')).includes('发过的信'));
+    env.proxy.options.ignoreMoves = false;
+    await run((client) => moveMessages(client, [sent], { role: 'trash' }));
   });
 
   it('服务器不支持直接移动时也不会误删别的邮件', async () => {
@@ -256,6 +355,36 @@ describe('发送', () => {
     assert.ok((await listed('已发送')).includes('草稿发送'));
     const { id } = await find('装修方案', 'inbox');
     await assert.rejects(sendDraft(env.pool, env.account, id), /这个编号不是草稿/);
+    assert.equal(env.sent.length, 1);
+  });
+
+  it('连着发两封主题一样的信，「已发送」里两封都有', async () => {
+    for (const [to, body] of [['a@qq.com', '给甲的内容'], ['b@qq.com', '给乙的内容']] as const) {
+      const draft = await run((client) => saveDraft(client, env.account, { to: [to], bcc: ['boss@corp.example'], subject: '同样的主题', body }));
+      const result = await sendDraft(env.pool, env.account, draft.id!);
+      assert.deepEqual([result.savedToSent, result.draftRemoved], [true, true]);
+    }
+    const sent = await run((client) => searchMessages(client, { criteria: { ...EMPTY_CRITERIA, subject: '同样的主题', folder: '已发送' }, limit: 10, timeZone: 'Asia/Shanghai' }));
+    assert.deepEqual(sent.hits.map((hit) => hit.snippet).sort(), ['给乙的内容', '给甲的内容']);
+    // 自己存的这份看得到密送给了谁
+    assert.deepEqual((await open(sent.hits[0]!.id)).bcc.map((item) => item.address), ['boss@corp.example']);
+    assert.ok(env.sent.every((mail) => !mail.raw.toString().includes('boss@corp.example')));
+  });
+
+  it('服务器自己存的那份换了邮件编号：不再存一份，草稿移到「已删除」留底', async () => {
+    Object.assign(env.smtp, { autoSave: true, replaceMessageId: true });
+    const draft = await run((client) => saveDraft(client, env.account, { to: ['a@qq.com'], subject: '换了编号', body: '正文' }));
+    const result = await sendDraft(env.pool, env.account, draft.id!);
+    assert.deepEqual([result.savedToSent, result.draftRemoved], [true, true]);
+    assert.equal((await listed('已发送')).filter((subject) => subject === '换了编号').length, 1);
+    assert.ok((await listed('已删除')).includes('换了编号'));
+  });
+
+  it('草稿里没隔开的两个地址都能收到；有人只写了名字就先不发', async () => {
+    await sendDraft(env.pool, env.account, await foreignDraft('没隔开', [`To: ${word('张三')} <a@b.com> ${word('李四')} <c@d.com>`]));
+    assert.deepEqual(env.sent[0]?.to, ['a@b.com', 'c@d.com']);
+    const id = await foreignDraft('漏了地址', [`To: ${word('张三')}, li@b.com`]);
+    await assert.rejects(sendDraft(env.pool, env.account, id), /收件人「张三」只有名字、没有邮箱地址/);
     assert.equal(env.sent.length, 1);
   });
 

@@ -70,17 +70,22 @@ function attribute(attributes: string, name: string): string {
 /** Word 正文和 PPT 页面的结构很像，只是标签前缀不同。表格每行写成「甲 | 乙」。 */
 function wordText(xml: string, prefix: 'w' | 'a'): string {
   const lines: string[] = [];
+  // 表格里可以再套表格，所以行和格子都一层层记
   const rows: string[][] = [];
+  const cells: string[][] = [];
   let line = '';
-  let cell: string[] | null = null;
   let inText = false;
+  let fallback = 0;
+  const cellText = (cell: string[]): string => cell.filter(Boolean).join(' / ');
   for (const token of tokens(xml)) {
     if (!token.name) {
-      if (inText) line += token.text;
+      if (inText && fallback === 0) line += token.text;
       continue;
     }
+    // 文本框会按新旧两种格式各存一份，内容一样，只取新的
+    if (token.name === 'mc:Fallback') fallback = Math.max(0, fallback + (token.open ? 1 : 0) - (token.close ? 1 : 0));
     const [namespace, name] = token.name.split(':');
-    if (namespace !== prefix) continue;
+    if (namespace !== prefix || fallback > 0) continue;
     if (name === 't') inText = token.open && !token.close;
     else if (name === 'tab' && token.open && !inText) line += '\t';
     else if ((name === 'br' || name === 'cr') && token.open) line += '\n';
@@ -91,12 +96,18 @@ function wordText(xml: string, prefix: 'w' | 'a'): string {
         if (row?.some(Boolean)) lines.push(row.join(' | '));
       }
     } else if (name === 'tc') {
-      if (token.open && !token.close) cell = [];
-      else if (token.close) {
-        rows.at(-1)?.push((cell ?? []).filter(Boolean).join(' / '));
-        cell = null;
+      if (token.open && !token.close) cells.push([]);
+      else if (token.close) rows.at(-1)?.push(cellText(cells.pop() ?? []));
+    } else if (name === 'tbl' && token.open && !token.close) {
+      // 格子里又开始一张表：先把外面这一行已有的内容写出来，顺序才对，也不会丢
+      const row = rows.at(-1);
+      const cell = cells.at(-1);
+      if (row && cell) {
+        const before = [...row.splice(0), cellText(cell.splice(0))];
+        if (before.some(Boolean)) lines.push(before.join(' | '));
       }
     } else if (name === 'p' && token.close) {
+      const cell = cells.at(-1);
       if (cell) cell.push(line.replace(/\s+/g, ' ').trim());
       else lines.push(line);
       line = '';
@@ -166,7 +177,7 @@ function sharedStrings(xml: string): string[] {
   return strings;
 }
 
-type CellFormat = 'number' | 'date' | 'time' | 'datetime' | 'percent';
+type CellFormat = 'number' | 'date' | 'time' | 'datetime' | 'duration' | 'percent';
 
 function cellFormats(xml: string): CellFormat[] {
   const custom = new Map<number, string>();
@@ -186,6 +197,8 @@ function cellFormats(xml: string): CellFormat[] {
 
 function classifyFormat(id: number, code: string | undefined): CellFormat {
   if (code !== undefined) {
+    // [h]:mm 是累计时长，可以超过 24 小时
+    if (/\[(?:h+|m+|s+)\]/i.test(code.replace(/"[^"]*"|\\./g, ''))) return 'duration';
     const bare = code.replace(/"[^"]*"|\\.|\[[^\]]*\]|[_*]./g, '').toLowerCase();
     if (bare.includes('%')) return 'percent';
     const hasDate = /[yd年日]/.test(bare) || /m{3,}/.test(bare);
@@ -195,6 +208,7 @@ function classifyFormat(id: number, code: string | undefined): CellFormat {
   }
   if (id === 9 || id === 10) return 'percent';
   if (id === 22) return 'datetime';
+  if (id === 46) return 'duration';
   if ((id >= 18 && id <= 21) || (id >= 45 && id <= 47) || (id >= 32 && id <= 35) || id === 55 || id === 56) return 'time';
   if ((id >= 14 && id <= 17) || (id >= 27 && id <= 31) || id === 36 || (id >= 50 && id <= 58)) return 'date';
   return 'number';
@@ -255,11 +269,19 @@ function cellText(value: string, type: string, format: CellFormat, shared: strin
   if (!Number.isFinite(number)) return value;
   if (format === 'percent') return `${trimNumber(number * 100)}%`;
   if (format === 'number') return trimNumber(number);
+  if (format === 'duration') return duration(number);
   return excelDate(number, format, date1904);
 }
 
 /** 去掉浮点误差带来的长尾巴，比如 0.30000000000000004。 */
 const trimNumber = (value: number): string => String(Number(value.toPrecision(15)));
+
+/** 以天为单位的时长写成 时:分:秒，比如 1.0625 天是 25:30:00。 */
+function duration(days: number): string {
+  const seconds = Math.round(Math.abs(days) * 86_400);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${days < 0 && seconds > 0 ? '-' : ''}${Math.floor(seconds / 3600)}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
+}
 
 function excelDate(serial: number, format: CellFormat, date1904: boolean): string {
   if (serial < 0 || serial > 2_958_466) return trimNumber(serial);

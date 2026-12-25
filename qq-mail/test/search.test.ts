@@ -140,6 +140,24 @@ describe('在模拟 QQ 的服务器上搜索', () => {
   });
 });
 
+describe('不会漏掉', () => {
+  it('旧邮件后来才移进来、排在新邮件前面时，按日期也找得到', async () => {
+    await env.direct.mailboxCreate('其他文件夹/归档');
+    await env.deliver('其他文件夹/归档', sample({ from: 'x@corp.example', subject: '今年的发票', text: 'x' }), { date: day(290) });
+    for (let i = 0; i < 210; i++) await env.deliver('其他文件夹/归档', sample({ from: 'x@corp.example', subject: `旧账 ${i}`, text: 'x' }), { date: day(i / 10) });
+    const result = await search({ query: '发票', after: '2026-06-01', folder: '归档' });
+    assert.deepEqual([subjects(result), result.complete], [['今年的发票'], true]);
+    await env.direct.mailboxDelete('其他文件夹/归档');
+  });
+
+  it('时间用完时，已经开始看的这批正文也会看完', async (t) => {
+    const real = Date.now;
+    // 取到邮件结构后，假装已经过了 40 秒
+    t.mock.method(Date, 'now', () => real() + (env.proxy.commands.some((command) => command.includes('BODYSTRUCTURE')) ? 40_000 : 0));
+    assert.deepEqual(subjects(await search({ query: 'ht-2026-088', searchBody: true, after: '2026-05-25', before: '2026-06-05' })), ['回复：合同']);
+  });
+});
+
 describe('连接', () => {
   it('连续操作共用一个连接；连接被服务器断开后自动重连', async () => {
     await search({}, { limit: 1 });

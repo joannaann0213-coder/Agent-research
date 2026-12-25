@@ -33,8 +33,11 @@ export async function openMessageFolder(client: ImapFlow, ref: MessageRef, optio
   return mailbox;
 }
 
-/** 把一批编号按文件夹分组，改动邮件时一次处理一个文件夹。 */
-export function groupByFolder(ids: string[]): Map<string, MessageRef[]> {
+/**
+ * 把一批编号分组，改动邮件时一次处理一组。同一个文件夹里新旧编号混在一起时要分开：
+ * 旧编号的数字现在可能指着另一封信。
+ */
+export function groupByFolder(ids: string[]): MessageRef[][] {
   const groups = new Map<string, MessageRef[]>();
   const seen = new Set<string>();
   for (const id of ids) {
@@ -42,11 +45,12 @@ export function groupByFolder(ids: string[]): Map<string, MessageRef[]> {
     const key = encodeId(ref);
     if (seen.has(key)) continue;
     seen.add(key);
-    const group = groups.get(ref.folder);
+    const place = `${ref.uidValidity}/${ref.folder}`;
+    const group = groups.get(place);
     if (group) group.push(ref);
-    else groups.set(ref.folder, [ref]);
+    else groups.set(place, [ref]);
   }
-  return groups;
+  return [...groups.values()];
 }
 
 export function messageGone(): MailError {

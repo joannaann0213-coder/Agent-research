@@ -34,22 +34,31 @@ function readAccount(): MailAccount {
 }
 
 const pool = new MailPool({ endpoints: endpointsFromEnv() });
+const tasks = new Set<Promise<unknown>>();
 const downloads = setting('QQMAIL_DOWNLOADS');
 const server = createMailServer({
   pool,
   account: readAccount,
   permissions: { organize: true, send: /^(?:1|true|yes|on)$/i.test(setting('QQMAIL_ALLOW_SEND')) },
   saveAttachment: downloads ? createSaver(downloads) : createSaver(),
+  onTask: (task) => {
+    tasks.add(task);
+    void task.finally(() => tasks.delete(task));
+  },
 });
 
 let closing = false;
 async function shutdown(): Promise<void> {
   if (closing) return;
   closing = true;
-  setTimeout(() => process.exit(0), 3000).unref();
+  // 手头的事（比如信发出去了，正在清理草稿）办完再退出，但不会一直等
+  setTimeout(() => process.exit(0), 8000).unref();
+  await Promise.allSettled(tasks);
   await pool.close().catch(() => {});
   process.exit(0);
 }
+// Claude 先退出时，写不出去的结果直接丢掉，不要因此崩溃
+process.stdout.on('error', () => {});
 process.stdin.on('end', () => void shutdown());
 process.stdin.on('close', () => void shutdown());
 process.on('SIGINT', () => void shutdown());

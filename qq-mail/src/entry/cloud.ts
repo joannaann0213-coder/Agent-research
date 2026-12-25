@@ -11,12 +11,12 @@ export default {
 export function listen(port: number, host: string): void {
   const server = createNodeServer(app);
   server.listen(port, host, () => console.log(`QQ 邮箱连接器已启动，端口 ${port}`));
+  // 不再接新请求，等手头的事（比如正在发的信）办完再退出。Docker 默认 10 秒后会强行停止，所以最多等 9 秒
   const stop = (): void => {
-    server.close();
-    server.closeIdleConnections();
-    setTimeout(() => process.exit(0), 5000).unref();
-    void app.close().finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 9000).unref();
+    server.close(() => void app.close().finally(() => process.exit(0)));
+    setInterval(() => server.closeIdleConnections(), 100);
   };
-  process.on('SIGINT', stop);
-  process.on('SIGTERM', stop);
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
 }

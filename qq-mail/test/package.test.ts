@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -69,7 +70,7 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
     // 关掉 Claude 后程序要自己退出，不能留在后台
     const { pid } = transport;
     await client.close();
-    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
     assert.equal(alive(pid), false);
     assert.equal(stderr(), '');
   });
@@ -81,6 +82,22 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
     await client.close();
   });
 
+  it('信正在发时关掉 Claude，会收好尾再退出', async () => {
+    const { client, transport } = await startLocal({ QQMAIL_ADDRESS: TEST_USER, QQMAIL_AUTH_CODE: TEST_CODE, QQMAIL_ALLOW_SEND: 'true' });
+    const { length } = env.sent;
+    env.proxy.options.delayMs = 60;
+    const task = client.callTool({ name: 'send_message', arguments: { to: ['a@qq.com'], subject: '关掉之前', body: '在吗' } }).catch(() => {});
+    while (env.sent.length === length) await sleep(5);
+    const { pid } = transport;
+    await client.close();
+    await task;
+    for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
+    env.proxy.options.delayMs = 0;
+    await env.direct.mailboxOpen('Sent Messages');
+    const saved = await env.direct.fetchAll('1:*', { envelope: true });
+    assert.ok(saved.some((message) => message.envelope?.subject === '关掉之前'));
+  });
+
   it('没填设置也能启动，用的时候说明去哪里填', async () => {
     const { client } = await startLocal({ QQMAIL_ADDRESS: '${user_config.address}', QQMAIL_AUTH_CODE: '' });
     assert.ok((await client.listTools()).tools.length > 0);
@@ -90,12 +107,32 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
 });
 
 describe('云端版', () => {
-  it('能独立启动，从授权到读附件都正常', async () => {
+  async function startCloud(): Promise<{ base: string; child: ChildProcess; exited: Promise<unknown> }> {
     const port = await freePort();
-    const child: ChildProcess = spawn(NODE, [at('cloud/start.mjs')], { env: { ...mail, PORT: String(port), HOST: '127.0.0.1', QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: TEST_USER }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(NODE, [at('cloud/start.mjs')], { env: { ...mail, PORT: String(port), HOST: '127.0.0.1', QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: TEST_USER }, stdio: ['ignore', 'pipe', 'inherit'] });
+    await new Promise((resolve) => child.stdout?.once('data', resolve));
+    return { base: `http://localhost:${port}`, child, exited: new Promise((resolve) => child.once('exit', (code) => resolve(code))) };
+  }
+
+  it('重启时先把手头的事办完再退出', async () => {
+    const { base, child, exited } = await startCloud();
     try {
-      await new Promise((resolve) => child.stdout?.once('data', resolve));
-      const base = `http://localhost:${port}`;
+      const { client } = await connect(base);
+      env.proxy.options.delayMs = 60;
+      const task = client.callTool({ name: 'search_messages', arguments: {} });
+      await sleep(150);
+      child.kill('SIGTERM');
+      assert.match(textOf(await task), /明天开会/);
+      assert.equal(await exited, 0);
+    } finally {
+      env.proxy.options.delayMs = 0;
+      child.kill('SIGKILL');
+    }
+  });
+
+  it('能独立启动，从授权到读附件都正常', async () => {
+    const { base, child, exited } = await startCloud();
+    try {
       assert.match(await (await fetch(base)).text(), new RegExp(`${base}/mcp`));
       assert.deepEqual(await (await fetch(`${base}/status`)).json(), { ready: true, imap: true, smtp: true });
       assert.equal((await fetch(`${base}/mcp`, { method: 'POST' })).status, 401);
@@ -103,7 +140,6 @@ describe('云端版', () => {
       const id = /id: (\S+)/.exec(textOf(await client.callTool({ name: 'search_messages', arguments: {} })))?.[1];
       assert.match(textOf(await client.callTool({ name: 'get_attachment', arguments: { message_id: id, attachment: '发票.pdf' } })), /【第 1 页】\n电子发票 +¥350\.00/);
       await client.close();
-      const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
       child.kill('SIGTERM');
       assert.equal(await exited, 0);
     } finally {

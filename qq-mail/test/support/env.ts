@@ -15,6 +15,8 @@ export interface SentMail {
 export interface SmtpBehaviour {
   /** 收下邮件后由服务器自己在「已发送」存一份（QQ 的默认行为）。 */
   autoSave: boolean;
+  /** 服务器自己存的那份，邮件编号被换掉。 */
+  replaceMessageId: boolean;
   /** 收完内容后不回答、直接断线：不知道到底发出去没有。 */
   hangUpAfterData: boolean;
   /** 收完内容后明确拒收。 */
@@ -49,8 +51,15 @@ export async function startEnv(): Promise<TestEnv> {
     host: '127.0.0.1', port: dovecot.port, secure: false, doSTARTTLS: false, auth: { user: TEST_USER, pass: TEST_CODE }, logger: false, disableAutoIdle: true,
   });
   direct.on('error', () => {});
-  await direct.connect();
-  await direct.list();
+  try {
+    await direct.connect();
+    await direct.list();
+  } catch (error) {
+    // 不收拾的话，留在后台的邮件服务器会让测试一直不结束
+    await proxy.stop();
+    await dovecot.stop();
+    throw new Error(`测试邮箱打不开。项目目录要让 nobody 用户也能进入：${dir}`, { cause: error });
+  }
 
   const deliver: TestEnv['deliver'] = async (folder, raw, options = {}) => {
     const content = Buffer.isBuffer(raw) ? raw : Buffer.from(raw.replace(/\r?\n/g, '\r\n'));
@@ -60,7 +69,7 @@ export async function startEnv(): Promise<TestEnv> {
   };
 
   const sent: SentMail[] = [];
-  const smtp: SmtpBehaviour = { autoSave: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null };
+  const smtp: SmtpBehaviour = { autoSave: false, replaceMessageId: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null };
   const server = new SMTPServer({
     secure: true,
     cert: certs.cert,
@@ -99,7 +108,10 @@ export async function startEnv(): Promise<TestEnv> {
           return;
         }
         if (!smtp.autoSave) callback(null, 'OK: queued as.');
-        else void deliver('Sent Messages', raw, { flags: ['\\Seen'] }).then(() => callback(null, 'OK: queued as.'));
+        else {
+          const copy = smtp.replaceMessageId ? Buffer.from(raw.toString('latin1').replace(/^Message-ID: .*$/im, 'Message-ID: <tencent_1@qq.com>'), 'latin1') : raw;
+          void deliver('Sent Messages', copy, { flags: ['\\Seen'] }).then(() => callback(null, 'OK: queued as.'));
+        }
       });
     },
   });

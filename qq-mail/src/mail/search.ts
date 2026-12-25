@@ -235,10 +235,7 @@ class FolderScan {
     this.lowest = { uid: Math.min(last?.message.uid ?? Number.MAX_SAFE_INTEGER, this.lowest?.uid ?? this.start?.uid ?? 0xffffffff), seq: batch.at(-1)! };
     if (last?.date) this.reached = last.date.getTime();
 
-    this.buffer.push(...(await this.select(found, budget)));
-
-    // 按时间往前翻，整批都比起始日期还早一天以上，后面就不用看了
-    if (found.length >= 50 && found.every((item) => item.date !== null && time(item) < this.filter.after - DAY)) this.index = this.seqs!.length;
+    this.buffer.push(...(await this.select(found)));
   }
 
   private batchSize(): number {
@@ -326,7 +323,7 @@ class FolderScan {
     return seqs;
   }
 
-  private async select(found: Found[], budget: Budget): Promise<Found[]> {
+  private async select(found: Found[]): Promise<Found[]> {
     const { criteria, filter } = this;
     const candidates = found.filter((item) => matchesHeaders(item, criteria, filter));
     const byBody = criteria.searchBody && filter.terms.length > 0;
@@ -337,20 +334,16 @@ class FolderScan {
     if (criteria.hasAttachment !== null) selected = selected.filter((item) => (item.layout?.attachments.length ?? 0) > 0 === criteria.hasAttachment);
     if (!byBody) return selected;
 
+    // 已经开始看的这一批要看完，时间不够也不能半途停下：翻过去的邮件不会再回头看
     const needBody = selected.filter((item) => !matchesTerms(filter.terms, headerHaystack(item.headers)));
-    const matched = new Set(selected.filter((item) => !needBody.includes(item)));
-    for (let i = 0; i < needBody.length; i += LIMITS.scanBatchWithBody) {
-      if (Date.now() > budget.deadline + 5_000) break;
-      const slice = needBody.slice(i, i + LIMITS.scanBatchWithBody);
-      const contents = await fetchParts(this.client, new Map(slice.map((item) => [item.message.uid, textRequests(item.layout, LIMITS.bodySearchFetchBytes, LIMITS.bodySearchFetchBytes)])));
-      for (const item of slice) {
-        const parts = contents.get(item.message.uid);
-        if (!parts) continue;
-        const text = (item.layout?.sections ?? []).slice(0, 3).map((section) => renderSection(section, parts, { partial: true }).text).join('\n');
-        if (matchesTerms(filter.terms, `${headerHaystack(item.headers)} ${foldForMatch(text)}`)) matched.add(item);
-      }
-    }
-    return selected.filter((item) => matched.has(item));
+    const contents = await fetchParts(this.client, new Map(needBody.map((item) => [item.message.uid, textRequests(item.layout, LIMITS.bodySearchFetchBytes, LIMITS.bodySearchFetchBytes)])));
+    return selected.filter((item) => {
+      if (!needBody.includes(item)) return true;
+      const parts = contents.get(item.message.uid);
+      if (!parts) return false;
+      const text = (item.layout?.sections ?? []).slice(0, 3).map((section) => renderSection(section, parts, { partial: true }).text).join('\n');
+      return matchesTerms(filter.terms, `${headerHaystack(item.headers)} ${foldForMatch(text)}`);
+    });
   }
 }
 

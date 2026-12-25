@@ -16,7 +16,7 @@ import {
 import { baseSubject, decodeWords, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../src/mime/headers.ts';
 import { embedHtml, htmlToText, textToHtml } from '../src/mime/html.ts';
 import { describeLayout } from '../src/mime/structure.ts';
-import { foldForMatch, stripInvisible, stripQuotedHistory, truncate, unwrapFlowed } from '../src/mime/text.ts';
+import { draftHistory, foldForMatch, stripInvisible, stripQuotedHistory, truncate, unwrapFlowed } from '../src/mime/text.ts';
 import { gbk } from './support/gbk.ts';
 
 describe('字符编码', () => {
@@ -197,6 +197,22 @@ describe('文字清理', () => {
     for (const text of cases) assert.deepEqual(stripQuotedHistory(text), { text: '收到，谢谢。', removed: true });
     assert.deepEqual(stripQuotedHistory('> 问题一\n同意\n> 问题二\n不同意'), { text: '> 问题一\n同意\n> 问题二\n不同意', removed: false });
     assert.equal(stripQuotedHistory('------------------ 原始邮件 ------------------\n只有引用').removed, false);
+    assert.deepEqual(stripQuotedHistory(`收到。\n${'_'.repeat(32)}\n发件人: 张三 <a@b.com>\n旧内容`), { text: '收到。', removed: true });
+  });
+
+  it('正文自己的横线和「写道：」不是引用', () => {
+    for (const text of [`报价如下\n${'_'.repeat(30)}\n单价 100 元`, '他在合同里写道：\n三天内付款', '客户来信：\n\n想改期']) {
+      assert.deepEqual(stripQuotedHistory(text), { text, removed: false });
+    }
+  });
+
+  it('改草稿时分出引用的原邮件：新写的信只认「原始邮件」分隔线', () => {
+    const quote = '------------------ 原始邮件 ------------------\n发件人: a';
+    assert.equal(draftHistory(`新的话\n\n${quote}`, false), quote);
+    assert.equal(draftHistory(quote, false), quote);
+    assert.equal(draftHistory('寄件人：张三\n时间：周三\n> 摘录', false), '');
+    assert.equal(draftHistory('好的\n\n> 旧内容', true), '> 旧内容');
+    assert.equal(draftHistory('On Jan 1, 2026, a@b.com wrote:\n> old', true), 'On Jan 1, 2026, a@b.com wrote:\n> old');
   });
 });
 
@@ -280,6 +296,22 @@ describe('写信', () => {
   it('收件人写错时说清楚是哪一个', () => {
     assert.throws(() => parseRecipients(['a@qq.com', '老王'], '收件人'), /「老王」不是有效的邮箱地址/);
     assert.throws(() => parseRecipients('a@qq', '抄送'), /抄送里的「a@qq」/);
+  });
+
+  it('两个地址没隔开时指出来，不会悄悄漏掉后一个', () => {
+    for (const value of ['a@b.com b@c.com', '张三 a@b.com 李四 b@c.com', '张三 <a@b.com> 李四 <b@c.com>']) {
+      assert.throws(() => parseRecipients(['x@qq.com', value], '收件人'), /收件人里的「.*b@c\.com.*」不止一个地址，请用逗号隔开/);
+    }
+    assert.deepEqual(parseRecipients(['"b@c.com" <a@b.com>', 'a@qq.com <a@qq.com>', 'c@d.com (王五)', '"Smith, John" <j@x.com>', '同事: e@x.com, F@x.com;', 'undisclosed-recipients:;'], ''), [
+      { name: 'b@c.com', address: 'a@b.com' },
+      { name: '', address: 'a@qq.com' },
+      { name: '王五', address: 'c@d.com' },
+      { name: 'Smith, John', address: 'j@x.com' },
+      { name: '', address: 'e@x.com' },
+      { name: '', address: 'F@x.com' },
+    ]);
+    assert.throws(() => parseRecipients('张三、李四 <b@c.com>', '收件人'), /收件人里的「张三」不是有效的邮箱地址/);
+    assert.throws(() => parseRecipients(['a@b.com', '张三 <>'], '收件人'), /收件人里的「张三」不是有效的邮箱地址/);
   });
 
   it('收件人里夹带换行不能变成新的信头', async () => {
