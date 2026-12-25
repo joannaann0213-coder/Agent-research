@@ -6,7 +6,7 @@
   "outputDirectory": "public",
   "regions": ["hkg1"],
   "functions": {
-    "api/index.mjs": { "maxDuration": 60, "includeFiles": "server/**" }
+    "api/*.mjs": { "maxDuration": 60, "includeFiles": "server/**" }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
 }

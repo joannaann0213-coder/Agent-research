@@ -10,6 +10,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { build } from 'esbuild';
 import { VERSION } from '../src/constants.ts';
+import { HELPERS } from '../src/http/relay.ts';
 import { createZip } from '../src/http/zip-writer.ts';
 import { MailPool } from '../src/mail/client.ts';
 import { createMailServer } from '../src/mcp/server.ts';
@@ -134,6 +135,11 @@ if (!existsSync(at('cloud/vercel.json'))) throw new Error('缺少 cloud/vercel.j
 await rm(at('cloud/server'), { recursive: true, force: true });
 await write(at('cloud/server/index.mjs'), cloud.code);
 await write(at('cloud/server/pdf.mjs'), pdf.code);
+// 另外几份和主程序一样，只是各在各的机器上运行
+for (const file of await readdir(at('cloud/api'))) if (file !== 'index.mjs') await rm(at('cloud/api', file));
+for (const path of HELPERS) {
+  await write(at(`cloud${path}.mjs`), "// 和 index.mjs 一样的另一份，由 scripts/build.mjs 生成。用处见 src/http/relay.ts。\nexport { default } from '../server/index.mjs';\n");
+}
 await write(at('cloud/LICENSE'), LICENSE);
 await write(at('cloud/THIRD_PARTY_LICENSES.txt'), cloudLicenses);
 

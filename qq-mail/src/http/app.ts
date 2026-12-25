@@ -29,13 +29,18 @@ import { readConfig } from './config.ts';
 import { ICONS } from './icon.ts';
 import { landingPage } from './landing.ts';
 import { renderPage } from './layout.ts';
-import { Reachability } from './reachability.ts';
+import { QUICK, Reachability } from './reachability.ts';
+import { HELPERS, Relay } from './relay.ts';
 import { createZip } from './zip-writer.ts';
 
 export interface AppOptions {
   env?: NodeJS.ProcessEnv;
   /** 测试时换成连接测试服务器的连接池。没写到的邮箱用默认的。 */
   pools?: MailPool[];
+  /** 这个网站放在别的机器上的另外几份。默认只有在 Vercel 上才有。 */
+  helpers?: string[];
+  /** 帮忙的机器自己也连不上时，怎么结束自己。测试时换掉。 */
+  retire?: () => void;
 }
 
 export interface App {
@@ -49,6 +54,21 @@ interface Mailbox {
   provider: Provider;
   pool: MailPool;
   reachability: Reachability;
+  /** 连不上收信服务器时，可以交给别的机器。用不着的是 null。 */
+  relay: Relay | null;
+}
+
+/** 一次请求，和处理它要用到的几样东西。 */
+interface Visit {
+  request: Request;
+  mailbox: Mailbox;
+  connector: Connector;
+  origin: string;
+  /** 这个连接器对外的网址。签发的凭据只能在它下面用。 */
+  base: string;
+  clientIp: string;
+  /** 是替别的机器办的，不能再转交，免得转来转去。 */
+  helping: boolean;
 }
 
 const FORM_LIMIT = 64_000;
@@ -58,10 +78,20 @@ export function createApp(options: AppOptions = {}): App {
   const env = options.env ?? process.env;
   const config = readConfig(env);
   const sealer = new Sealer(config.secret);
+  const helpers = options.helpers ?? (env.VERCEL ? HELPERS : []);
+  // 没设好密钥时，谁都能仿造交接用的信封，所以不能用
+  const helped = helpers.length > 0 && config.problems.length === 0 ? new Relay(sealer, helpers) : null;
   const mailboxes: Mailbox[] = PROVIDERS.map((provider) => {
-    const pool = options.pools?.find((item) => item.provider === provider) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
-    return { provider, pool, reachability: new Reachability(pool) };
+    const pool = options.pools?.find((item) => item.provider.id === provider.id) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
+    const relay = provider.ignoresSomeMachines ? helped : null;
+    return { provider, pool, relay, reachability: new Reachability(pool, relay ? QUICK : undefined) };
   });
+  let retired = false;
+  /** 同时有几个请求问到时，也只结束一次。 */
+  const retire = (): void => {
+    if (!retired) (options.retire ?? endThisMachine)();
+    retired = true;
+  };
   const allowed = (address: string): boolean => config.allowed === null || config.allowed.has(address);
 
   // 反复试授权码会让邮箱限制登录，也可能是有人在猜，所以要限次数
@@ -94,12 +124,45 @@ export function createApp(options: AppOptions = {}): App {
     return { mailbox, connector, path: `${wellKnown}${rest.slice(connector.path.length)}` || '/' };
   }
 
-  async function handle(request: Request, clientIp = 'unknown'): Promise<Response> {
+  /** 替另一台机器办事。信封只有这个网站自己封得出来；别人直接访问这些网址，和不存在一样。 */
+  async function help(relay: Relay, request: Request): Promise<Response> {
+    const parcel = relay.open(request);
+    const mailbox = parcel && mailboxes.find(({ provider }) => provider.base === parcel.base);
+    if (!parcel || !mailbox) return json({ error: 'not_found' }, 404);
+    if (!(await mailbox.reachability.imap({ no: 20_000 }))) {
+      retire();
+      return relay.refuse();
+    }
+    if (!parcel.work) return relay.done(new Response(null, { status: 204 }));
+    const { url, headers, ip } = parcel.work;
+    return relay.done(await handle(new Request(url, { method: 'POST', headers, body: await readBody(request, MCP_LIMIT) }), ip, true));
+  }
+
+  /** 别的机器里，有没有连得上收信服务器的。 */
+  async function othersCan({ provider, relay, reachability }: Mailbox, origin: string): Promise<boolean> {
+    if (await relay?.anyone(origin, provider.base)) return true;
+    reachability.forget();
+    return false;
+  }
+
+  /**
+   * 这台机器连不上收信服务器时，把请求交给连得上的那台，返回它的答复。
+   * 返回 null 就在这台办：这台连得上，或者哪台都连不上（照常办，让用户看到原因；下次重新检查，一恢复就能用）。
+   */
+  async function handOver({ request, mailbox: { provider, relay, reachability }, origin, clientIp, helping }: Visit, body: string): Promise<Response | null> {
+    if (!relay || helping || (await reachability.imap())) return null;
+    const answer = await relay.handOver(origin, provider.base, request, body, clientIp);
+    if (!answer) reachability.forget();
+    return answer;
+  }
+
+  async function handle(request: Request, clientIp: string, helping = false): Promise<Response> {
+    if (helped?.isHelper(new URL(request.url).pathname)) return await help(helped, request);
     const { mailbox, connector, path } = locate(request);
     const { provider, pool } = mailbox;
     const origin = originOf(request);
-    /** 这个连接器对外的网址。签发的凭据只能在它下面用。 */
     const base = `${origin}${connector.path}`;
+    const visit: Visit = { request, mailbox, connector, origin, base, clientIp, helping };
     const { method } = request;
     const isGet = method === 'GET' || method === 'HEAD';
 
@@ -113,7 +176,7 @@ export function createApp(options: AppOptions = {}): App {
         case '/robots.txt':
           return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
         case '/status':
-          return json({ ready: config.problems.length === 0, ...(await mailbox.reachability.check()) });
+          return json({ ready: config.problems.length === 0, ...(await mailbox.reachability.status(() => othersCan(mailbox, origin))) });
       }
     }
     if (config.problems.length > 0) {
@@ -140,12 +203,12 @@ export function createApp(options: AppOptions = {}): App {
         case '/.well-known/openid-configuration/mcp':
           return json(authorizationServerMetadata(base));
         case '/authorize':
-          return showConsent(request, connector, origin);
+          return showConsent(visit);
       }
     }
-    if (path === '/mcp' || (path === '/' && !isGet)) return await handleMcp(request, mailbox, connector, origin, path === '/' ? '' : '/mcp');
+    if (path === '/mcp' || (path === '/' && !isGet)) return await handleMcp(visit, path === '/' ? '' : '/mcp');
     if (method === 'POST') {
-      if (path === '/authorize') return await submitConsent(request, mailbox, connector, origin, clientIp);
+      if (path === '/authorize') return await submitConsent(visit);
       if (path === '/token') return await oauthJson(provider, async () => exchangeToken(sealer, await readForm(request), allowed, request.headers.get('authorization')));
       if (path === '/register') return await oauthJson(provider, async () => registerClient(sealer, JSON.parse(await readBody(request, FORM_LIMIT))), 201);
     }
@@ -153,9 +216,8 @@ export function createApp(options: AppOptions = {}): App {
     return json({ error: 'not_found' }, 404);
   }
 
-  function showConsent(request: Request, connector: Connector, origin: string): Response {
+  function showConsent({ request, connector, origin, base }: Visit): Response {
     const { provider } = connector;
-    const base = `${origin}${connector.path}`;
     try {
       const { request: authorization, failure } = parseAuthorization(sealer, new URL(request.url).searchParams, base);
       if (failure) {
@@ -170,13 +232,14 @@ export function createApp(options: AppOptions = {}): App {
     }
   }
 
-  async function submitConsent(request: Request, { provider, pool }: Mailbox, connector: Connector, origin: string, clientIp: string): Promise<Response> {
-    const base = `${origin}${connector.path}`;
+  async function submitConsent(visit: Visit): Promise<Response> {
+    const { request, mailbox: { provider, pool }, connector, origin, base, clientIp } = visit;
     // 只接受从自己页面提交的表单
     const source = request.headers.get('origin');
     if (source !== null && source !== 'null' && source !== origin) return renderPage(messagePage('没法继续连接', ['这次提交不是从授权页发出的，已经拦下。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 403), provider);
 
-    const form = await readForm(request);
+    const body = await readBody(request, FORM_LIMIT);
+    const form = new URLSearchParams(body);
     const sealed = form.get('request');
     const authorization = openRequest(sealer, sealed);
     // 从哪个邮箱的授权页打开，就只能在那一页提交
@@ -215,6 +278,11 @@ export function createApp(options: AppOptions = {}): App {
     const zone = form.get('time_zone') ?? '';
     const account: MailAccount = { address, authCode, displayName: filled.displayName, timeZone: config.timeZone ?? (isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE) };
     try {
+      const answer = await handOver(visit, body);
+      if (answer) {
+        if (answer.status === 303) perAddress.reset(address);
+        return answer;
+      }
       await pool.verify(account);
       if (filled.send) await verifySmtp(pool, account);
     } catch (error) {
@@ -227,8 +295,8 @@ export function createApp(options: AppOptions = {}): App {
     return redirect(approve(sealer, authorization, grant));
   }
 
-  async function handleMcp(request: Request, { provider, pool }: Mailbox, connector: Connector, origin: string, path: '' | '/mcp'): Promise<Response> {
-    const base = `${origin}${connector.path}`;
+  async function handleMcp(visit: Visit, path: '' | '/mcp'): Promise<Response> {
+    const { request, mailbox: { provider, pool }, connector, origin, base } = visit;
     const header = request.headers.get('authorization');
     const grant = readAccessToken(sealer, header, base);
     if (!grant || !allowed(grant.account.address)) {
@@ -239,12 +307,25 @@ export function createApp(options: AppOptions = {}): App {
     }
     if (request.method !== 'POST') return json({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Method not allowed' } }, 405, { allow: 'POST' });
 
-    let parsedBody: unknown;
+    let body: string;
+    let parsedBody: { id?: unknown; method?: unknown } | null;
     try {
-      parsedBody = JSON.parse(await readBody(request, MCP_LIMIT));
+      body = await readBody(request, MCP_LIMIT);
+      parsedBody = JSON.parse(body);
     } catch (error) {
       if (error instanceof MailError) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large' } }, 413);
       return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+    }
+    // 只有用工具时才要连邮箱，别的（比如问有哪些工具）在哪台都能答
+    if (parsedBody?.method === 'tools/call') {
+      try {
+        const answer = await handOver(visit, body);
+        if (answer) return answer;
+      } catch (error) {
+        if (!(error instanceof MailError)) throw error;
+        const text = '和邮件服务器的连接中断了，不知道有没有办成。如果是在发信或改动邮件，请先看看结果，再决定要不要重试。';
+        return json({ jsonrpc: '2.0', id: parsedBody.id, result: { content: [{ type: 'text', text }], isError: true } });
+      }
     }
     const server = createMailServer({ pool, account: () => grant.account, permissions: grant.permissions, icon: `${base}/icon.png`, connector });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
@@ -258,7 +339,7 @@ export function createApp(options: AppOptions = {}): App {
   }
 
   return {
-    handle: async (request, clientIp) => {
+    handle: async (request, clientIp = 'unknown') => {
       try {
         return await handle(request, clientIp);
       } catch (error) {
@@ -270,6 +351,16 @@ export function createApp(options: AppOptions = {}): App {
     },
     close: async () => void (await Promise.all(mailboxes.map(({ pool }) => pool.close()))),
   };
+}
+
+/**
+ * 帮忙的机器连不上收信服务器，留着也没有用。结束自己，平台下次会启动新的一台，网络出口也可能不同。
+ * Vercel 遇到没人接住的错误时，会先让手头的请求办完，再结束程序，所以不会打断正在办的事。
+ */
+function endThisMachine(): void {
+  setImmediate(() => {
+    throw new Error('This machine cannot reach the mail server. Ending it so that a new one takes over. (Expected, nothing to fix.)');
+  });
 }
 
 function json(value: unknown, status = 200, headers: Record<string, string> = {}): Response {

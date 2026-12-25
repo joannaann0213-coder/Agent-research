@@ -62,6 +62,8 @@ export class MailPool {
   readonly provider: Provider;
   readonly tls: ConnectionOptions | undefined;
   readonly networkAdvice: string;
+  /** 上次连不上收信服务器是什么时候。 */
+  unreachableAt = 0;
   private readonly overrides: Partial<MailEndpoints>;
   private readonly slots = new Map<string, Slot>();
   private readonly failures = new Map<string, { error: MailError; until: number }>();
@@ -212,6 +214,7 @@ export class MailPool {
     } catch (error) {
       client.close();
       const mapped = toMailError(error, this);
+      if (mapped.code === 'unreachable') this.unreachableAt = Date.now();
       if (mapped.code === 'auth_failed') {
         if (this.failures.size > 1000) this.failures.clear();
         this.failures.set(keyOf(account), { error: mapped, until: Date.now() + AUTH_FAILURE_MEMORY_MS });

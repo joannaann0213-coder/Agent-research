@@ -1286,7 +1286,7 @@ var require_atomic_sleep = __commonJS({
   "node_modules/atomic-sleep/index.js"(exports, module) {
     "use strict";
     if (typeof SharedArrayBuffer !== "undefined" && typeof Atomics !== "undefined") {
-      let sleep2 = function(ms) {
+      let sleep3 = function(ms) {
         const valid = ms > 0 && ms < Infinity;
         if (valid === false) {
           if (typeof ms !== "number" && typeof ms !== "bigint") {
@@ -1297,9 +1297,9 @@ var require_atomic_sleep = __commonJS({
         Atomics.wait(nil, 0, 0, Number(ms));
       };
       const nil = new Int32Array(new SharedArrayBuffer(4));
-      module.exports = sleep2;
+      module.exports = sleep3;
     } else {
-      let sleep2 = function(ms) {
+      let sleep3 = function(ms) {
         const valid = ms > 0 && ms < Infinity;
         if (valid === false) {
           if (typeof ms !== "number" && typeof ms !== "bigint") {
@@ -1311,7 +1311,7 @@ var require_atomic_sleep = __commonJS({
         while (target > Date.now()) {
         }
       };
-      module.exports = sleep2;
+      module.exports = sleep3;
     }
   }
 });
@@ -1324,7 +1324,7 @@ var require_sonic_boom = __commonJS({
     var EventEmitter3 = __require("events");
     var inherits = __require("util").inherits;
     var path2 = __require("path");
-    var sleep2 = require_atomic_sleep();
+    var sleep3 = require_atomic_sleep();
     var assert2 = __require("assert");
     var BUSY_WRITE_TIMEOUT = 100;
     var kEmptyBuffer = Buffer.allocUnsafe(0);
@@ -1470,7 +1470,7 @@ var require_sonic_boom = __commonJS({
           if ((err.code === "EAGAIN" || err.code === "EBUSY") && this.retryEAGAIN(err, this._writingBuf.length, this._len - this._writingBuf.length)) {
             if (this.sync) {
               try {
-                sleep2(BUSY_WRITE_TIMEOUT);
+                sleep3(BUSY_WRITE_TIMEOUT);
                 this.release(void 0, 0);
               } catch (err2) {
                 this.release(err2);
@@ -1783,7 +1783,7 @@ var require_sonic_boom = __commonJS({
           if (shouldRetry && !this.retryEAGAIN(err, buf.length, this._len - buf.length)) {
             throw err;
           }
-          sleep2(BUSY_WRITE_TIMEOUT);
+          sleep3(BUSY_WRITE_TIMEOUT);
         }
       }
       try {
@@ -1820,7 +1820,7 @@ var require_sonic_boom = __commonJS({
           if (shouldRetry && !this.retryEAGAIN(err, buf.length, this._len - buf.length)) {
             throw err;
           }
-          sleep2(BUSY_WRITE_TIMEOUT);
+          sleep3(BUSY_WRITE_TIMEOUT);
         }
       }
     }
@@ -2717,7 +2717,7 @@ var require_transport = __commonJS({
     var getCallers = require_caller();
     var { join, isAbsolute, sep } = __require("node:path");
     var { fileURLToPath } = __require("node:url");
-    var sleep2 = require_atomic_sleep();
+    var sleep3 = require_atomic_sleep();
     var onExit = require_on_exit_leak_free();
     var ThreadStream = require_thread_stream();
     function setupOnExit(stream) {
@@ -2840,7 +2840,7 @@ var require_transport = __commonJS({
           return;
         }
         stream.flushSync();
-        sleep2(100);
+        sleep3(100);
         stream.end();
       }
       return stream;
@@ -51665,6 +51665,7 @@ var QQ = {
   onlyThese: "这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["sent messages", "sent"], ["drafts", "drafts"], ["deleted messages", "trash"], ["junk", "junk"]]),
   network: {},
+  ignoresSomeMachines: false,
   identifyAfterLogin: false,
   sentCopyWaits: [],
   webmail: "mail.qq.com",
@@ -51705,6 +51706,7 @@ var NETEASE = {
   onlyThese: "这里只能连接网易的个人邮箱：@163.com、@126.com 或 @yeah.net。企业邮箱和 VIP 邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["已发送", "sent"], ["草稿箱", "drafts"], ["已删除", "trash"], ["垃圾邮件", "junk"]]),
   network: { autoSelectFamilyAttemptTimeout: 3e3, ecdhCurve: "X25519:P-256:P-384" },
+  ignoresSomeMachines: true,
   identifyAfterLogin: true,
   sentCopyWaits: [1e3, 2e3, 3e3],
   webmail: "mail.163.com",
@@ -52233,7 +52235,7 @@ var Sealer = class {
 var aad = (type) => Buffer.from(`qq-mail-connector:v${VERSION}:${type}`);
 
 // src/constants.ts
-var VERSION2 = "0.5.0";
+var VERSION2 = "0.6.0";
 function endpointsFromEnv(prefix, env = process.env) {
   const imapHost = env[`${prefix}_IMAP_HOST`];
   const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);
@@ -61940,7 +61942,7 @@ async function select(connection, pathInput, options) {
 }
 
 // node_modules/imapflow/dist/esm/commands/fetch.js
-async function fetch(connection, range, query, options) {
+async function fetch2(connection, range, query, options) {
   let mailbox = getSelectedMailbox(connection);
   if (!mailbox) {
     throw connection.createNoMailboxError("FETCH");
@@ -63946,7 +63948,7 @@ var imapCommands = /* @__PURE__ */ new Map([
   ["LIST", list2],
   ["ENABLE", enable],
   ["SELECT", select],
-  ["FETCH", fetch],
+  ["FETCH", fetch2],
   ["CREATE", create],
   ["DELETE", deleteMailbox],
   ["RENAME", rename],
@@ -67195,6 +67197,8 @@ var MailPool = class {
   provider;
   tls;
   networkAdvice;
+  /** 上次连不上收信服务器是什么时候。 */
+  unreachableAt = 0;
   overrides;
   slots = /* @__PURE__ */ new Map();
   failures = /* @__PURE__ */ new Map();
@@ -67335,6 +67339,7 @@ var MailPool = class {
     } catch (error63) {
       client.close();
       const mapped = toMailError(error63, this);
+      if (mapped.code === "unreachable") this.unreachableAt = Date.now();
       if (mapped.code === "auth_failed") {
         if (this.failures.size > 1e3) this.failures.clear();
         this.failures.set(keyOf(account), { error: mapped, until: Date.now() + AUTH_FAILURE_MEMORY_MS });
@@ -94109,29 +94114,48 @@ var PLUGIN = `<h2>在 Claude 里也可以装成插件</h2>
 
 // src/http/reachability.ts
 import { connect } from "node:tls";
-var WAIT = { connect: 12e3, greeting: 1e4 };
+var PATIENT = { connect: 12e3, greeting: 1e4 };
+var QUICK = { connect: 1500, greeting: 3e3, address: 700 };
 var Reachability = class {
   pool;
-  wait;
-  cached = null;
-  constructor(pool, wait = WAIT) {
+  imapWait;
+  last = null;
+  shown = null;
+  constructor(pool, imapWait = PATIENT) {
     this.pool = pool;
-    this.wait = wait;
+    this.imapWait = imapWait;
   }
-  check() {
-    if (this.cached && this.cached.until > Date.now()) return this.cached.result;
-    const { imapHost, imapPort, smtpHost, smtpPort } = this.pool.endpoints();
-    const result = Promise.all([
-      this.greets(imapHost, imapPort, /^\* OK/i, this.pool.imapTls),
-      this.greets(smtpHost, smtpPort, /^220/, this.pool.tls)
-    ]).then(([imap, smtp]) => ({ imap, smtp }));
-    this.cached = { until: Date.now() + 6e4, result };
+  /** 能不能连上收信服务器。能和不能的结果，各自最多用多久以前的。真正连接时失败过，就重新检查。 */
+  imap({ yes = 5 * 6e4, no = 5 * 6e4 } = {}) {
+    if (this.last && Date.now() - this.last.at < (this.last.able === false ? no : yes) && this.pool.unreachableAt < this.last.at) return this.last.result;
+    const { imapHost, imapPort } = this.pool.endpoints();
+    const { address } = this.imapWait;
+    const result = this.greets(imapHost, imapPort, /^\* OK/i, { ...this.pool.imapTls, ...address ? { autoSelectFamilyAttemptTimeout: address } : {} }, this.imapWait);
+    const last = { at: Date.now(), result, able: null };
+    void result.then((able) => last.able = able);
+    this.last = last;
     return result;
   }
-  greets(host, port, expected, options) {
+  /** 不再用记着的结果，下次重新检查。 */
+  forget() {
+    this.last = null;
+  }
+  /** 给首页看的结果，缓存一分钟，避免被人反复刷。elsewhere：这台连不上收信服务器时，看别的机器能不能连上。 */
+  status(elsewhere) {
+    if (this.shown && this.shown.until > Date.now()) return this.shown.result;
+    const { smtpHost, smtpPort } = this.pool.endpoints();
+    const result = Promise.all([
+      this.imap({ yes: 6e4, no: 6e4 }).then(async (able) => able || await elsewhere()),
+      this.greets(smtpHost, smtpPort, /^220/, this.pool.tls, PATIENT)
+    ]).then(([imap, smtp]) => ({ imap, smtp }));
+    this.shown = { until: Date.now() + 6e4, result };
+    return result;
+  }
+  greets(host, port, expected, options, wait) {
     return new Promise((resolve3) => {
       const socket = connect({ host, port, servername: host, ...options });
-      const addresses = [];
+      const started = Date.now();
+      const tried = /* @__PURE__ */ new Map();
       let step = "tcp connect";
       let text2 = "";
       let timer;
@@ -94139,19 +94163,25 @@ var Reachability = class {
         clearTimeout(timer);
         socket.removeAllListeners("close");
         socket.destroy();
-        if (problem) console.warn(`unreachable: ${host}:${port} at ${step} (${problem}), address: ${addresses.join(" ") || "none"}`);
+        const details = `tried: ${[...tried].map(([address, result]) => `${address} ${result}`).join(", ") || "no address"}; ${Date.now() - started} ms`;
+        if (problem) console.warn(`unreachable: ${host}:${port} at ${step} (${problem}), ${details}`);
+        else console.info(`reachable: ${host}:${port}, ${details}`);
         resolve3(!problem);
       };
       const waitFor = (ms) => {
         clearTimeout(timer);
         timer = setTimeout(() => finish("no answer"), ms);
       };
-      waitFor(this.wait.connect);
-      socket.on("lookup", (_error, address) => addresses.push(address));
-      socket.on("connect", () => step = "tls handshake");
+      waitFor(wait.connect);
+      socket.on("connectionAttempt", (address) => tried.set(address, "no answer"));
+      socket.on("connectionAttemptFailed", (address, _port, _family, error63) => tried.set(address, error63.code ?? error63.name));
+      socket.on("connect", () => {
+        if (socket.remoteAddress) tried.set(socket.remoteAddress, "connected");
+        step = "tls handshake";
+      });
       socket.on("secureConnect", () => {
         step = "greeting";
-        waitFor(this.wait.greeting);
+        waitFor(wait.greeting);
       });
       socket.on("error", (error63) => finish(error63.code ?? error63.name));
       socket.on("close", () => finish("closed"));
@@ -94160,6 +94190,116 @@ var Reachability = class {
         if (text2.length > 4 || text2.includes("\n")) finish(expected.test(text2) ? void 0 : "unexpected answer");
       });
     });
+  }
+};
+
+// src/http/relay.ts
+import { setTimeout as sleep2 } from "node:timers/promises";
+var HELPERS = [2, 3, 4, 5, 6, 7, 8, 9, 10].map((number4) => `/api/m${number4}`);
+var PARCEL = "x-mail-parcel";
+var OUTCOME = "x-mail-outcome";
+var NEEDED2 = ["accept", "authorization", "content-type", "mcp-protocol-version", "mcp-session-id", "origin"];
+var PLATFORM = /^(?:x-vercel-.+|age|connection|content-encoding|content-length|date|keep-alive|server|strict-transport-security|transfer-encoding)$/;
+var ASK_TIMEOUT_MS = 5e3;
+var ASK_NEXT_MS = 300;
+var Relay = class {
+  sealer;
+  helpers;
+  /** 上次办成的那台，下次先找它。 */
+  last = null;
+  constructor(sealer, helpers) {
+    this.sealer = sealer;
+    this.helpers = helpers;
+  }
+  isHelper(pathname) {
+    return this.helpers.includes(pathname);
+  }
+  /** 有没有哪台机器能连上。 */
+  async anyone(origin, base2) {
+    if (this.last && await this.ask(origin, base2, this.last)) return true;
+    for await (const helper of this.able(origin, base2, 1)) {
+      this.last = helper;
+      return true;
+    }
+    this.last = null;
+    return false;
+  }
+  /** 交给另一台机器办，返回它的答复。哪一台都连不上时返回 null。 */
+  async handOver(origin, base2, request, body, ip) {
+    const started = Date.now();
+    const { pathname, search: search2 } = new URL(request.url);
+    const headers = {};
+    for (const name2 of NEEDED2) {
+      const value = request.headers.get(name2);
+      if (value !== null) headers[name2] = value;
+    }
+    const parcel = { base: base2, work: { url: `${origin}${pathname}${search2}`, headers, ip } };
+    let answer = this.last ? await this.give(origin, this.last, parcel, body) : null;
+    if (!answer) {
+      for await (const helper of this.able(origin, base2, 2)) {
+        answer = await this.give(origin, helper, parcel, body);
+        if (answer) break;
+      }
+    }
+    if (!answer) {
+      this.last = null;
+      console.warn(`no machine can reach the mail server: ${pathname}, ${Date.now() - started} ms`);
+      return null;
+    }
+    console.info(`handed over: ${pathname} to ${this.last}, ${Date.now() - started} ms`);
+    return new Response(answer.body, { status: answer.status, headers: [...answer.headers].filter(([name2]) => name2 !== OUTCOME && !PLATFORM.test(name2)) });
+  }
+  /** 拆开别的机器交来的东西。不是这个网站自己封的，返回 null。 */
+  open(request) {
+    return this.sealer.open("parcel", request.headers.get(PARCEL));
+  }
+  /** 这台也连不上，退回去。什么都没有办，所以对方可以放心再交给别的机器。 */
+  refuse() {
+    return new Response(null, { status: 503, headers: { [OUTCOME]: "refused" } });
+  }
+  /** 办完了。没有这个记号的答复，不是程序给的，是平台报的错。 */
+  done(answer) {
+    answer.headers.set(OUTCOME, "done");
+    return answer;
+  }
+  /** 交给这一台。它退回来时返回 null；没有正常答复就报错。 */
+  async give(origin, helper, parcel, body) {
+    const answer = await this.post(origin, helper, parcel, body).catch(() => null);
+    const outcome = answer?.headers.get(OUTCOME);
+    if (outcome === "refused") return null;
+    if (!answer || outcome !== "done") {
+      this.last = null;
+      console.warn(`interrupted: ${helper} (${answer?.status ?? "no answer"})`);
+      throw new MailError("timeout", "和邮件服务器的连接中断了，请再试一次。");
+    }
+    this.last = helper;
+    return answer;
+  }
+  /** 问哪台能连上，谁先说能就先用谁。前一台说不能，或者一会儿没答复，就接着问下一台。上次那台刚试过，第一遍不问。 */
+  async *able(origin, base2, rounds) {
+    for (let round = 1; round <= rounds; round++) {
+      const rest = this.helpers.filter((helper) => round > 1 || helper !== this.last);
+      const asked = /* @__PURE__ */ new Map();
+      while (rest.length > 0 || asked.size > 0) {
+        const next = rest.shift();
+        if (next) asked.set(next, this.ask(origin, base2, next).then((able) => ({ helper: next, able })));
+        const answer = await Promise.race([...asked.values(), ...rest.length > 0 ? [sleep2(ASK_NEXT_MS, null)] : []]);
+        if (!answer) continue;
+        asked.delete(answer.helper);
+        if (answer.able) yield answer.helper;
+      }
+    }
+  }
+  async ask(origin, base2, helper) {
+    try {
+      return (await this.post(origin, helper, { base: base2 }, "", AbortSignal.timeout(ASK_TIMEOUT_MS))).headers.get(OUTCOME) === "done";
+    } catch {
+      return false;
+    }
+  }
+  async post(origin, helper, parcel, body, signal = null) {
+    const headers = { [PARCEL]: this.sealer.seal("parcel", { ...parcel }, 60), "content-type": "text/plain; charset=utf-8", "accept-encoding": "identity" };
+    return await fetch(`${origin}${helper}`, { method: "POST", redirect: "manual", headers, body, signal });
   }
 };
 
@@ -94209,10 +94349,18 @@ function createApp(options = {}) {
   const env = options.env ?? process.env;
   const config2 = readConfig(env);
   const sealer = new Sealer(config2.secret);
+  const helpers = options.helpers ?? (env.VERCEL ? HELPERS : []);
+  const helped = helpers.length > 0 && config2.problems.length === 0 ? new Relay(sealer, helpers) : null;
   const mailboxes = PROVIDERS.map((provider) => {
-    const pool = options.pools?.find((item) => item.provider === provider) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
-    return { provider, pool, reachability: new Reachability(pool) };
+    const pool = options.pools?.find((item) => item.provider.id === provider.id) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
+    const relay = provider.ignoresSomeMachines ? helped : null;
+    return { provider, pool, relay, reachability: new Reachability(pool, relay ? QUICK : void 0) };
   });
+  let retired = false;
+  const retire = () => {
+    if (!retired) (options.retire ?? endThisMachine)();
+    retired = true;
+  };
   const allowed = (address) => config2.allowed === null || config2.allowed.has(address);
   const perIp = new RateLimit(20, 10 * 6e4);
   const perAddress = new RateLimit(8, 15 * 6e4);
@@ -94233,11 +94381,36 @@ function createApp(options = {}) {
     const connector = connectorOf(mailbox.provider, Number(number4 ?? 1));
     return { mailbox, connector, path: `${wellKnown}${rest.slice(connector.path.length)}` || "/" };
   }
-  async function handle(request, clientIp = "unknown") {
+  async function help(relay, request) {
+    const parcel = relay.open(request);
+    const mailbox = parcel && mailboxes.find(({ provider }) => provider.base === parcel.base);
+    if (!parcel || !mailbox) return json3({ error: "not_found" }, 404);
+    if (!await mailbox.reachability.imap({ no: 2e4 })) {
+      retire();
+      return relay.refuse();
+    }
+    if (!parcel.work) return relay.done(new Response(null, { status: 204 }));
+    const { url: url2, headers, ip } = parcel.work;
+    return relay.done(await handle(new Request(url2, { method: "POST", headers, body: await readBody(request, MCP_LIMIT) }), ip, true));
+  }
+  async function othersCan({ provider, relay, reachability }, origin) {
+    if (await relay?.anyone(origin, provider.base)) return true;
+    reachability.forget();
+    return false;
+  }
+  async function handOver({ request, mailbox: { provider, relay, reachability }, origin, clientIp, helping }, body) {
+    if (!relay || helping || await reachability.imap()) return null;
+    const answer = await relay.handOver(origin, provider.base, request, body, clientIp);
+    if (!answer) reachability.forget();
+    return answer;
+  }
+  async function handle(request, clientIp, helping = false) {
+    if (helped?.isHelper(new URL(request.url).pathname)) return await help(helped, request);
     const { mailbox, connector, path: path2 } = locate(request);
     const { provider, pool } = mailbox;
     const origin = originOf(request);
     const base2 = `${origin}${connector.path}`;
+    const visit2 = { request, mailbox, connector, origin, base: base2, clientIp, helping };
     const { method } = request;
     const isGet = method === "GET" || method === "HEAD";
     if (isGet) {
@@ -94250,7 +94423,7 @@ function createApp(options = {}) {
         case "/robots.txt":
           return new Response("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain; charset=utf-8" } });
         case "/status":
-          return json3({ ready: config2.problems.length === 0, ...await mailbox.reachability.check() });
+          return json3({ ready: config2.problems.length === 0, ...await mailbox.reachability.status(() => othersCan(mailbox, origin)) });
       }
     }
     if (config2.problems.length > 0) {
@@ -94277,21 +94450,20 @@ function createApp(options = {}) {
         case "/.well-known/openid-configuration/mcp":
           return json3(authorizationServerMetadata(base2));
         case "/authorize":
-          return showConsent(request, connector, origin);
+          return showConsent(visit2);
       }
     }
-    if (path2 === "/mcp" || path2 === "/" && !isGet) return await handleMcp(request, mailbox, connector, origin, path2 === "/" ? "" : "/mcp");
+    if (path2 === "/mcp" || path2 === "/" && !isGet) return await handleMcp(visit2, path2 === "/" ? "" : "/mcp");
     if (method === "POST") {
-      if (path2 === "/authorize") return await submitConsent(request, mailbox, connector, origin, clientIp);
+      if (path2 === "/authorize") return await submitConsent(visit2);
       if (path2 === "/token") return await oauthJson(provider, async () => exchangeToken(sealer, await readForm(request), allowed, request.headers.get("authorization")));
       if (path2 === "/register") return await oauthJson(provider, async () => registerClient(sealer, JSON.parse(await readBody(request, FORM_LIMIT))), 201);
     }
     if (["/authorize", "/token", "/register"].includes(path2)) return json3({ error: "invalid_request", error_description: "Method not allowed" }, 405);
     return json3({ error: "not_found" }, 404);
   }
-  function showConsent(request, connector, origin) {
+  function showConsent({ request, connector, origin, base: base2 }) {
     const { provider } = connector;
-    const base2 = `${origin}${connector.path}`;
     try {
       const { request: authorization, failure: failure3 } = parseAuthorization(sealer, new URL(request.url).searchParams, base2);
       if (failure3) {
@@ -94305,11 +94477,12 @@ function createApp(options = {}) {
       return renderPage(messagePage("没法继续连接", [error63.message], 400), provider);
     }
   }
-  async function submitConsent(request, { provider, pool }, connector, origin, clientIp) {
-    const base2 = `${origin}${connector.path}`;
+  async function submitConsent(visit2) {
+    const { request, mailbox: { provider, pool }, connector, origin, base: base2, clientIp } = visit2;
     const source = request.headers.get("origin");
     if (source !== null && source !== "null" && source !== origin) return renderPage(messagePage("没法继续连接", ["这次提交不是从授权页发出的，已经拦下。请回到 Claude 或 ChatGPT 里重新点「连接」。"], 403), provider);
-    const form = await readForm(request);
+    const body = await readBody(request, FORM_LIMIT);
+    const form = new URLSearchParams(body);
     const sealed = form.get("request");
     const authorization = openRequest(sealer, sealed);
     if (!authorization || authorization.a !== base2) return renderPage(messagePage("页面过期了", ["这个页面打开太久，已经失效。请回到 Claude 或 ChatGPT 里重新点「连接」。"], 400), provider);
@@ -94343,6 +94516,11 @@ function createApp(options = {}) {
     const zone = form.get("time_zone") ?? "";
     const account = { address, authCode, displayName: filled.displayName, timeZone: config2.timeZone ?? (isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE) };
     try {
+      const answer = await handOver(visit2, body);
+      if (answer) {
+        if (answer.status === 303) perAddress.reset(address);
+        return answer;
+      }
       await pool.verify(account);
       if (filled.send) await verifySmtp(pool, account);
     } catch (error63) {
@@ -94354,8 +94532,8 @@ function createApp(options = {}) {
     const grant = { account, permissions: { organize: filled.organize, send: filled.send } };
     return redirect(approve(sealer, authorization, grant));
   }
-  async function handleMcp(request, { provider, pool }, connector, origin, path2) {
-    const base2 = `${origin}${connector.path}`;
+  async function handleMcp(visit2, path2) {
+    const { request, mailbox: { provider, pool }, connector, origin, base: base2 } = visit2;
     const header = request.headers.get("authorization");
     const grant = readAccessToken(sealer, header, base2);
     if (!grant || !allowed(grant.account.address)) {
@@ -94365,12 +94543,24 @@ function createApp(options = {}) {
       });
     }
     if (request.method !== "POST") return json3({ jsonrpc: "2.0", id: null, error: { code: -32e3, message: "Method not allowed" } }, 405, { allow: "POST" });
+    let body;
     let parsedBody;
     try {
-      parsedBody = JSON.parse(await readBody(request, MCP_LIMIT));
+      body = await readBody(request, MCP_LIMIT);
+      parsedBody = JSON.parse(body);
     } catch (error63) {
       if (error63 instanceof MailError) return json3({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
       return json3({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+    }
+    if (parsedBody?.method === "tools/call") {
+      try {
+        const answer = await handOver(visit2, body);
+        if (answer) return answer;
+      } catch (error63) {
+        if (!(error63 instanceof MailError)) throw error63;
+        const text2 = "和邮件服务器的连接中断了，不知道有没有办成。如果是在发信或改动邮件，请先看看结果，再决定要不要重试。";
+        return json3({ jsonrpc: "2.0", id: parsedBody.id, result: { content: [{ type: "text", text: text2 }], isError: true } });
+      }
     }
     const server = createMailServer({ pool, account: () => grant.account, permissions: grant.permissions, icon: `${base2}/icon.png`, connector });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
@@ -94383,7 +94573,7 @@ function createApp(options = {}) {
     }
   }
   return {
-    handle: async (request, clientIp) => {
+    handle: async (request, clientIp = "unknown") => {
       try {
         return await handle(request, clientIp);
       } catch (error63) {
@@ -94394,6 +94584,11 @@ function createApp(options = {}) {
     },
     close: async () => void await Promise.all(mailboxes.map(({ pool }) => pool.close()))
   };
+}
+function endThisMachine() {
+  setImmediate(() => {
+    throw new Error("This machine cannot reach the mail server. Ending it so that a new one takes over. (Expected, nothing to fix.)");
+  });
 }
 function json3(value, status2 = 200, headers = {}) {
   return new Response(JSON.stringify(value), { status: status2, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });

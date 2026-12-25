@@ -6,7 +6,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, scryptSync } f
  *
  * 每种用途用不同的密钥：拿授权请求的信封冒充访问凭据是打不开的。
  */
-export type SealType = 'client' | 'client-secret' | 'request' | 'code' | 'access' | 'refresh';
+export type SealType = 'client' | 'client-secret' | 'request' | 'code' | 'access' | 'refresh' | 'parcel';
 
 const VERSION = 1;
 const IV_LENGTH = 12;

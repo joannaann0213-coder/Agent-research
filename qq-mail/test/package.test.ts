@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, fork, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -11,6 +11,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { getMcpConfigForManifest, unpackExtension } from '@anthropic-ai/mcpb';
 import { VERSION } from '../src/constants.ts';
+import { HELPERS } from '../src/http/relay.ts';
 import { ZipReader } from '../src/mime/zip.ts';
 import { BRANCH } from '../src/plugin/content.ts';
 import { connect, textOf } from './support/claude.ts';
@@ -234,6 +235,17 @@ describe('云端版', () => {
       child.kill('SIGKILL');
       await netease.stop();
     }
+  });
+
+  it('在 Vercel 上另外放的几份都在，设置一样，没有超过免费版的 12 份', async () => {
+    const files = readdirSync(at('cloud/api')).map((file) => `/api/${file}`).sort();
+    assert.deepEqual(files, ['/api/index.mjs', ...HELPERS.map((path) => `${path}.mjs`)].sort());
+    assert.ok(files.length <= 12, `${files.length} 份`);
+    const { functions, rewrites } = JSON.parse(readFileSync(at('cloud/vercel.json'), 'utf8')) as { functions: Record<string, unknown>; rewrites: unknown };
+    assert.deepEqual(functions, { 'api/*.mjs': { maxDuration: 60, includeFiles: 'server/**' } });
+    assert.deepEqual(rewrites, [{ source: '/(.*)', destination: '/api' }]);
+    const main = (await import(at('cloud/api/index.mjs'))) as { default: unknown };
+    for (const path of HELPERS) assert.equal(((await import(at(`cloud${path}.mjs`))) as { default: unknown }).default, main.default, path);
   });
 
   it('按 Vercel 要求的形式导出', async () => {

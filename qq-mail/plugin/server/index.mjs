@@ -50844,6 +50844,7 @@ var QQ = {
   onlyThese: "这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["sent messages", "sent"], ["drafts", "drafts"], ["deleted messages", "trash"], ["junk", "junk"]]),
   network: {},
+  ignoresSomeMachines: false,
   identifyAfterLogin: false,
   sentCopyWaits: [],
   webmail: "mail.qq.com",
@@ -50884,6 +50885,7 @@ var NETEASE = {
   onlyThese: "这里只能连接网易的个人邮箱：@163.com、@126.com 或 @yeah.net。企业邮箱和 VIP 邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["已发送", "sent"], ["草稿箱", "drafts"], ["已删除", "trash"], ["垃圾邮件", "junk"]]),
   network: { autoSelectFamilyAttemptTimeout: 3e3, ecdhCurve: "X25519:P-256:P-384" },
+  ignoresSomeMachines: true,
   identifyAfterLogin: true,
   sentCopyWaits: [1e3, 2e3, 3e3],
   webmail: "mail.163.com",
@@ -50938,7 +50940,7 @@ function parseDisplayName(input2) {
 }
 
 // src/constants.ts
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 function endpointsFromEnv(prefix, env = process.env) {
   const imapHost = env[`${prefix}_IMAP_HOST`];
   const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);
@@ -65900,6 +65902,8 @@ var MailPool = class {
   provider;
   tls;
   networkAdvice;
+  /** 上次连不上收信服务器是什么时候。 */
+  unreachableAt = 0;
   overrides;
   slots = /* @__PURE__ */ new Map();
   failures = /* @__PURE__ */ new Map();
@@ -66040,6 +66044,7 @@ var MailPool = class {
     } catch (error63) {
       client.close();
       const mapped = toMailError(error63, this);
+      if (mapped.code === "unreachable") this.unreachableAt = Date.now();
       if (mapped.code === "auth_failed") {
         if (this.failures.size > 1e3) this.failures.clear();
         this.failures.set(keyOf(account), { error: mapped, until: Date.now() + AUTH_FAILURE_MEMORY_MS });

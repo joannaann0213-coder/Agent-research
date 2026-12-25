@@ -39,6 +39,11 @@ export interface Provider {
   folders: Map<string, FolderRole>;
   /** 连收信服务器时要用的网络设置。和 Node 默认一样的不写。 */
   network: NetworkOptions;
+  /**
+   * 收信服务器不回应一部分云端机器的连接，要换一台机器再试。同一时刻从 Vercel 香港连 163，
+   * 有的机器马上连上，有的一直没有回应，换地址也没用；它的发信服务器和 QQ 邮箱没有这种情况。
+   */
+  ignoresSomeMachines: boolean;
   /** 登录以后要再报一次自己是什么程序，否则打不开文件夹。 */
   identifyAfterLogin: boolean;
   /** 发信后服务器会自己在「已发送」存一份，但可能晚一点才出现。没看到时，隔这些时间（毫秒）再看。 */
@@ -79,6 +84,7 @@ export const QQ: Provider = {
   onlyThese: '这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。',
   folders: new Map([['inbox', 'inbox'], ['sent messages', 'sent'], ['drafts', 'drafts'], ['deleted messages', 'trash'], ['junk', 'junk']]),
   network: {},
+  ignoresSomeMachines: false,
   identifyAfterLogin: false,
   sentCopyWaits: [],
   webmail: 'mail.qq.com',
@@ -123,6 +129,7 @@ export const NETEASE: Provider = {
   onlyThese: '这里只能连接网易的个人邮箱：@163.com、@126.com 或 @yeah.net。企业邮箱和 VIP 邮箱不支持。',
   folders: new Map([['inbox', 'inbox'], ['已发送', 'sent'], ['草稿箱', 'drafts'], ['已删除', 'trash'], ['垃圾邮件', 'junk']]),
   network: { autoSelectFamilyAttemptTimeout: 3_000, ecdhCurve: 'X25519:P-256:P-384' },
+  ignoresSomeMachines: true,
   identifyAfterLogin: true,
   sentCopyWaits: [1_000, 2_000, 3_000],
   webmail: 'mail.163.com',

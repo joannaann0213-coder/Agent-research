@@ -433,28 +433,31 @@ describe('163：连不上的时候', () => {
     assert.ok(size > 100 && size < 1_200, `${size} 字节`);
   });
 
-  /** 收信服务器换成另一台（或一个端口），看检查的结果和日志。 */
+  /** 收信服务器换成另一台（或一个端口），看检查的结果和日志里关于它的那一行。 */
   const look = async (t: TestContext, imap: Server | number): Promise<{ result: { imap: boolean; smtp: boolean }; log: string }> => {
     const open = new Set<Socket>();
     const server = typeof imap === 'number' ? null : imap;
     server?.on('connection', (socket: Socket) => open.add(socket.on('error', () => {})));
     const imapPort = typeof imap === 'number' ? imap : await listen(imap);
-    const warn = t.mock.method(console, 'warn', () => {});
+    const logs = [t.mock.method(console, 'warn', () => {}), t.mock.method(console, 'info', () => {})];
     const target = new MailPool({ provider: NETEASE, endpoints: { ...env.endpoints, imapPort }, tls: pool.tls });
-    const result = await new Reachability(target, { connect: 300, greeting: 300 }).check();
+    const result = await new Reachability(target, { connect: 300, greeting: 300 }).status(async () => false);
     for (const socket of open) socket.destroy();
     server?.close();
-    return { result, log: warn.mock.calls.map((call) => String(call.arguments[0])).join('\n').replace(String(imapPort), '993') };
+    const lines = logs.flatMap(({ mock }) => mock.calls.map((call) => String(call.arguments[0])));
+    return { result, log: lines.filter((line) => line.includes(`:${imapPort}`)).join('\n').replace(String(imapPort), '993') };
   };
 
-  it('能连上：不写日志', async (t) => {
-    assert.deepEqual(await look(t, env.endpoints.imapPort), { result: { imap: true, smtp: true }, log: '' });
+  it('能连上时，日志写明用的是哪个地址', async (t) => {
+    const { result, log } = await look(t, env.endpoints.imapPort);
+    assert.deepEqual(result, { imap: true, smtp: true });
+    assert.match(log, /^reachable: localhost:993, tried: (?:::1 \w+, )?127\.0\.0\.1 connected; \d+ ms$/);
   });
 
   it('日志写明卡在哪一步', async (t) => {
     const silent = await look(t, createServer(() => {}));
     assert.deepEqual(silent.result, { imap: false, smtp: true });
-    assert.match(silent.log, /^unreachable: localhost:993 at tls handshake \(no answer\), address: .*127\.0\.0\.1/);
+    assert.match(silent.log, /^unreachable: localhost:993 at tls handshake \(no answer\), tried: .*127\.0\.0\.1 connected; \d+ ms$/);
     const mute = await look(t, createTlsServer({ cert: env.certs.cert, key: env.certs.key }, () => {}));
     assert.match(mute.log, /at greeting \(no answer\)/);
     const full = await look(t, createTlsServer({ cert: env.certs.cert, key: env.certs.key }, (socket) => socket.end('* BYE too many connections\r\n')));
@@ -462,6 +465,6 @@ describe('163：连不上的时候', () => {
     const closed = createServer();
     const port = await listen(closed);
     await new Promise((resolve) => closed.close(resolve));
-    assert.match((await look(t, port)).log, /at tcp connect \(ECONNREFUSED\)/);
+    assert.match((await look(t, port)).log, /at tcp connect \(\w+\), tried: .*127\.0\.0\.1 ECONNREFUSED; /);
   });
 });
