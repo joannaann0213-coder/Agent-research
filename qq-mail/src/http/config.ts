@@ -34,7 +34,8 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     allowed,
     problems,
     publicUrl,
-    shareUrl: publicUrl ?? (/^[\w.-]+$/.test(production) ? `https://${production}` : null),
+    // 临时网站（*.tmp.now）被认领以后网址可能会换，所以按访问者用的网址显示。
+    shareUrl: publicUrl ?? (/^[\w.-]+$/.test(production) && !production.endsWith('.tmp.now') ? `https://${production}` : null),
     timeZone: timeZone && isTimeZone(timeZone) ? timeZone : null,
   };
 }

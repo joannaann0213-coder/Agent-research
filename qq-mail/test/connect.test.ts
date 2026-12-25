@@ -342,6 +342,13 @@ describe('首页和设置', () => {
     await client.close();
   });
 
+  it('还没认领的临时网站，按访问者用的网址显示', async () => {
+    const base = await start({ ...SETTINGS, VERCEL: '1', VERCEL_PROJECT_PRODUCTION_URL: 'some-name.tmp.now' });
+    const page = await (await fetch(`${base}/`)).text();
+    assert.ok(page.includes(`${base}/mcp`));
+    assert.ok(!page.includes('tmp.now'));
+  });
+
   it('下载的插件里已经填好这个网站的地址', async () => {
     const base = await start({ ...SETTINGS, QQMAIL_PUBLIC_URL: 'https://mail.example.com/' });
     const bytes = Buffer.from(await (await fetch(`${base}/plugin.zip`)).arrayBuffer());
