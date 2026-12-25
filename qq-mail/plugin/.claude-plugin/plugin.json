@@ -1,0 +1,54 @@
+{
+  "name": "qq-mail",
+  "displayName": "QQ 邮箱",
+  "version": "0.1.0",
+  "description": "在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。支持 @qq.com、@vip.qq.com、@foxmail.com。Connect QQ Mail to Claude.",
+  "author": {
+    "name": "QQ Mail Connector contributors"
+  },
+  "homepage": "https://github.com/joannaann0213-coder/Agent-research/blob/master/qq-mail/README.md",
+  "privacyPolicyUrl": "https://github.com/joannaann0213-coder/Agent-research/blob/master/qq-mail/README.md#%E9%9A%90%E7%A7%81%E5%92%8C%E5%AE%89%E5%85%A8",
+  "repository": "https://github.com/joannaann0213-coder/Agent-research",
+  "license": "MIT",
+  "keywords": [
+    "qq",
+    "qq-mail",
+    "foxmail",
+    "email",
+    "mail",
+    "邮箱"
+  ],
+  "network": {
+    "hosts": [
+      "imap.qq.com",
+      "smtp.qq.com"
+    ]
+  },
+  "userConfig": {
+    "address": {
+      "type": "string",
+      "title": "QQ 邮箱地址",
+      "description": "比如 12345678@qq.com。也支持 @vip.qq.com 和 @foxmail.com。",
+      "required": true
+    },
+    "auth_code": {
+      "type": "string",
+      "title": "授权码",
+      "description": "16 位字母，不是 QQ 密码。在网页版 QQ 邮箱「设置 → 账号与安全 → 安全设置」里开启 POP3/IMAP/SMTP 服务后生成。",
+      "sensitive": true,
+      "required": true
+    },
+    "display_name": {
+      "type": "string",
+      "title": "发件人名字（可不填）",
+      "description": "对方收信时看到的名字。",
+      "default": ""
+    },
+    "allow_send": {
+      "type": "boolean",
+      "title": "允许直接发送邮件",
+      "description": "不打开时，Claude 只能写草稿，由你自己检查后发送。",
+      "default": false
+    }
+  }
+}

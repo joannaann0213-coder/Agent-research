@@ -1,0 +1,23 @@
+{
+  "name": "qq-mail",
+  "owner": {
+    "name": "QQ Mail Connector contributors"
+  },
+  "description": "把 QQ 邮箱接到 Claude",
+  "plugins": [
+    {
+      "name": "qq-mail",
+      "source": "./qq-mail/plugin",
+      "description": "在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。支持 @qq.com、@vip.qq.com、@foxmail.com。Connect QQ Mail to Claude.",
+      "category": "productivity",
+      "keywords": [
+        "qq",
+        "qq-mail",
+        "foxmail",
+        "email",
+        "mail",
+        "邮箱"
+      ]
+    }
+  ]
+}

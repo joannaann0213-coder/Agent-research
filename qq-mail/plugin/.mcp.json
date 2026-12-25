@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "qq-mail": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/index.mjs"
+      ],
+      "env": {
+        "QQMAIL_ADDRESS": "${user_config.address}",
+        "QQMAIL_AUTH_CODE": "${user_config.auth_code}",
+        "QQMAIL_NAME": "${user_config.display_name}",
+        "QQMAIL_ALLOW_SEND": "${user_config.allow_send}"
+      }
+    }
+  }
+}
