@@ -4,14 +4,20 @@ import { MailError } from '../errors.ts';
 
 /**
  * 网站在 Vercel 上的另外几份，和主程序完全一样，由 scripts/build.mjs 生成。它们各在各的机器上运行，
- * 网络出口也不同。免费版一个网站最多放 12 份程序。
+ * 网络出口也不同。份数越多，越容易碰到连得上的；免费版一个网站最多放 12 份，这里放满。
  */
-export const HELPERS = [2, 3, 4, 5, 6, 7, 8, 9, 10].map((number) => `/api/m${number}`);
+export const HELPERS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((number) => `/api/m${number}`);
 
-/** 交给另一台机器的东西，正文另外放。没有 work 就只是问它能不能连上。 */
-export interface Parcel {
+/** 要连的是哪台收信服务器。 */
+export interface Target {
   /** 是哪种邮箱的。 */
   base: string;
+  /** 邮箱地址 @ 后面的部分。同一家的几个后缀，服务器不一样。不写就是默认的那个。 */
+  domain?: string;
+}
+
+/** 交给另一台机器的东西，正文另外放。没有 work 就只是问它能不能连上。 */
+export interface Parcel extends Target {
   work?: {
     url: string;
     headers: Record<string, string>;
@@ -26,26 +32,41 @@ const OUTCOME = 'x-mail-outcome';
 const NEEDED = ['accept', 'authorization', 'content-type', 'mcp-protocol-version', 'mcp-session-id', 'origin'];
 /** 平台加上的标头。转回去时去掉，平台会重新加。 */
 const PLATFORM = /^(?:x-vercel-.+|age|connection|content-encoding|content-length|date|keep-alive|server|strict-transport-security|transfer-encoding)$/;
-const ASK_TIMEOUT_MS = 5_000;
 /** 前一台过了这么久还没答复，就接着问下一台。多数时候问两三台就够，不用全部叫醒。 */
 const ASK_NEXT_MS = 300;
+
+export const LIMITS = {
+  /** 问一台能不能连上，最多等多久。 */
+  askTimeout: 5_000,
+  /** 从开始转交算起，最多等多久。平台到 60 秒会直接切断请求，要赶在那之前如实说不知道办成没有。 */
+  timeout: 50_000,
+};
+
+interface RelayOptions extends Partial<typeof LIMITS> {
+  /** 从哪个网址找别的机器。不写就用访问者打开的那个。 */
+  home?: string | null;
+}
 
 /**
  * 有的机器连不上 163 的收信服务器。遇到时，把还没开始办的请求原样交给另一台机器。
  * 只有对方说「我也连不上，没有办」时才再换一台。交出去以后断了线，不知道办到哪一步，
  * 就报错，不会再交一次，免得一封信发两遍。
  *
- * 2026 年 12 月从 Vercel 香港实测：大约三台里有两台连不上，换地址、隔几分钟再试都没用，换一台机器就行。
+ * 2026 年 12 月从 Vercel 香港实测：一半以上的机器连不上。一台机器要么一直连得上，要么一直连不上，
+ * 换地址、过几分钟再试、结束程序让它重新启动（还是在原来那台机器上）都没用。闲置十来分钟以后，
+ * 平台才会换成新的机器。
  */
 export class Relay {
   private readonly sealer: Sealer;
   private readonly helpers: string[];
+  private readonly options: Required<RelayOptions>;
   /** 上次办成的那台，下次先找它。 */
   private last: string | null = null;
 
-  constructor(sealer: Sealer, helpers: string[]) {
+  constructor(sealer: Sealer, helpers: string[], options: RelayOptions = {}) {
     this.sealer = sealer;
     this.helpers = helpers;
+    this.options = { home: null, ...LIMITS, ...options };
   }
 
   isHelper(pathname: string): boolean {
@@ -53,18 +74,20 @@ export class Relay {
   }
 
   /** 有没有哪台机器能连上。 */
-  async anyone(origin: string, base: string): Promise<boolean> {
-    if (this.last && (await this.ask(origin, base, this.last))) return true;
-    for await (const helper of this.able(origin, base, 1)) {
+  async anyone(origin: string, target: Target): Promise<boolean> {
+    // 等答复的时候，别的请求可能会改 last，所以先记下来
+    const tried = this.last;
+    if (tried && (await this.ask(origin, target, tried))) return true;
+    for await (const helper of this.able(origin, target, tried)) {
       this.last = helper;
       return true;
     }
-    this.last = null;
+    if (this.last === tried) this.last = null;
     return false;
   }
 
   /** 交给另一台机器办，返回它的答复。哪一台都连不上时返回 null。 */
-  async handOver(origin: string, base: string, request: Request, body: string, ip: string): Promise<Response | null> {
+  async handOver(origin: string, target: Target, request: Request, body: string, ip: string): Promise<Response | null> {
     const started = Date.now();
     const { pathname, search } = new URL(request.url);
     const headers: Record<string, string> = {};
@@ -72,23 +95,20 @@ export class Relay {
       const value = request.headers.get(name);
       if (value !== null) headers[name] = value;
     }
-    const parcel: Parcel = { base, work: { url: `${origin}${pathname}${search}`, headers, ip } };
+    const parcel: Parcel = { ...target, work: { url: `${origin}${pathname}${search}`, headers, ip } };
     // 上次办成的那台不用先问，它连不上的话会退回来
-    let answer = this.last ? await this.give(origin, this.last, parcel, body) : null;
+    const tried = this.last;
+    let answer = tried ? await this.give(origin, tried, parcel, body, started) : null;
     if (!answer) {
-      // 说「连不上」的机器会换掉，所以都说连不上时再问一遍，问到的是新的一批
-      for await (const helper of this.able(origin, base, 2)) {
-        answer = await this.give(origin, helper, parcel, body);
+      for await (const helper of this.able(origin, target, tried)) {
+        answer = await this.give(origin, helper, parcel, body, started);
         if (answer) break;
       }
     }
-    if (!answer) {
-      this.last = null;
-      console.warn(`no machine can reach the mail server: ${pathname}, ${Date.now() - started} ms`);
-      return null;
-    }
-    console.info(`handed over: ${pathname} to ${this.last}, ${Date.now() - started} ms`);
-    return new Response(answer.body, { status: answer.status, headers: [...answer.headers].filter(([name]) => name !== OUTCOME && !PLATFORM.test(name)) });
+    if (answer) return answer;
+    if (this.last === tried) this.last = null;
+    console.warn(`no machine can reach the mail server: ${pathname}, ${Date.now() - started} ms`);
+    return null;
   }
 
   /** 拆开别的机器交来的东西。不是这个网站自己封的，返回 null。 */
@@ -108,45 +128,57 @@ export class Relay {
   }
 
   /** 交给这一台。它退回来时返回 null；没有正常答复就报错。 */
-  private async give(origin: string, helper: string, parcel: Parcel, body: string): Promise<Response | null> {
-    const answer = await this.post(origin, helper, parcel, body).catch(() => null);
+  private async give(origin: string, helper: string, parcel: Parcel, body: string, started: number): Promise<Response | null> {
+    const left = Math.max(started + this.options.timeout - Date.now(), 1_000);
+    const answer = await this.post(origin, helper, parcel, body, left).catch(() => null);
     const outcome = answer?.headers.get(OUTCOME);
     if (outcome === 'refused') return null;
-    if (!answer || outcome !== 'done') {
+    // 收完整了才算数，免得把断在半路的答复交给用户
+    const content = outcome === 'done' ? await answer!.arrayBuffer().catch(() => null) : null;
+    if (!answer || !content) {
       this.last = null;
-      console.warn(`interrupted: ${helper} (${answer?.status ?? 'no answer'})`);
+      console.warn(`interrupted: ${helper} (${answer?.status ?? 'no answer'}), ${Date.now() - started} ms`);
       throw new MailError('timeout', '和邮件服务器的连接中断了，请再试一次。');
     }
     this.last = helper;
-    return answer;
+    console.info(`handed over: ${new URL(parcel.work!.url).pathname} to ${helper}, ${Date.now() - started} ms`);
+    const headers = [...answer.headers].filter(([name]) => name !== OUTCOME && !PLATFORM.test(name));
+    return new Response(content.byteLength > 0 ? content : null, { status: answer.status, headers });
   }
 
-  /** 问哪台能连上，谁先说能就先用谁。前一台说不能，或者一会儿没答复，就接着问下一台。上次那台刚试过，第一遍不问。 */
-  private async *able(origin: string, base: string, rounds: number): AsyncGenerator<string> {
-    for (let round = 1; round <= rounds; round++) {
-      const rest = this.helpers.filter((helper) => round > 1 || helper !== this.last);
-      const asked = new Map<string, Promise<{ helper: string; able: boolean }>>();
-      while (rest.length > 0 || asked.size > 0) {
-        const next = rest.shift();
-        if (next) asked.set(next, this.ask(origin, base, next).then((able) => ({ helper: next, able })));
-        const answer = await Promise.race([...asked.values(), ...(rest.length > 0 ? [sleep(ASK_NEXT_MS, null)] : [])]);
-        if (!answer) continue;
-        asked.delete(answer.helper);
-        if (answer.able) yield answer.helper;
-      }
+  /** 问哪台能连上，谁先说能就先用谁。前一台说不能，或者一会儿没答复，就接着问下一台。 */
+  private async *able(origin: string, target: Target, tried: string | null): AsyncGenerator<string> {
+    // 刚试过的那台放到最后：一份程序可能同时开着几台机器，再问一次可能是另一台
+    const rest = this.helpers.filter((helper) => helper !== tried);
+    if (tried) rest.push(tried);
+    const asked = new Map<string, Promise<{ helper: string; able: boolean }>>();
+    while (rest.length > 0 || asked.size > 0) {
+      const next = rest.shift();
+      if (next) asked.set(next, this.ask(origin, target, next).then((able) => ({ helper: next, able })));
+      const answer = await Promise.race([...asked.values(), ...(rest.length > 0 ? [sleep(ASK_NEXT_MS, null)] : [])]);
+      if (!answer) continue;
+      asked.delete(answer.helper);
+      if (answer.able) yield answer.helper;
     }
   }
 
-  private async ask(origin: string, base: string, helper: string): Promise<boolean> {
+  private async ask(origin: string, { base, domain }: Target, helper: string): Promise<boolean> {
     try {
-      return (await this.post(origin, helper, { base }, '', AbortSignal.timeout(ASK_TIMEOUT_MS))).headers.get(OUTCOME) === 'done';
+      const parcel: Parcel = { base, ...(domain ? { domain } : {}) };
+      return (await this.post(origin, helper, parcel, '', this.options.askTimeout)).headers.get(OUTCOME) === 'done';
     } catch {
       return false;
     }
   }
 
-  private async post(origin: string, helper: string, parcel: Parcel, body: string, signal: AbortSignal | null = null): Promise<Response> {
-    const headers = { [PARCEL]: this.sealer.seal('parcel', { ...parcel }, 60), 'content-type': 'text/plain; charset=utf-8', 'accept-encoding': 'identity' };
-    return await fetch(`${origin}${helper}`, { method: 'POST', redirect: 'manual', headers, body, signal });
+  private async post(origin: string, helper: string, parcel: Parcel, body: string, timeout: number): Promise<Response> {
+    const headers = {
+      [PARCEL]: this.sealer.seal('parcel', { ...parcel }, 60),
+      'content-type': 'text/plain; charset=utf-8',
+      'accept-encoding': 'identity',
+      // 平台会在两次请求之间冻结机器，留着的连接醒来时可能早就断了，一用就出错。所以每次都用新的
+      connection: 'close',
+    };
+    return await fetch(`${this.options.home ?? origin}${helper}`, { method: 'POST', redirect: 'manual', headers, body, signal: AbortSignal.timeout(timeout) });
   }
 }

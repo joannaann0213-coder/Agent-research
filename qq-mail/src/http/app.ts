@@ -39,8 +39,6 @@ export interface AppOptions {
   pools?: MailPool[];
   /** 这个网站放在别的机器上的另外几份。默认只有在 Vercel 上才有。 */
   helpers?: string[];
-  /** 帮忙的机器自己也连不上时，怎么结束自己。测试时换掉。 */
-  retire?: () => void;
 }
 
 export interface App {
@@ -80,18 +78,13 @@ export function createApp(options: AppOptions = {}): App {
   const sealer = new Sealer(config.secret);
   const helpers = options.helpers ?? (env.VERCEL ? HELPERS : []);
   // 没设好密钥时，谁都能仿造交接用的信封，所以不能用
-  const helped = helpers.length > 0 && config.problems.length === 0 ? new Relay(sealer, helpers) : null;
+  const helped = helpers.length > 0 && config.problems.length === 0 ? new Relay(sealer, helpers, { home: config.shareUrl }) : null;
   const mailboxes: Mailbox[] = PROVIDERS.map((provider) => {
-    const pool = options.pools?.find((item) => item.provider.id === provider.id) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
+    const networkAdvice = env.VERCEL ? `这是网站和 ${provider.name}之间没连上，和你的网络没有关系。请过十几分钟再试。` : undefined;
+    const pool = options.pools?.find((item) => item.provider.id === provider.id) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env), networkAdvice });
     const relay = provider.ignoresSomeMachines ? helped : null;
     return { provider, pool, relay, reachability: new Reachability(pool, relay ? QUICK : undefined) };
   });
-  let retired = false;
-  /** 同时有几个请求问到时，也只结束一次。 */
-  const retire = (): void => {
-    if (!retired) (options.retire ?? endThisMachine)();
-    retired = true;
-  };
   const allowed = (address: string): boolean => config.allowed === null || config.allowed.has(address);
 
   // 反复试授权码会让邮箱限制登录，也可能是有人在猜，所以要限次数
@@ -129,10 +122,7 @@ export function createApp(options: AppOptions = {}): App {
     const parcel = relay.open(request);
     const mailbox = parcel && mailboxes.find(({ provider }) => provider.base === parcel.base);
     if (!parcel || !mailbox) return json({ error: 'not_found' }, 404);
-    if (!(await mailbox.reachability.imap({ no: 20_000 }))) {
-      retire();
-      return relay.refuse();
-    }
+    if (!(await mailbox.reachability.imap({ domain: parcel.domain, no: 20_000 }))) return relay.refuse();
     if (!parcel.work) return relay.done(new Response(null, { status: 204 }));
     const { url, headers, ip } = parcel.work;
     return relay.done(await handle(new Request(url, { method: 'POST', headers, body: await readBody(request, MCP_LIMIT) }), ip, true));
@@ -140,7 +130,7 @@ export function createApp(options: AppOptions = {}): App {
 
   /** 别的机器里，有没有连得上收信服务器的。 */
   async function othersCan({ provider, relay, reachability }: Mailbox, origin: string): Promise<boolean> {
-    if (await relay?.anyone(origin, provider.base)) return true;
+    if (await relay?.anyone(origin, { base: provider.base })) return true;
     reachability.forget();
     return false;
   }
@@ -149,9 +139,10 @@ export function createApp(options: AppOptions = {}): App {
    * 这台机器连不上收信服务器时，把请求交给连得上的那台，返回它的答复。
    * 返回 null 就在这台办：这台连得上，或者哪台都连不上（照常办，让用户看到原因；下次重新检查，一恢复就能用）。
    */
-  async function handOver({ request, mailbox: { provider, relay, reachability }, origin, clientIp, helping }: Visit, body: string): Promise<Response | null> {
-    if (!relay || helping || (await reachability.imap())) return null;
-    const answer = await relay.handOver(origin, provider.base, request, body, clientIp);
+  async function handOver({ request, mailbox: { provider, relay, reachability }, origin, clientIp, helping }: Visit, address: string, body: string): Promise<Response | null> {
+    const domain = address.slice(address.lastIndexOf('@') + 1);
+    if (!relay || helping || (await reachability.imap({ domain }))) return null;
+    const answer = await relay.handOver(origin, { base: provider.base, domain }, request, body, clientIp);
     if (!answer) reachability.forget();
     return answer;
   }
@@ -278,7 +269,7 @@ export function createApp(options: AppOptions = {}): App {
     const zone = form.get('time_zone') ?? '';
     const account: MailAccount = { address, authCode, displayName: filled.displayName, timeZone: config.timeZone ?? (isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE) };
     try {
-      const answer = await handOver(visit, body);
+      const answer = await handOver(visit, address, body);
       if (answer) {
         if (answer.status === 303) perAddress.reset(address);
         return answer;
@@ -319,7 +310,7 @@ export function createApp(options: AppOptions = {}): App {
     // 只有用工具时才要连邮箱，别的（比如问有哪些工具）在哪台都能答
     if (parsedBody?.method === 'tools/call') {
       try {
-        const answer = await handOver(visit, body);
+        const answer = await handOver(visit, grant.account.address, body);
         if (answer) return answer;
       } catch (error) {
         if (!(error instanceof MailError)) throw error;
@@ -351,16 +342,6 @@ export function createApp(options: AppOptions = {}): App {
     },
     close: async () => void (await Promise.all(mailboxes.map(({ pool }) => pool.close()))),
   };
-}
-
-/**
- * 帮忙的机器连不上收信服务器，留着也没有用。结束自己，平台下次会启动新的一台，网络出口也可能不同。
- * Vercel 遇到没人接住的错误时，会先让手头的请求办完，再结束程序，所以不会打断正在办的事。
- */
-function endThisMachine(): void {
-  setImmediate(() => {
-    throw new Error('This machine cannot reach the mail server. Ending it so that a new one takes over. (Expected, nothing to fix.)');
-  });
 }
 
 function json(value: unknown, status = 200, headers: Record<string, string> = {}): Response {

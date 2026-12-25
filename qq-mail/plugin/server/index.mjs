@@ -50940,7 +50940,7 @@ function parseDisplayName(input2) {
 }
 
 // src/constants.ts
-var VERSION = "0.6.0";
+var VERSION = "0.6.1";
 function endpointsFromEnv(prefix, env = process.env) {
   const imapHost = env[`${prefix}_IMAP_HOST`];
   const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);

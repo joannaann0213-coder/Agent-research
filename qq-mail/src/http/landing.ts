@@ -66,13 +66,14 @@ ${next}<h2>加进 Claude</h2>
 <dt>收信服务器 ${html(endpoints.imapHost)}</dt><dd id="imap">检查中…</dd>
 <dt>发信服务器 ${html(endpoints.smtpHost)}</dt><dd id="smtp">检查中…</dd>
 </dl>
+<p id="later" hidden>连不上和你的网络没有关系，过十几分钟再打开这一页看看。</p>
 ${connector.path === QQ.base ? PLUGIN : ''}<p class="fine">这是自己搭建的服务，不是${provider.company}、Anthropic 或 OpenAI 的官方页面。${options.restricted ? '只有名单里的邮箱可以连接。' : ''}</p>
 </div></div></main>`,
     script: `
 (function(){
 var copy=document.getElementById('copy'),url=document.getElementById('url');
 if(navigator.clipboard){copy.hidden=false;copy.addEventListener('click',function(){navigator.clipboard.writeText(url.textContent).then(function(){copy.textContent='已复制';setTimeout(function(){copy.textContent='复制'},2000)},function(){copy.textContent='请手动复制'})})}
-function show(id,ok){var el=document.getElementById(id);el.textContent=ok?'能连上':'连不上';el.className=ok?'good':'bad'}
+function show(id,ok){var el=document.getElementById(id);el.textContent=ok?'能连上':'连不上';el.className=ok?'good':'bad';if(!ok)document.getElementById('later').hidden=false}
 fetch('${provider.base}/status').then(function(r){return r.json()}).then(function(s){show('imap',s.imap);show('smtp',s.smtp)}).catch(function(){show('imap',false);show('smtp',false)});
 })();`,
   };

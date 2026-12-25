@@ -52235,7 +52235,7 @@ var Sealer = class {
 var aad = (type) => Buffer.from(`qq-mail-connector:v${VERSION}:${type}`);
 
 // src/constants.ts
-var VERSION2 = "0.6.0";
+var VERSION2 = "0.6.1";
 function endpointsFromEnv(prefix, env = process.env) {
   const imapHost = env[`${prefix}_IMAP_HOST`];
   const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);
@@ -94096,13 +94096,14 @@ ${next}<h2>加进 Claude</h2>
 <dt>收信服务器 ${html(endpoints.imapHost)}</dt><dd id="imap">检查中…</dd>
 <dt>发信服务器 ${html(endpoints.smtpHost)}</dt><dd id="smtp">检查中…</dd>
 </dl>
+<p id="later" hidden>连不上和你的网络没有关系，过十几分钟再打开这一页看看。</p>
 ${connector.path === QQ.base ? PLUGIN : ""}<p class="fine">这是自己搭建的服务，不是${provider.company}、Anthropic 或 OpenAI 的官方页面。${options.restricted ? "只有名单里的邮箱可以连接。" : ""}</p>
 </div></div></main>`,
     script: `
 (function(){
 var copy=document.getElementById('copy'),url=document.getElementById('url');
 if(navigator.clipboard){copy.hidden=false;copy.addEventListener('click',function(){navigator.clipboard.writeText(url.textContent).then(function(){copy.textContent='已复制';setTimeout(function(){copy.textContent='复制'},2000)},function(){copy.textContent='请手动复制'})})}
-function show(id,ok){var el=document.getElementById(id);el.textContent=ok?'能连上':'连不上';el.className=ok?'good':'bad'}
+function show(id,ok){var el=document.getElementById(id);el.textContent=ok?'能连上':'连不上';el.className=ok?'good':'bad';if(!ok)document.getElementById('later').hidden=false}
 fetch('${provider.base}/status').then(function(r){return r.json()}).then(function(s){show('imap',s.imap);show('smtp',s.smtp)}).catch(function(){show('imap',false);show('smtp',false)});
 })();`
   };
@@ -94119,33 +94120,38 @@ var QUICK = { connect: 1500, greeting: 3e3, address: 700 };
 var Reachability = class {
   pool;
   imapWait;
-  last = null;
+  /** 每台收信服务器上次检查的结果。 */
+  last = /* @__PURE__ */ new Map();
   shown = null;
   constructor(pool, imapWait = PATIENT) {
     this.pool = pool;
     this.imapWait = imapWait;
   }
-  /** 能不能连上收信服务器。能和不能的结果，各自最多用多久以前的。真正连接时失败过，就重新检查。 */
-  imap({ yes = 5 * 6e4, no = 5 * 6e4 } = {}) {
-    if (this.last && Date.now() - this.last.at < (this.last.able === false ? no : yes) && this.pool.unreachableAt < this.last.at) return this.last.result;
-    const { imapHost, imapPort } = this.pool.endpoints();
+  /**
+   * 能不能连上这个邮箱后缀的收信服务器，不写后缀就是默认的那台。「能」的结果记一分钟，「不能」的记多久由 no 决定。
+   * 真正连接时失败过，就重新检查。
+   */
+  imap({ domain: domain2, no = 5 * 6e4 } = {}) {
+    const { imapHost, imapPort } = this.pool.endpoints(domain2 && `@${domain2}`);
+    const known = this.last.get(imapHost);
+    if (known && Date.now() - known.at < (known.able === false ? no : 6e4) && this.pool.unreachableAt < known.at) return known.result;
     const { address } = this.imapWait;
     const result = this.greets(imapHost, imapPort, /^\* OK/i, { ...this.pool.imapTls, ...address ? { autoSelectFamilyAttemptTimeout: address } : {} }, this.imapWait);
     const last = { at: Date.now(), result, able: null };
     void result.then((able) => last.able = able);
-    this.last = last;
+    this.last.set(imapHost, last);
     return result;
   }
   /** 不再用记着的结果，下次重新检查。 */
   forget() {
-    this.last = null;
+    this.last.clear();
   }
   /** 给首页看的结果，缓存一分钟，避免被人反复刷。elsewhere：这台连不上收信服务器时，看别的机器能不能连上。 */
   status(elsewhere) {
     if (this.shown && this.shown.until > Date.now()) return this.shown.result;
     const { smtpHost, smtpPort } = this.pool.endpoints();
     const result = Promise.all([
-      this.imap({ yes: 6e4, no: 6e4 }).then(async (able) => able || await elsewhere()),
+      this.imap({ no: 6e4 }).then(async (able) => able || await elsewhere()),
       this.greets(smtpHost, smtpPort, /^220/, this.pool.tls, PATIENT)
     ]).then(([imap, smtp]) => ({ imap, smtp }));
     this.shown = { until: Date.now() + 6e4, result };
@@ -94195,37 +94201,45 @@ var Reachability = class {
 
 // src/http/relay.ts
 import { setTimeout as sleep2 } from "node:timers/promises";
-var HELPERS = [2, 3, 4, 5, 6, 7, 8, 9, 10].map((number4) => `/api/m${number4}`);
+var HELPERS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((number4) => `/api/m${number4}`);
 var PARCEL = "x-mail-parcel";
 var OUTCOME = "x-mail-outcome";
 var NEEDED2 = ["accept", "authorization", "content-type", "mcp-protocol-version", "mcp-session-id", "origin"];
 var PLATFORM = /^(?:x-vercel-.+|age|connection|content-encoding|content-length|date|keep-alive|server|strict-transport-security|transfer-encoding)$/;
-var ASK_TIMEOUT_MS = 5e3;
 var ASK_NEXT_MS = 300;
+var LIMITS3 = {
+  /** 问一台能不能连上，最多等多久。 */
+  askTimeout: 5e3,
+  /** 从开始转交算起，最多等多久。平台到 60 秒会直接切断请求，要赶在那之前如实说不知道办成没有。 */
+  timeout: 5e4
+};
 var Relay = class {
   sealer;
   helpers;
+  options;
   /** 上次办成的那台，下次先找它。 */
   last = null;
-  constructor(sealer, helpers) {
+  constructor(sealer, helpers, options = {}) {
     this.sealer = sealer;
     this.helpers = helpers;
+    this.options = { home: null, ...LIMITS3, ...options };
   }
   isHelper(pathname) {
     return this.helpers.includes(pathname);
   }
   /** 有没有哪台机器能连上。 */
-  async anyone(origin, base2) {
-    if (this.last && await this.ask(origin, base2, this.last)) return true;
-    for await (const helper of this.able(origin, base2, 1)) {
+  async anyone(origin, target) {
+    const tried = this.last;
+    if (tried && await this.ask(origin, target, tried)) return true;
+    for await (const helper of this.able(origin, target, tried)) {
       this.last = helper;
       return true;
     }
-    this.last = null;
+    if (this.last === tried) this.last = null;
     return false;
   }
   /** 交给另一台机器办，返回它的答复。哪一台都连不上时返回 null。 */
-  async handOver(origin, base2, request, body, ip) {
+  async handOver(origin, target, request, body, ip) {
     const started = Date.now();
     const { pathname, search: search2 } = new URL(request.url);
     const headers = {};
@@ -94233,21 +94247,19 @@ var Relay = class {
       const value = request.headers.get(name2);
       if (value !== null) headers[name2] = value;
     }
-    const parcel = { base: base2, work: { url: `${origin}${pathname}${search2}`, headers, ip } };
-    let answer = this.last ? await this.give(origin, this.last, parcel, body) : null;
+    const parcel = { ...target, work: { url: `${origin}${pathname}${search2}`, headers, ip } };
+    const tried = this.last;
+    let answer = tried ? await this.give(origin, tried, parcel, body, started) : null;
     if (!answer) {
-      for await (const helper of this.able(origin, base2, 2)) {
-        answer = await this.give(origin, helper, parcel, body);
+      for await (const helper of this.able(origin, target, tried)) {
+        answer = await this.give(origin, helper, parcel, body, started);
         if (answer) break;
       }
     }
-    if (!answer) {
-      this.last = null;
-      console.warn(`no machine can reach the mail server: ${pathname}, ${Date.now() - started} ms`);
-      return null;
-    }
-    console.info(`handed over: ${pathname} to ${this.last}, ${Date.now() - started} ms`);
-    return new Response(answer.body, { status: answer.status, headers: [...answer.headers].filter(([name2]) => name2 !== OUTCOME && !PLATFORM.test(name2)) });
+    if (answer) return answer;
+    if (this.last === tried) this.last = null;
+    console.warn(`no machine can reach the mail server: ${pathname}, ${Date.now() - started} ms`);
+    return null;
   }
   /** 拆开别的机器交来的东西。不是这个网站自己封的，返回 null。 */
   open(request) {
@@ -94263,43 +94275,53 @@ var Relay = class {
     return answer;
   }
   /** 交给这一台。它退回来时返回 null；没有正常答复就报错。 */
-  async give(origin, helper, parcel, body) {
-    const answer = await this.post(origin, helper, parcel, body).catch(() => null);
+  async give(origin, helper, parcel, body, started) {
+    const left = Math.max(started + this.options.timeout - Date.now(), 1e3);
+    const answer = await this.post(origin, helper, parcel, body, left).catch(() => null);
     const outcome = answer?.headers.get(OUTCOME);
     if (outcome === "refused") return null;
-    if (!answer || outcome !== "done") {
+    const content = outcome === "done" ? await answer.arrayBuffer().catch(() => null) : null;
+    if (!answer || !content) {
       this.last = null;
-      console.warn(`interrupted: ${helper} (${answer?.status ?? "no answer"})`);
+      console.warn(`interrupted: ${helper} (${answer?.status ?? "no answer"}), ${Date.now() - started} ms`);
       throw new MailError("timeout", "和邮件服务器的连接中断了，请再试一次。");
     }
     this.last = helper;
-    return answer;
+    console.info(`handed over: ${new URL(parcel.work.url).pathname} to ${helper}, ${Date.now() - started} ms`);
+    const headers = [...answer.headers].filter(([name2]) => name2 !== OUTCOME && !PLATFORM.test(name2));
+    return new Response(content.byteLength > 0 ? content : null, { status: answer.status, headers });
   }
-  /** 问哪台能连上，谁先说能就先用谁。前一台说不能，或者一会儿没答复，就接着问下一台。上次那台刚试过，第一遍不问。 */
-  async *able(origin, base2, rounds) {
-    for (let round = 1; round <= rounds; round++) {
-      const rest = this.helpers.filter((helper) => round > 1 || helper !== this.last);
-      const asked = /* @__PURE__ */ new Map();
-      while (rest.length > 0 || asked.size > 0) {
-        const next = rest.shift();
-        if (next) asked.set(next, this.ask(origin, base2, next).then((able) => ({ helper: next, able })));
-        const answer = await Promise.race([...asked.values(), ...rest.length > 0 ? [sleep2(ASK_NEXT_MS, null)] : []]);
-        if (!answer) continue;
-        asked.delete(answer.helper);
-        if (answer.able) yield answer.helper;
-      }
+  /** 问哪台能连上，谁先说能就先用谁。前一台说不能，或者一会儿没答复，就接着问下一台。 */
+  async *able(origin, target, tried) {
+    const rest = this.helpers.filter((helper) => helper !== tried);
+    if (tried) rest.push(tried);
+    const asked = /* @__PURE__ */ new Map();
+    while (rest.length > 0 || asked.size > 0) {
+      const next = rest.shift();
+      if (next) asked.set(next, this.ask(origin, target, next).then((able) => ({ helper: next, able })));
+      const answer = await Promise.race([...asked.values(), ...rest.length > 0 ? [sleep2(ASK_NEXT_MS, null)] : []]);
+      if (!answer) continue;
+      asked.delete(answer.helper);
+      if (answer.able) yield answer.helper;
     }
   }
-  async ask(origin, base2, helper) {
+  async ask(origin, { base: base2, domain: domain2 }, helper) {
     try {
-      return (await this.post(origin, helper, { base: base2 }, "", AbortSignal.timeout(ASK_TIMEOUT_MS))).headers.get(OUTCOME) === "done";
+      const parcel = { base: base2, ...domain2 ? { domain: domain2 } : {} };
+      return (await this.post(origin, helper, parcel, "", this.options.askTimeout)).headers.get(OUTCOME) === "done";
     } catch {
       return false;
     }
   }
-  async post(origin, helper, parcel, body, signal = null) {
-    const headers = { [PARCEL]: this.sealer.seal("parcel", { ...parcel }, 60), "content-type": "text/plain; charset=utf-8", "accept-encoding": "identity" };
-    return await fetch(`${origin}${helper}`, { method: "POST", redirect: "manual", headers, body, signal });
+  async post(origin, helper, parcel, body, timeout) {
+    const headers = {
+      [PARCEL]: this.sealer.seal("parcel", { ...parcel }, 60),
+      "content-type": "text/plain; charset=utf-8",
+      "accept-encoding": "identity",
+      // 平台会在两次请求之间冻结机器，留着的连接醒来时可能早就断了，一用就出错。所以每次都用新的
+      connection: "close"
+    };
+    return await fetch(`${this.options.home ?? origin}${helper}`, { method: "POST", redirect: "manual", headers, body, signal: AbortSignal.timeout(timeout) });
   }
 };
 
@@ -94350,17 +94372,13 @@ function createApp(options = {}) {
   const config2 = readConfig(env);
   const sealer = new Sealer(config2.secret);
   const helpers = options.helpers ?? (env.VERCEL ? HELPERS : []);
-  const helped = helpers.length > 0 && config2.problems.length === 0 ? new Relay(sealer, helpers) : null;
+  const helped = helpers.length > 0 && config2.problems.length === 0 ? new Relay(sealer, helpers, { home: config2.shareUrl }) : null;
   const mailboxes = PROVIDERS.map((provider) => {
-    const pool = options.pools?.find((item) => item.provider.id === provider.id) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
+    const networkAdvice = env.VERCEL ? `这是网站和 ${provider.name}之间没连上，和你的网络没有关系。请过十几分钟再试。` : void 0;
+    const pool = options.pools?.find((item) => item.provider.id === provider.id) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env), networkAdvice });
     const relay = provider.ignoresSomeMachines ? helped : null;
     return { provider, pool, relay, reachability: new Reachability(pool, relay ? QUICK : void 0) };
   });
-  let retired = false;
-  const retire = () => {
-    if (!retired) (options.retire ?? endThisMachine)();
-    retired = true;
-  };
   const allowed = (address) => config2.allowed === null || config2.allowed.has(address);
   const perIp = new RateLimit(20, 10 * 6e4);
   const perAddress = new RateLimit(8, 15 * 6e4);
@@ -94385,22 +94403,20 @@ function createApp(options = {}) {
     const parcel = relay.open(request);
     const mailbox = parcel && mailboxes.find(({ provider }) => provider.base === parcel.base);
     if (!parcel || !mailbox) return json3({ error: "not_found" }, 404);
-    if (!await mailbox.reachability.imap({ no: 2e4 })) {
-      retire();
-      return relay.refuse();
-    }
+    if (!await mailbox.reachability.imap({ domain: parcel.domain, no: 2e4 })) return relay.refuse();
     if (!parcel.work) return relay.done(new Response(null, { status: 204 }));
     const { url: url2, headers, ip } = parcel.work;
     return relay.done(await handle(new Request(url2, { method: "POST", headers, body: await readBody(request, MCP_LIMIT) }), ip, true));
   }
   async function othersCan({ provider, relay, reachability }, origin) {
-    if (await relay?.anyone(origin, provider.base)) return true;
+    if (await relay?.anyone(origin, { base: provider.base })) return true;
     reachability.forget();
     return false;
   }
-  async function handOver({ request, mailbox: { provider, relay, reachability }, origin, clientIp, helping }, body) {
-    if (!relay || helping || await reachability.imap()) return null;
-    const answer = await relay.handOver(origin, provider.base, request, body, clientIp);
+  async function handOver({ request, mailbox: { provider, relay, reachability }, origin, clientIp, helping }, address, body) {
+    const domain2 = address.slice(address.lastIndexOf("@") + 1);
+    if (!relay || helping || await reachability.imap({ domain: domain2 })) return null;
+    const answer = await relay.handOver(origin, { base: provider.base, domain: domain2 }, request, body, clientIp);
     if (!answer) reachability.forget();
     return answer;
   }
@@ -94516,7 +94532,7 @@ function createApp(options = {}) {
     const zone = form.get("time_zone") ?? "";
     const account = { address, authCode, displayName: filled.displayName, timeZone: config2.timeZone ?? (isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE) };
     try {
-      const answer = await handOver(visit2, body);
+      const answer = await handOver(visit2, address, body);
       if (answer) {
         if (answer.status === 303) perAddress.reset(address);
         return answer;
@@ -94554,7 +94570,7 @@ function createApp(options = {}) {
     }
     if (parsedBody?.method === "tools/call") {
       try {
-        const answer = await handOver(visit2, body);
+        const answer = await handOver(visit2, grant.account.address, body);
         if (answer) return answer;
       } catch (error63) {
         if (!(error63 instanceof MailError)) throw error63;
@@ -94584,11 +94600,6 @@ function createApp(options = {}) {
     },
     close: async () => void await Promise.all(mailboxes.map(({ pool }) => pool.close()))
   };
-}
-function endThisMachine() {
-  setImmediate(() => {
-    throw new Error("This machine cannot reach the mail server. Ending it so that a new one takes over. (Expected, nothing to fix.)");
-  });
 }
 function json3(value, status2 = 200, headers = {}) {
   return new Response(JSON.stringify(value), { status: status2, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers } });

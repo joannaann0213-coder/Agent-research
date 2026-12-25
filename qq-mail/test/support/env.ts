@@ -3,7 +3,7 @@ import { SMTPServer } from 'smtp-server';
 import type { MailEndpoints } from '../../src/constants.ts';
 import { type MailAccount, MailPool } from '../../src/mail/client.ts';
 import { createCerts, type TestCerts } from './certs.ts';
-import { createTestDir, type Dovecot, SECOND_CODE, SECOND_USER, SECOND_USER_163, startDovecot, TEST_CODE } from './dovecot.ts';
+import { createTestDir, type Dovecot, SECOND_CODE, SECOND_USER, SECOND_USER_163, startDovecot, TEST_CODE, TEST_USER_126 } from './dovecot.ts';
 import { NETEASE } from '../../src/providers.ts';
 import { type Flavour, QQ_SERVER } from './flavours.ts';
 import { type QuirkProxy, startQuirkProxy } from './quirks.ts';
@@ -51,7 +51,7 @@ export async function startEnv(flavour: Flavour = QQ_SERVER): Promise<TestEnv> {
   const { provider, user } = flavour;
   const { dir, remove } = createTestDir();
   const certs = createCerts(dir);
-  const accounts: Record<string, string> = { [user]: TEST_CODE, [provider === NETEASE ? SECOND_USER_163 : SECOND_USER]: SECOND_CODE };
+  const accounts: Record<string, string> = { [user]: TEST_CODE, ...(provider === NETEASE ? { [SECOND_USER_163]: SECOND_CODE, [TEST_USER_126]: TEST_CODE } : { [SECOND_USER]: SECOND_CODE }) };
   const dovecot = await startDovecot(dir, accounts, flavour.folders);
   const proxy = await startQuirkProxy(dovecot.port, certs, flavour);
 

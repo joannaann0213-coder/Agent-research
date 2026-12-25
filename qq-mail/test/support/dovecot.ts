@@ -15,6 +15,7 @@ export const TEST_USER_163 = 'tester@163.com';
 /** 同一个服务器上的另一个账号。 */
 export const SECOND_USER = 'second@foxmail.com';
 export const SECOND_USER_163 = 'second@163.com';
+export const TEST_USER_126 = 'tester@126.com';
 export const SECOND_CODE = 'ponmlkjihgfedcba';
 export const TEST_CODE = 'abcdefghijklmnop';
 

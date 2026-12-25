@@ -19,7 +19,8 @@ export const QUICK: Wait = { connect: 1_500, greeting: 3_000, address: 700 };
 export class Reachability {
   private readonly pool: MailPool;
   private readonly imapWait: Wait;
-  private last: { at: number; result: Promise<boolean>; able: boolean | null } | null = null;
+  /** 每台收信服务器上次检查的结果。 */
+  private readonly last = new Map<string, { at: number; result: Promise<boolean>; able: boolean | null }>();
   private shown: { until: number; result: Promise<{ imap: boolean; smtp: boolean }> } | null = null;
 
   constructor(pool: MailPool, imapWait = PATIENT) {
@@ -27,21 +28,25 @@ export class Reachability {
     this.imapWait = imapWait;
   }
 
-  /** 能不能连上收信服务器。能和不能的结果，各自最多用多久以前的。真正连接时失败过，就重新检查。 */
-  imap({ yes = 5 * 60_000, no = 5 * 60_000 } = {}): Promise<boolean> {
-    if (this.last && Date.now() - this.last.at < (this.last.able === false ? no : yes) && this.pool.unreachableAt < this.last.at) return this.last.result;
-    const { imapHost, imapPort } = this.pool.endpoints();
+  /**
+   * 能不能连上这个邮箱后缀的收信服务器，不写后缀就是默认的那台。「能」的结果记一分钟，「不能」的记多久由 no 决定。
+   * 真正连接时失败过，就重新检查。
+   */
+  imap({ domain, no = 5 * 60_000 }: { domain?: string | undefined; no?: number } = {}): Promise<boolean> {
+    const { imapHost, imapPort } = this.pool.endpoints(domain && `@${domain}`);
+    const known = this.last.get(imapHost);
+    if (known && Date.now() - known.at < (known.able === false ? no : 60_000) && this.pool.unreachableAt < known.at) return known.result;
     const { address } = this.imapWait;
     const result = this.greets(imapHost, imapPort, /^\* OK/i, { ...this.pool.imapTls, ...(address ? { autoSelectFamilyAttemptTimeout: address } : {}) }, this.imapWait);
     const last = { at: Date.now(), result, able: null as boolean | null };
     void result.then((able) => (last.able = able));
-    this.last = last;
+    this.last.set(imapHost, last);
     return result;
   }
 
   /** 不再用记着的结果，下次重新检查。 */
   forget(): void {
-    this.last = null;
+    this.last.clear();
   }
 
   /** 给首页看的结果，缓存一分钟，避免被人反复刷。elsewhere：这台连不上收信服务器时，看别的机器能不能连上。 */
@@ -49,7 +54,7 @@ export class Reachability {
     if (this.shown && this.shown.until > Date.now()) return this.shown.result;
     const { smtpHost, smtpPort } = this.pool.endpoints();
     const result = Promise.all([
-      this.imap({ yes: 60_000, no: 60_000 }).then(async (able) => able || (await elsewhere())),
+      this.imap({ no: 60_000 }).then(async (able) => able || (await elsewhere())),
       this.greets(smtpHost, smtpPort, /^220/, this.pool.tls, PATIENT),
     ]).then(([imap, smtp]) => ({ imap, smtp }));
     this.shown = { until: Date.now() + 60_000, result };

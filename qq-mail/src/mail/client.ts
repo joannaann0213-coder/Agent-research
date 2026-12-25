@@ -43,7 +43,7 @@ export interface PoolOptions {
   endpoints?: Partial<MailEndpoints>;
   tls?: ConnectionOptions;
   /** 连不上服务器时给用户的建议。默认是检查网络。 */
-  networkAdvice?: string;
+  networkAdvice?: string | undefined;
 }
 
 const CHECK_NETWORK = '请检查网络，稍后再试。';
