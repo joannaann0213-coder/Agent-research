@@ -1,7 +1,7 @@
 {
   "name": "qq-mail",
   "displayName": "QQ 邮箱",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。支持 @qq.com、@vip.qq.com、@foxmail.com。Connect QQ Mail to Claude.",
   "author": {
     "name": "QQ Mail Connector contributors"

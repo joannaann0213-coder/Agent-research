@@ -11,7 +11,9 @@
 /plugin install qq-mail@qq-mail
 ```
 
-安装时会弹出设置，填 QQ 邮箱地址和授权码。电脑上要先装好 Node.js 20 或更新的版本。
+安装时会弹出设置，填 QQ 邮箱地址和授权码。电脑上要先装好 Node.js 20 或更新的版本。装好后说「检查一下 QQ 邮箱连上了吗」。
+
+只能装在自己电脑上的 Claude Code 里。网页和手机上开的云端会话只能访问网页，连不上邮件服务器，要用[云端连接器](https://github.com/joannaann0213-coder/Agent-research/blob/master/qq-mail/README.md#云端连接器最像-gmail)。
 
 ## 授权码怎么拿
 
