@@ -12,6 +12,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { getMcpConfigForManifest, unpackExtension } from '@anthropic-ai/mcpb';
 import { VERSION } from '../src/constants.ts';
 import { ZipReader } from '../src/mime/zip.ts';
+import { BRANCH } from '../src/plugin/content.ts';
 import { connect, textOf } from './support/claude.ts';
 import { freePort, TEST_CODE, TEST_USER } from './support/dovecot.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
@@ -231,6 +232,17 @@ describe('清单', () => {
       assert.ok(archive.includes(readFileSync(at(`plugin/${file}`))), `${file} 应当不压缩，原样放进安装包`);
     }
     assert.deepEqual(readFileSync(at('cloud/server/pdf.mjs')), readFileSync(at('plugin/server/pdf.mjs')));
+  });
+});
+
+describe('链接', () => {
+  it('说明和清单里的 GitHub 链接都指向放代码的分支', () => {
+    for (const file of ['README.md', 'plugin/README.md', 'plugin/.claude-plugin/plugin.json']) {
+      const text = readFileSync(at(file), 'utf8').replaceAll('%2F', '/');
+      const branches = [...text.matchAll(/Agent-research(?:@|\/(?:blob|tree|raw)\/)([\w.-]+)/g)].map((match) => match[1]);
+      assert.deepEqual([...new Set(branches)], [BRANCH], file);
+      assert.doesNotMatch(text, /marketplace add \S+Agent-research\n/, `${file}：不写分支会从 master 安装`);
+    }
   });
 });
 

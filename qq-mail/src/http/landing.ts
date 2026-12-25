@@ -29,10 +29,11 @@ export function landingPage(options: { origin: string; problems: string[]; restr
 <div class="withbutton"><p class="address" id="url">${html(url)}</p><button type="button" id="copy" hidden>复制</button></div>
 <h2>加进 Claude</h2>
 <ol>
-<li>打开 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Claude 的连接器页面</a>。</li>
+<li>打开 <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Claude 的连接器页面</a>。手机上请用浏览器打开，App 里可能没有下面的按钮。</li>
 <li>点「Add」（添加），选「Add custom connector」（添加自定义连接器）。</li>
 <li>粘贴上面的地址，点「Continue」（继续）和「Add」（添加）。</li>
 <li>点「Connect」（连接），在弹出的页面里填邮箱和授权码。</li>
+<li>新开一个对话，说「检查一下 QQ 邮箱连上了吗」。同一个账号在手机、网页和电脑上都能用。</li>
 </ol>
 <h2>能不能连上 QQ 邮箱</h2>
 <dl class="state">

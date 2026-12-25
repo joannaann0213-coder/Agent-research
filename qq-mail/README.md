@@ -8,7 +8,7 @@
 
 QQ 邮箱不能像 Gmail 那样点一下就授权，要用一个「授权码」代替密码。
 
-1. 用电脑打开 [mail.qq.com](https://mail.qq.com) 并登录。
+1. 用电脑打开 [mail.qq.com](https://mail.qq.com) 并登录。手边只有手机的话，用浏览器打开，再在浏览器的菜单里选「请求桌面网站」（有的叫「电脑版网站」）。
 2. 点「设置」，再点「账号与安全」里的「安全设置」。
 3. 找到「POP3/IMAP/SMTP 服务」，开启它，按提示用手机验证。
 4. 点「生成授权码」并复制。它是 16 位字母，只显示一次。
@@ -33,14 +33,15 @@ QQ 邮箱不能像 Gmail 那样点一下就授权，要用一个「授权码」�
 
 ### 云端连接器（最像 Gmail）
 
-先把它部署成你自己的一个小网站，以后在任何设备的 Claude 里点「Connect」（连接）就能用。
+先把它部署成你自己的一个小网站，以后在任何设备的 Claude 里点「Connect」（连接）就能用。下面的步骤在手机浏览器里也能做。
 
-1. **[点这里部署到 Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjoannaann0213-coder%2FAgent-research%2Ftree%2Fmaster%2Fqq-mail%2Fcloud&project-name=qq-mail&repository-name=qq-mail&env=QQMAIL_SECRET,QQMAIL_ALLOWED&envDescription=QQMAIL_SECRET%EF%BC%9A%E9%9A%8F%E4%BE%BF%E6%95%B2%2032%20%E4%B8%AA%E4%BB%A5%E4%B8%8A%E7%9A%84%E5%AD%97%E6%AF%8D%E5%92%8C%E6%95%B0%E5%AD%97%E3%80%82QQMAIL_ALLOWED%EF%BC%9A%E4%BD%A0%E7%9A%84%20QQ%20%E9%82%AE%E7%AE%B1%E5%9C%B0%E5%9D%80%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Fjoannaann0213-coder%2FAgent-research%2Fblob%2Fmaster%2Fqq-mail%2FREADME.md)**，按提示登录。
-2. 填两项设置：
+1. **[点这里部署到 Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjoannaann0213-coder%2FAgent-research%2Ftree%2Fqq-mail%2Fqq-mail%2Fcloud&project-name=qq-mail&repository-name=qq-mail&env=QQMAIL_SECRET,QQMAIL_ALLOWED&envDescription=QQMAIL_SECRET%EF%BC%9A%E9%9A%8F%E4%BE%BF%E6%95%B2%2032%20%E4%B8%AA%E4%BB%A5%E4%B8%8A%E7%9A%84%E5%AD%97%E6%AF%8D%E5%92%8C%E6%95%B0%E5%AD%97%E3%80%82QQMAIL_ALLOWED%EF%BC%9A%E4%BD%A0%E7%9A%84%20QQ%20%E9%82%AE%E7%AE%B1%E5%9C%B0%E5%9D%80%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Fjoannaann0213-coder%2FAgent-research%2Fblob%2Fqq-mail%2Fqq-mail%2FREADME.md)**，用 GitHub 账号登录。它会在你的 GitHub 里新建一个仓库放代码，按提示允许就行。
+2. 填两项设置，再点「Deploy」（部署）：
    - `QQMAIL_SECRET`：随便敲 32 个以上的字母和数字，不用记住。
    - `QQMAIL_ALLOWED`：你的 QQ 邮箱地址。多个用逗号隔开，只有名单里的邮箱能连接。
-3. 部署完成后打开网站首页，照上面的步骤把地址加进 Claude，再点「Connect」（连接）。
+3. 部署完成后打开网站首页，先看「能不能连上 QQ 邮箱」那两项是不是都写着「能连上」，再照首页上的步骤把地址加进 Claude，点「Connect」（连接）。
 4. 在弹出的页面里填邮箱和授权码，点「同意并连接」。
+5. 新开一个对话，说「检查一下 QQ 邮箱连上了吗」。同一个账号在手机、网页和电脑上都能用。
 
 首页还能下载一个填好地址的插件，里面多带一份使用技巧，让 Claude 更懂怎么处理邮件。
 
@@ -51,7 +52,7 @@ Vercel 的免费版按它的条款只能个人非商业使用。
 在 Claude Code 里输入：
 
 ```
-/plugin marketplace add joannaann0213-coder/Agent-research
+/plugin marketplace add joannaann0213-coder/Agent-research@qq-mail
 /plugin install qq-mail@qq-mail
 ```
 
@@ -104,6 +105,8 @@ npm run check    # 类型检查、打包、测试
 想看成品在别的 Node 版本上能不能用，先设好 `TEST_NODE=那个版本的 node 路径`，再运行 `node --test test/package.test.ts`。
 
 测试在 Linux 上跑，要先装好 `dovecot-imapd` 和 `openssl`。测试用的是本机的 Dovecot，加上一层模仿 QQ 邮箱的特殊行为（文字搜索不可靠、不支持 AUTHENTICATE、已发送重复保存会报错等）。
+
+代码目前在 `qq-mail` 分支，还没有合并到 `master`。上面的链接都指向这个分支，合并时要和 `src/plugin/content.ts` 里的 `BRANCH` 一起改。
 
 - `src/`：源代码。`mail/` 收发信，`mime/` 解析邮件和附件，`pdf/` 读 PDF，`mcp/` 工具，`auth/` 和 `http/` 是云端版的授权和网页。
 - `plugin/`、`desktop/`、`cloud/server/`：由 `npm run build` 生成，不要手改。

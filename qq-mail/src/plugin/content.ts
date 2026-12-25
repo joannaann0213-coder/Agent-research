@@ -6,6 +6,8 @@ import { DISPLAY_NAME, SERVER_NAME, VERSION } from '../constants.ts';
  */
 
 export const REPOSITORY = 'https://github.com/joannaann0213-coder/Agent-research';
+/** 代码还没有合并到 master，对外的链接都指向这个分支。合并以后，这里和 README.md 里的链接要一起改。 */
+export const BRANCH = 'qq-mail';
 
 const DESCRIPTION = '在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。支持 @qq.com、@vip.qq.com、@foxmail.com。Connect QQ Mail to Claude.';
 
@@ -86,7 +88,7 @@ const GET_CODE = `1. 用电脑打开 [mail.qq.com](https://mail.qq.com) 并登�
 
 const NOT_OFFICIAL = '这是个人开发的开源工具，和腾讯、Anthropic 没有关系。';
 
-const README_URL = `${REPOSITORY}/blob/master/qq-mail/README.md`;
+const README_URL = `${REPOSITORY}/blob/${BRANCH}/qq-mail/README.md`;
 
 const manifestBase = {
   name: SERVER_NAME,
@@ -212,7 +214,7 @@ export function localPluginFiles(): Record<string, string> {
 在 Claude Code 里输入：
 
 \`\`\`
-/plugin marketplace add joannaann0213-coder/Agent-research
+/plugin marketplace add joannaann0213-coder/Agent-research@${BRANCH}
 /plugin install qq-mail@qq-mail
 \`\`\`
 
@@ -231,7 +233,7 @@ ${GET_CODE}
 - 默认不能直接发信，只能写草稿。要开放发送，在插件设置里打开「允许直接发送邮件」。
 - 想断开时，卸载插件，或者到 QQ 邮箱停用这个授权码。
 
-${NOT_OFFICIAL}源代码见 [${REPOSITORY.replace('https://', '')}](${REPOSITORY}/tree/master/qq-mail)。
+${NOT_OFFICIAL}源代码见 [${REPOSITORY.replace('https://', '')}](${REPOSITORY}/tree/${BRANCH}/qq-mail)。
 `,
     LICENSE,
   };
