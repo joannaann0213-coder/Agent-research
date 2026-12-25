@@ -139,12 +139,12 @@ export function createApp(options: AppOptions = {}): App {
   async function submitConsent(request: Request, origin: string, clientIp: string): Promise<Response> {
     // 只接受从自己页面提交的表单
     const source = request.headers.get('origin');
-    if (source !== null && source !== 'null' && source !== origin) return renderPage(messagePage('没法继续连接', ['这次提交不是从授权页发出的，已经拦下。请回到 Claude 里重新点「连接」。'], 403));
+    if (source !== null && source !== 'null' && source !== origin) return renderPage(messagePage('没法继续连接', ['这次提交不是从授权页发出的，已经拦下。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 403));
 
     const form = await readForm(request);
     const sealed = form.get('request');
     const authorization = openRequest(sealer, sealed);
-    if (!authorization) return renderPage(messagePage('页面过期了', ['这个页面打开太久，已经失效。请回到 Claude 里重新点「连接」。'], 400));
+    if (!authorization) return renderPage(messagePage('页面过期了', ['这个页面打开太久，已经失效。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 400));
     if (form.get('action') === 'cancel') return redirect(redirectWith(authorization.u, { error: 'access_denied', state: authorization.s, iss: origin }));
 
     const filled: ConsentForm = {
@@ -247,7 +247,11 @@ async function oauthJson(action: () => Promise<Record<string, unknown>>, status 
   try {
     return json(await action(), status, { pragma: 'no-cache' });
   } catch (error) {
-    if (error instanceof OAuthError) return json({ error: error.error, error_description: error.message }, error.status);
+    if (error instanceof OAuthError) {
+      // 登记被拒时记下对方的回调地址，方便查是哪个程序。里面没有个人信息
+      if (error.error === 'invalid_redirect_uri') console.warn('register refused:', error.message);
+      return json({ error: error.error, error_description: error.message }, error.status);
+    }
     if (error instanceof SyntaxError) return json({ error: 'invalid_request', error_description: 'Malformed request body' }, 400);
     throw error;
   }

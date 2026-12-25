@@ -10,7 +10,7 @@ export interface Config {
   publicUrl: string | null;
   /**
    * 首页上给用户复制的网址。Vercel 每次部署另有一个临时网址，要登录 Vercel 才能打开，
-   * Claude 连不上，所以用户从哪个网址进来都显示正式的那个。
+   * Claude 和 ChatGPT 连不上，所以用户从哪个网址进来都显示正式的那个。
    */
   shareUrl: string | null;
   timeZone: string | null;

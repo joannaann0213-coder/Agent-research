@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { type App, createApp } from '../src/http/app.ts';
 import { createNodeServer, visitorAddress } from '../src/http/node-adapter.ts';
 import { ZipReader } from '../src/mime/zip.ts';
-import { Browser, CLAUDE, connect, hidden, openConsent, submit, textOf } from './support/claude.ts';
+import { Browser, CHATGPT, CLAUDE, connect, hidden, openConsent, submit, textOf } from './support/claude.ts';
 import { TEST_CODE } from './support/dovecot.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
 import { sample } from './support/messages.ts';
@@ -93,11 +93,48 @@ describe('在 Claude 里点「连接」', () => {
     const { page, response, browser } = await openConsent(`${base}/mcp`, new Browser('http://localhost:41234/callback'));
     assert.equal(response.status, 200);
     assert.match(page, /请求来自这台电脑上的程序（localhost:41234）/);
+    assert.match(page, /比如 Claude Code 或 Codex/);
+    assert.match(page, /<h2>允许这个程序做什么<\/h2>/);
     const other = new URL(browser.visited!);
     other.searchParams.set('redirect_uri', 'http://localhost:52345/callback');
     assert.equal((await fetch(other, { redirect: 'manual' })).status, 200);
     const moved = await submit(base, page, {});
     assert.match(moved.headers.get('location') ?? '', /^http:\/\/localhost:41234\/callback\?code=/);
+  });
+});
+
+describe('在 ChatGPT 里点「连接」', () => {
+  for (const callback of CHATGPT) {
+    it(`整个过程，跳回 ${new URL(callback).pathname}`, async () => {
+      const base = await start();
+      const { client, page } = await connect(base, {}, '/mcp', new Browser(callback));
+      assert.match(page, /请求来自 <b>chatgpt\.com<\/b>。只有你刚才在 ChatGPT 里点了「连接」/);
+      assert.match(page, /<h2>允许 ChatGPT 做什么<\/h2>/);
+      assert.doesNotMatch(page, /Claude/, '不提不相干的 Claude');
+      assert.match(textOf(await client.callTool({ name: 'search_messages', arguments: { query: '开会' } })), /1\. 明天开会/);
+      await client.close();
+    });
+  }
+
+  it('写明能长期登录，否则 ChatGPT 过一小时就要重新连接', async () => {
+    const base = await start();
+    const metadata = (await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()) as Record<string, unknown>;
+    assert.deepEqual(metadata.scopes_supported, ['offline_access']);
+    // ChatGPT 看到这一项，才会用固定的那个回调，并核对跳回去时带的 iss
+    assert.equal(metadata.authorization_response_iss_parameter_supported, true);
+    assert.equal(metadata.issuer, base);
+  });
+
+  it('一次登记好几个地址时，只留下认识的', async () => {
+    const base = await start();
+    const response = await fetch(`${base}/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: ['https://evil.example/cb', CHATGPT[1], 'https://chatgpt.com/other'] }) });
+    assert.equal(response.status, 201);
+    const { client_id, redirect_uris } = (await response.json()) as { client_id: string; redirect_uris: string[] };
+    assert.deepEqual(redirect_uris, [CHATGPT[1]]);
+    const authorize = (uri: string): Promise<Response> =>
+      fetch(`${base}/authorize?${new URLSearchParams({ client_id, redirect_uri: uri, response_type: 'code', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' })}`, { redirect: 'manual' });
+    assert.equal((await authorize(CHATGPT[1]!)).status, 200);
+    for (const uri of ['https://evil.example/cb', 'https://chatgpt.com/connector/oauth/other']) assert.equal((await authorize(uri)).status, 400, uri);
   });
 });
 
@@ -110,7 +147,8 @@ describe('授权页', () => {
   it('写清楚是谁在请求、去向哪里，网页自身不能被嵌套', async () => {
     const { page, response } = await openConsent(`${base}/mcp`);
     assert.match(page, /请求来自 <b>claude\.ai<\/b>/);
-    assert.match(page, /不是腾讯或 Anthropic 的官方页面/);
+    assert.match(page, /只有你刚才在 Claude 里点了「连接」/);
+    assert.match(page, /不是腾讯、Anthropic 或 OpenAI 的官方页面/);
     const policy = response.headers.get('content-security-policy') ?? '';
     assert.match(policy, /default-src 'none'/);
     assert.match(policy, /frame-ancestors 'none'/);
@@ -213,14 +251,19 @@ describe('授权页', () => {
 });
 
 describe('拦住不该进来的', () => {
-  it('只允许跳回 Claude 或本机程序', async () => {
+  it('只允许跳回 Claude、ChatGPT 或本机程序', async () => {
     const base = await start();
     const register = (uri: string): Promise<Response> => fetch(`${base}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [uri] }) });
-    for (const uri of ['https://evil.example/cb', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://claude.ai/other', 'http://localhost.evil.example/cb', 'http://user@localhost/cb', 'https://localhost/cb', 'javascript:alert(1)', 'claude://x', '']) {
+    const refused = ['https://evil.example/cb', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://claude.ai/other', 'http://localhost.evil.example/cb', 'http://user@localhost/cb', 'https://localhost/cb', 'javascript:alert(1)', 'claude://x', ''];
+    const fakeChatGpt = ['https://chatgpt.com/', 'https://chatgpt.com/connector/oauth/', 'https://chatgpt.com/connector/oauth/a/b', 'https://chatgpt.com/connector/oauth/a?next=x', 'https://chatgpt.com/connector/oauth/a#x', 'https://chatgpt.com/connector/oauth/%2e%2e', 'https://chatgpt.com/connector/oauth/a\n', 'https://chatgpt.com/connector_platform_oauth_redirect/', 'http://chatgpt.com/connector/oauth/a', 'https://user@chatgpt.com/connector/oauth/a', 'https://chatgpt.com:444/connector/oauth/a', 'https://www.chatgpt.com/connector/oauth/a', 'https://chatgpt.com.evil.example/connector/oauth/a', 'https://evil.example/connector_platform_oauth_redirect'];
+    for (const uri of [...refused, ...fakeChatGpt]) {
       const response = await register(uri);
       assert.equal(response.status, 400, uri);
       assert.equal(((await response.json()) as { error: string }).error, 'invalid_redirect_uri');
     }
+    // 说清楚拒绝的是哪个地址，但不带参数
+    const { error_description } = (await (await register('https://evil.example/cb?secret=1')).json()) as { error_description: string };
+    assert.match(error_description, /Got: https:\/\/evil\.example\/cb$/);
     const { client_id } = (await (await register(CLAUDE)).json()) as { client_id: string };
     const authorize = new URL(`${base}/authorize`);
     authorize.search = new URLSearchParams({ client_id, redirect_uri: 'http://localhost:1/cb', response_type: 'code', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' }).toString();
@@ -326,7 +369,9 @@ describe('首页和设置', () => {
     const base = await start();
     const response = await fetch(`${base}/`);
     assert.equal(response.status, 200);
-    assert.ok((await response.text()).includes(`${base}/mcp`));
+    const page = await response.text();
+    assert.ok(page.includes(`${base}/mcp`));
+    assert.match(page, /<h2>加进 Claude<\/h2>[\s\S]*<h2>加进 ChatGPT<\/h2>/);
     assert.deepEqual(await (await fetch(`${base}/status`)).json(), { ready: true, imap: true, smtp: true });
     const icon = await fetch(`${base}/icon.png`);
     assert.equal(icon.headers.get('content-type'), 'image/png');

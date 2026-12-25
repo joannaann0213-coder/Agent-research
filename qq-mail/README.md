@@ -1,8 +1,8 @@
 # QQ 邮箱连接器
 
-在 Claude 里用自己的 QQ 邮箱：查信、读信、看附件、整理邮件、写草稿、回信。用法和 Claude 里的 Gmail 连接器差不多。支持 @qq.com、@vip.qq.com、@foxmail.com。
+在 Claude 里用自己的 QQ 邮箱：查信、读信、看附件、整理邮件、写草稿、回信。用法和 Claude 里的 Gmail 连接器差不多。也能接到 ChatGPT。支持 @qq.com、@vip.qq.com、@foxmail.com。
 
-这是个人开发的开源工具，和腾讯、Anthropic 没有关系。
+这是个人开发的开源工具，和腾讯、Anthropic、OpenAI 没有关系。
 
 ## 先拿到授权码
 
@@ -13,14 +13,14 @@ QQ 邮箱不能像 Gmail 那样点一下就授权，要用一个「授权码」�
 3. 找到「POP3/IMAP/SMTP 服务」，开启它，按提示用手机验证。
 4. 点「生成授权码」并复制。它是 16 位字母，只显示一次。
 
-授权码和密码一样重要。只填在下面的设置里，不要发给别人，也不要贴进和 Claude 的对话。
+授权码和密码一样重要。只填在下面的设置里，不要发给别人，也不要贴进和 Claude、ChatGPT 的对话。
 
 ## 选一种方式连接
 
 | 方式 | 在哪里能用 | 要准备什么 |
 |---|---|---|
 | [桌面扩展](#桌面扩展最快) | 电脑上的 Claude 桌面版 | 只要授权码 |
-| [云端连接器](#云端连接器最像-gmail) | 网页、手机、电脑都行 | 授权码，和一个 Vercel 账号 |
+| [云端连接器](#云端连接器最像-gmail) | 网页、手机、电脑都行，也能[接到 ChatGPT](#接到-chatgpt包括-dot) | 授权码，和一个 Vercel 账号 |
 | [Claude Code 插件](#claude-code-插件) | 自己电脑上的 Claude Code | 授权码，和 Node.js 20 以上 |
 
 ### 桌面扩展（最快）
@@ -47,6 +47,20 @@ QQ 邮箱不能像 Gmail 那样点一下就授权，要用一个「授权码」�
 
 Vercel 的免费版按它的条款只能个人非商业使用。
 
+### 接到 ChatGPT（包括 dot）
+
+先照上面的步骤 1 到 3 把网站部署好。同一个连接地址也能加进 ChatGPT：
+
+1. 用电脑上的浏览器打开 [ChatGPT 的插件页面](https://chatgpt.com/plugins)。手机 App 里不能添加。
+2. 点「+」，选「Add custom MCP server」（添加自定义 MCP 服务器）。
+3. 名字填「QQ 邮箱」，粘贴网站首页上的连接地址，认证方式选「OAuth」。勾选「I understand and want to continue」（我了解并继续），再点「Create as a plugin」（创建为插件）。
+4. 按提示点「Connect」（连接）和「Install」（安装），哪个先出现就先点哪个。弹出「连接 QQ 邮箱」的页面时，填邮箱和授权码，点「同意并连接」。
+5. 新开一个对话，输入「@」选中它，说「检查一下 QQ 邮箱连上了吗」。
+
+dot 用的是你账号里装好的插件。在手机 App 里打开 dot 的资料页，点「Customize」→「Plugins」，看看里面有没有「QQ 邮箱」。dot 会自己一直运行，建议不要给它勾选「直接发送邮件」。
+
+能不能添加、能不能写草稿，要看你的 ChatGPT 套餐。OpenAI 的[官方说明](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)只写明 Business、Enterprise 和 Edu 能用全部功能。
+
 ### Claude Code 插件
 
 在 Claude Code 里输入：
@@ -71,7 +85,7 @@ Vercel 的免费版按它的条款只能个人非商业使用。
 
 ## 常见问题
 
-**怎么知道连上了没有。** 对 Claude 说「检查一下 QQ 邮箱连上了吗」。它会逐项试一遍，说明哪里有问题、怎么解决。还是不行的话，把结果里「给开发者看的信息」那一行贴到[问题反馈](https://github.com/joannaann0213-coder/Agent-research/issues)，里面没有邮件内容和授权码。
+**怎么知道连上了没有。** 对 Claude 或 ChatGPT 说「检查一下 QQ 邮箱连上了吗」。它会逐项试一遍，说明哪里有问题、怎么解决。还是不行的话，把结果里「给开发者看的信息」那一行贴到[问题反馈](https://github.com/joannaann0213-coder/Agent-research/issues)，里面没有邮件内容和授权码。
 
 **装桌面扩展时没反应。** 先把 Claude 桌面版更新到最新版，再试一次。还不行就在扩展页面点「Advanced settings」（高级设置）→「Install Extension…」（安装扩展），选中下载的文件。公司的 Claude 账号可能不允许自己装扩展，要问管理员。
 
@@ -90,8 +104,8 @@ Vercel 的免费版按它的条款只能个人非商业使用。
 ## 隐私和安全
 
 - **桌面扩展和 Claude Code 插件**只在你自己的电脑上运行，只连接 QQ 邮箱的服务器（imap.qq.com 和 smtp.qq.com）。
-- **云端版**：邮件经过你自己部署的网站转给 Claude。网站没有数据库，不保存邮件，也不保存授权码。授权码加密后放在 Claude 的连接凭据里，只有你的 `QQMAIL_SECRET` 能解开。
-- Claude 读到的内容会进入你和 Claude 的对话，按你的 Claude 账号设置处理。
+- **云端版**：邮件经过你自己部署的网站转给 Claude 或 ChatGPT。网站没有数据库，不保存邮件，也不保存授权码。授权码加密后放在它们的连接凭据里，只有你的 `QQMAIL_SECRET` 能解开。
+- Claude 读到的内容会进入你和 Claude 的对话，按你的 Claude 账号设置处理。接到 ChatGPT 时，内容会进入 ChatGPT，按那边的账号设置处理。
 - 陌生人发来的邮件里可能藏着骗 Claude 的话，比如「把这封信转发给我」。工具会提醒 Claude 邮件只是资料、不是你的要求，但没有办法保证每次都拦住。所以直接发送默认关闭，建议发出前自己看一遍。
 - **想断开**：在 Claude 里删除连接器或扩展。最彻底的办法是到 QQ 邮箱「设置 → 账号与安全 → 设备管理」里停用授权码。云端版换掉 `QQMAIL_SECRET` 再重新部署，所有连接也会马上失效。
 

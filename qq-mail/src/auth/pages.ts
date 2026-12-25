@@ -1,7 +1,7 @@
 import { html, type Page, STAMP } from '../http/layout.ts';
-import { isLoopback } from './oauth.ts';
+import { askerOf } from './oauth.ts';
 
-/** 授权页：用户在这里填邮箱、授权码，决定允许 Claude 做什么。 */
+/** 授权页：用户在这里填邮箱、授权码，决定允许对方（Claude、ChatGPT 或本机程序）做什么。 */
 
 export interface ConsentForm {
   address: string;
@@ -23,21 +23,24 @@ export interface ConsentError {
 export function consentPage(options: { sealedRequest: string; redirectUri: string; host: string; form: ConsentForm; error?: ConsentError | undefined }): Page {
   const { sealedRequest, redirectUri, host, form, error } = options;
   const target = new URL(redirectUri);
-  const local = isLoopback(redirectUri);
+  const asker = askerOf(redirectUri);
+  // 前后的空格是中文和英文名字之间的间隔
+  const app = asker === 'Claude' || asker === 'ChatGPT' ? ` ${asker} ` : '这个程序';
   const invalid = (field: ConsentError['field']): string => (error?.field === field ? ' aria-invalid="true" aria-describedby="error"' : '');
   const checked = (value: boolean): string => (value ? ' checked' : '');
 
-  const asker = local
-    ? `<p class="warn"><b>请求来自这台电脑上的程序（${html(target.host)}）。</b><br>只有你刚才在 Claude Code 里点了连接，才继续。不确定就点「取消」。</p>`
-    : `<p class="asker">请求来自 <b>${html(target.hostname)}</b>。只有你刚才在 Claude 里点了「连接」，才继续填写；别人发来的链接不要填。</p>`;
+  const source =
+    asker === 'local'
+      ? `<p class="warn"><b>请求来自这台电脑上的程序（${html(target.host)}）。</b><br>只有你刚才在自己电脑的程序（比如 Claude Code 或 Codex）里点了连接，才继续。不确定就点「取消」。</p>`
+      : `<p class="asker">请求来自 <b>${html(target.hostname)}</b>。只有你刚才在${app}里点了「连接」，才继续填写；别人发来的链接不要填。</p>`;
 
   return {
     title: '连接 QQ 邮箱',
     status: error ? 400 : 200,
     leavesSite: true,
     body: `<main><div class="letter"><div class="inner">
-<header><div><h1>连接 QQ 邮箱</h1><p>连上以后，在 Claude 里说一句话，就能查信、读信、写草稿。</p></div>${STAMP}</header>
-${asker}
+<header><div><h1>连接 QQ 邮箱</h1><p>连上以后，在${app}里说一句话，就能查信、读信、写草稿。</p></div>${STAMP}</header>
+${source}
 ${error ? failure(error) : ''}
 <form method="post" action="/authorize" id="form" autocomplete="off">
 <input type="hidden" name="request" value="${html(sealedRequest)}">
@@ -58,13 +61,13 @@ ${error ? failure(error) : ''}
 <li>找到「POP3/IMAP/SMTP 服务」，开启它，按提示用手机验证。</li>
 <li>点「生成授权码」，复制后粘贴到这里。它只显示一次。</li>
 </ol>
-<p class="fine">想让 Claude 看到 30 天以前的邮件：在同一项服务的设置里，把「收取选项」改成「全部」并保存。<br><a href="https://help.mail.qq.com/detail/106/985" target="_blank" rel="noopener noreferrer">QQ 邮箱官方说明</a></p>
+<p class="fine">想让${app}看到 30 天以前的邮件：在同一项服务的设置里，把「收取选项」改成「全部」并保存。<br><a href="https://help.mail.qq.com/detail/106/985" target="_blank" rel="noopener noreferrer">QQ 邮箱官方说明</a></p>
 </details>
 </div>
-<h2>允许 Claude 做什么</h2>
+<h2>允许${app}做什么</h2>
 <label class="check"><input type="checkbox" checked disabled><span>查找和阅读邮件<small>必需。读信不会把邮件标成已读。</small></span></label>
 <label class="check"><input type="checkbox" name="organize" value="1"${checked(form.organize)}><span>写草稿和整理邮件<small>包括标记和移动。删除只是放进「已删除」，不会彻底删掉。</small></span></label>
-<label class="check"><input type="checkbox" name="send" value="1"${checked(form.send)}><span>直接发送邮件<small>不勾选时，Claude 只能写草稿，由你自己检查后发送。</small></span></label>
+<label class="check"><input type="checkbox" name="send" value="1"${checked(form.send)}><span>直接发送邮件<small>不勾选时只能写草稿，由你自己检查后发送。</small></span></label>
 <details${form.displayName ? ' open' : ''}>
 <summary>发件人名字（选填）</summary>
 <input type="text" name="display_name" id="display" aria-label="发件人名字" value="${html(form.displayName)}" maxlength="60" placeholder="对方收信时看到的名字">
@@ -75,8 +78,8 @@ ${error ? failure(error) : ''}
 <button type="submit" name="action" value="cancel" formnovalidate>取消</button>
 </div>
 </form>
-<p class="fine">授权码加密后存在 Claude 的连接凭据里，这个网站不保存授权码，也不保存邮件。想断开时，在 Claude 里断开连接，或者到 QQ 邮箱停用这个授权码。</p>
-<p class="fine">这个页面由 <b>${html(host)}</b> 提供，不是腾讯或 Anthropic 的官方页面。请确认这是你自己或你信任的人搭建的，再填写授权码。</p>
+<p class="fine">授权码加密后存在${app}的连接凭据里，这个网站不保存授权码，也不保存邮件。想断开时，在${app}里断开连接，或者到 QQ 邮箱停用这个授权码。</p>
+<p class="fine">这个页面由 <b>${html(host)}</b> 提供，不是腾讯、Anthropic 或 OpenAI 的官方页面。请确认这是你自己或你信任的人搭建的，再填写授权码。</p>
 </div></div></main>`,
     script: `
 try{document.getElementById('zone').value=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}

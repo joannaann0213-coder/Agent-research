@@ -55,13 +55,13 @@ describe('检查连接', () => {
   it('空邮箱也算连上', async () => {
     const { text, isError } = await (await open())('check_connection');
     assert.equal(isError, false);
-    assert.equal(text, 'QQ 邮箱已经连上，可以正常使用。\n\n✓ 登录：tester@qq.com\n✓ 文件夹：收件箱、已发送、草稿箱、垃圾箱、已删除都在\n✓ 收件箱：现在是空的\n- 直接发信：没有开放，Claude 只能写草稿\n\n收件箱里看不到邮件。如果用户在 QQ 邮箱里还能看到更早的，那是因为 QQ 邮箱默认只给外部软件最近 30 天的邮件：到网页版 QQ 邮箱的 POP3/IMAP/SMTP 设置里，把「收取选项」改成「全部」。');
+    assert.equal(text, 'QQ 邮箱已经连上，可以正常使用。\n\n✓ 登录：tester@qq.com\n✓ 文件夹：收件箱、已发送、草稿箱、垃圾箱、已删除都在\n✓ 收件箱：现在是空的\n- 直接发信：没有开放，只能写草稿\n\n收件箱里看不到邮件。如果用户在 QQ 邮箱里还能看到更早的，那是因为 QQ 邮箱默认只给外部软件最近 30 天的邮件：到网页版 QQ 邮箱的 POP3/IMAP/SMTP 设置里，把「收取选项」改成「全部」。');
   });
 
   it('只开放了读信：不说能写草稿，也不因为没有草稿箱就说有问题', async () => {
     env.proxy.options.rewrite = (line) => (/^\* LIST/i.test(line) ? line.replace(/"?(?:Drafts|Deleted Messages)"?$/, '"&g0l6P3ux-"') : line);
     const { text } = await (await open({ organize: false }))('check_connection');
-    assert.match(text, /^QQ 邮箱已经连上，可以正常使用。\n[\s\S]*\n- 写草稿、整理和发信：没有开放，Claude 只能读信\n/);
+    assert.match(text, /^QQ 邮箱已经连上，可以正常使用。\n[\s\S]*\n- 写草稿、整理和发信：没有开放，只能读信\n/);
   });
 
   it('逐项通过；不显示邮件内容，不改动邮箱', async () => {

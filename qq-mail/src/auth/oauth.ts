@@ -4,9 +4,9 @@ import type { Permissions } from '../mcp/server.ts';
 import type { Sealer } from './seal.ts';
 
 /**
- * 给 Claude 用的 OAuth 2.1 授权服务：动态注册 + 授权码 + PKCE，凭据不落库。
+ * 给 Claude 和 ChatGPT 用的 OAuth 2.1 授权服务：动态注册 + 授权码 + PKCE，凭据不落库。
  *
- * 跳转地址写死只允许 Claude 自己的回调和本机程序（Claude Code），
+ * 跳转地址写死只允许这两家自己的回调和本机程序（Claude Code、Codex 等），
  * 所以别的网站没法借这个授权页骗走凭据。
  */
 
@@ -16,6 +16,8 @@ const REQUEST_SECONDS = 30 * 60;
 const CODE_SECONDS = 120;
 
 const CLAUDE_CALLBACKS = new Set(['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']);
+/** ChatGPT 有两种回调：固定的一个，和每个连接各自带编号的。 */
+const CHATGPT_CALLBACK = /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[\w-]{1,200})$/;
 
 export interface Grant {
   account: MailAccount;
@@ -42,10 +44,25 @@ export class OAuthError extends Error {
   }
 }
 
-/** Claude 的回调地址，或本机程序的回调（端口每次不同，忽略端口）。 */
-export function isAllowedRedirect(uri: string): boolean {
-  if (CLAUDE_CALLBACKS.has(uri)) return true;
-  return loopbackKey(uri) !== null;
+/** 来连接的是谁。本机程序的回调认不出是哪一个（端口每次不同，忽略端口）。 */
+export type Asker = 'Claude' | 'ChatGPT' | 'local';
+
+export function askerOf(uri: string): Asker | null {
+  if (CLAUDE_CALLBACKS.has(uri)) return 'Claude';
+  if (CHATGPT_CALLBACK.test(uri)) return 'ChatGPT';
+  return loopbackKey(uri) === null ? null : 'local';
+}
+
+export const isAllowedRedirect = (uri: string): boolean => askerOf(uri) !== null;
+
+/** 报错和日志里用的短写法：不带参数。 */
+function shortUri(uri: string): string {
+  try {
+    const url = new URL(uri);
+    return `${url.protocol}//${url.host}${url.pathname}`.slice(0, 120);
+  } catch {
+    return '(unreadable)';
+  }
 }
 
 function loopbackKey(uri: string): string | null {
@@ -60,8 +77,6 @@ function loopbackKey(uri: string): string | null {
   return `${url.hostname}${url.pathname}`;
 }
 
-export const isLoopback = (uri: string): boolean => loopbackKey(uri) !== null;
-
 const sameRedirect = (registered: string, requested: string): boolean => registered === requested || (loopbackKey(registered) !== null && loopbackKey(registered) === loopbackKey(requested));
 
 interface ClientBlob {
@@ -74,8 +89,9 @@ export function registerClient(sealer: Sealer, body: unknown): Record<string, un
   if (uris.length === 0 || uris.length > 10 || !uris.every((uri) => typeof uri === 'string' && uri.length <= 300)) {
     throw new OAuthError('invalid_redirect_uri', 'redirect_uris is required');
   }
+  // 有的程序会一次登记好几个地址，只留下认识的那些（RFC 7591 允许这样改，结果里会写明留下了哪些）
   const allowed = (uris as string[]).filter(isAllowedRedirect);
-  if (allowed.length !== uris.length) throw new OAuthError('invalid_redirect_uri', 'Only Claude callback URLs and loopback addresses are allowed');
+  if (allowed.length === 0) throw new OAuthError('invalid_redirect_uri', `Only Claude and ChatGPT callback URLs and loopback addresses are allowed. Got: ${(uris as string[]).slice(0, 3).map(shortUri).join(', ')}`);
   return {
     client_id: sealer.seal('client', { r: allowed } satisfies ClientBlob, null),
     client_id_issued_at: Math.floor(Date.now() / 1000),
@@ -87,14 +103,14 @@ export function registerClient(sealer: Sealer, body: unknown): Record<string, un
   };
 }
 
-/** 检查 /authorize 的参数。client_id 和跳转地址不对时抛 OAuthError（不能跳转）；其他问题放在 failure 里，跳回去告诉 Claude。 */
+/** 检查 /authorize 的参数。client_id 和跳转地址不对时抛 OAuthError（不能跳转）；其他问题放在 failure 里，跳回去告诉对方。 */
 export function parseAuthorization(sealer: Sealer, params: URLSearchParams, origin: string): { request: AuthorizationRequest; failure: OAuthError | null } {
   const clientId = params.get('client_id') ?? '';
   const client = sealer.open<ClientBlob>('client', clientId);
-  if (!client) throw new OAuthError('invalid_client', '连接信息不对或已经失效。请回到 Claude 里删掉这个连接器，再重新添加。');
+  if (!client) throw new OAuthError('invalid_client', '连接信息不对或已经失效。请回到 Claude 或 ChatGPT 里删掉这个连接，再重新添加。');
   const redirectUri = params.get('redirect_uri') ?? (client.r.length === 1 ? client.r[0]! : '');
   if (!isAllowedRedirect(redirectUri) || !client.r.some((uri) => sameRedirect(uri, redirectUri))) {
-    throw new OAuthError('invalid_request', '跳转地址不对，已经拦下。请回到 Claude 里重新点「连接」。');
+    throw new OAuthError('invalid_request', '跳转地址不对，已经拦下。请回到 Claude 或 ChatGPT 里重新点「连接」。');
   }
   const request: AuthorizationRequest = {
     clientId,
@@ -158,7 +174,7 @@ interface TokenBlob extends GrantBlob {
   a: string;
 }
 
-/** 用户点了同意：带着一次性的授权码跳回 Claude。 */
+/** 用户点了同意：带着一次性的授权码跳回去。 */
 export function approve(sealer: Sealer, request: RequestBlob, grant: Grant): string {
   const code = sealer.seal('code', { c: request.c, u: request.u, h: request.h, a: request.a, j: randomUUID(), ...packGrant(grant) } satisfies CodeBlob, CODE_SECONDS);
   return redirectWith(request.u, { code, state: request.s, iss: request.a });
@@ -211,7 +227,7 @@ function issueTokens(sealer: Sealer, source: TokenBlob, allowed: (address: strin
   };
 }
 
-/** 检查 Claude 每次请求带来的访问凭据。 */
+/** 检查每次请求带来的访问凭据。 */
 export function readAccessToken(sealer: Sealer, header: string | null, origin: string): Grant | null {
   const token = /^Bearer\s+([\w-]+)\s*$/i.exec(header ?? '')?.[1];
   if (!token) return null;
@@ -239,6 +255,8 @@ export function authorizationServerMetadata(origin: string): Record<string, unkn
     grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none'],
     code_challenge_methods_supported: ['S256'],
+    // 长期登录一直都给，这里写明是因为有的程序看到它才会自动续期，否则一小时就掉线
+    scopes_supported: ['offline_access'],
     authorization_response_iss_parameter_supported: true,
   };
 }

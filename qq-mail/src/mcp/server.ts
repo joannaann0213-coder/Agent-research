@@ -188,7 +188,7 @@ export function createMailServer(context: ServerContext): McpServer {
 
   const cannotView = context.saveAttachment
     ? '可以用 save_attachment 存到用户电脑的「下载」文件夹。'
-    : '用户可以在 QQ 邮箱里把它下载下来，再拖进和 Claude 的对话里。';
+    : '用户可以在 QQ 邮箱里把它下载下来，再拖进对话里。';
   server.registerTool(
     'get_attachment',
     {

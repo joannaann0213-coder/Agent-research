@@ -6,9 +6,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { TEST_CODE, TEST_USER } from './dovecot.ts';
 
-/** 扮演 Claude 和坐在电脑前的用户：点「连接」、填授权页、拿到令牌、调用工具。 */
+/** 扮演 Claude（或 ChatGPT）和坐在电脑前的用户：点「连接」、填授权页、拿到令牌、调用工具。 */
 
 export const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+/** ChatGPT 的两种回调：固定的，和每个连接各自带编号的。 */
+export const CHATGPT = ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/aBc-123_xYz'];
 
 /** 和 Claude 一样的 OAuth 客户端，用 MCP 官方 SDK 实现。 */
 export class Browser implements OAuthClientProvider {
@@ -55,19 +57,19 @@ export async function submit(base: string, page: string, fields: Record<string, 
   });
 }
 
-export async function connect(base: string, fields: Record<string, string> = {}, path = '/mcp'): Promise<{ client: Client; browser: Browser }> {
-  const { browser, page } = await openConsent(`${base}${path}`);
+export async function connect(base: string, fields: Record<string, string> = {}, path = '/mcp', browser = new Browser()): Promise<{ client: Client; browser: Browser; page: string }> {
+  const { page } = await openConsent(`${base}${path}`, browser);
   const response = await submit(base, page, fields);
   const location = new URL(response.headers.get('location') ?? 'about:blank');
   assert.equal(response.status, 303);
-  assert.equal(`${location.origin}${location.pathname}`, CLAUDE);
+  assert.equal(`${location.origin}${location.pathname}`, browser.redirectUrl);
   assert.equal(location.searchParams.get('state'), 'state-123');
   assert.equal(location.searchParams.get('iss'), base);
   const transport = new StreamableHTTPClientTransport(new URL(`${base}${path}`), { authProvider: browser });
   await transport.finishAuth(location.searchParams.get('code')!);
   const client = new Client({ name: 'Claude', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${base}${path}`), { authProvider: browser }));
-  return { client, browser };
+  return { client, browser, page };
 }
 
 export const textOf = (result: unknown): string => ((result as { content: { text?: string }[] }).content ?? []).map((item) => item.text ?? '').join('\n');
