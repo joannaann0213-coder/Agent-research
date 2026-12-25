@@ -12,7 +12,7 @@ export class Reachability {
 
   check(): Promise<{ imap: boolean; smtp: boolean }> {
     if (this.cached && this.cached.until > Date.now()) return this.cached.result;
-    const { imapHost, imapPort, smtpHost, smtpPort } = this.pool.endpoints;
+    const { imapHost, imapPort, smtpHost, smtpPort } = this.pool.endpoints();
     const result = Promise.all([this.greets(imapHost, imapPort, /^\* OK/i), this.greets(smtpHost, smtpPort, /^220/)]).then(([imap, smtp]) => ({ imap, smtp }));
     this.cached = { until: Date.now() + 60_000, result };
     return result;

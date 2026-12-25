@@ -1,6 +1,7 @@
 import type { ImapFlow } from 'imapflow';
 import { MailError } from '../errors.ts';
 import { oneLine } from '../mime/text.ts';
+import { providerOf } from './client.ts';
 
 export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'trash' | 'junk' | 'archive';
 
@@ -30,15 +31,6 @@ const SPECIAL_USE: Record<string, FolderRole> = {
   '\\archive': 'archive',
 };
 
-/** QQ 邮箱固定用这些英文名，不依赖服务器标注用途。 */
-const QQ_NAMES: Record<string, FolderRole> = {
-  inbox: 'inbox',
-  'sent messages': 'sent',
-  drafts: 'drafts',
-  'deleted messages': 'trash',
-  junk: 'junk',
-};
-
 const ALIASES: Record<string, FolderRole> = {
   inbox: 'inbox', 收件箱: 'inbox', 收件夹: 'inbox',
   sent: 'sent', 'sent messages': 'sent', 'sent mail': 'sent', 'sent items': 'sent', 已发送: 'sent', 已发送邮件: 'sent', 发件箱: 'sent', 已发邮件: 'sent',
@@ -57,19 +49,21 @@ export async function listFolders(client: ImapFlow, options: { refresh?: boolean
   // 用标准的 LIST，不用早已废弃、各家实现不一的 XLIST
   client.capabilities.delete('XLIST');
   const entries = await client.list({ listOnly: true });
+  const fixed = providerOf(client).folders;
   const taken = new Set<FolderRole>();
   const folders: Folder[] = [];
   for (const byName of [true, false]) {
-    // 先认 QQ 的固定名字，再认服务器标注，免得用户自建的「Sent」抢了位置
+    // 先认这家邮箱的固定名字，再认服务器标注，免得用户自建的「Sent」抢了位置
     for (const entry of entries) {
       const flags = [...entry.flags].map((flag) => flag.toLowerCase());
       if (flags.includes('\\noselect') || flags.includes('\\nonexistent')) continue;
       if (folders.some((folder) => folder.path === entry.path)) continue;
-      const role = byName ? QQ_NAMES[entry.path.toLowerCase()] : flags.map((flag) => SPECIAL_USE[flag]).find(Boolean);
+      const role = byName ? fixed.get(entry.path.toLowerCase()) : flags.map((flag) => SPECIAL_USE[flag]).find(Boolean);
       if (byName && !role) continue;
       if (role && !taken.has(role)) {
         taken.add(role);
-        folders.push({ path: entry.path, label: ROLE_LABEL[role], role });
+        // 名字本来就是中文的照用，和用户在网页版里看到的一样
+        folders.push({ path: entry.path, label: byName && /[\u4e00-\u9fff]/.test(entry.path) ? entry.path : ROLE_LABEL[role], role });
       } else {
         folders.push({ path: entry.path, label: customLabel(entry.path, entry.delimiter || '/') });
       }

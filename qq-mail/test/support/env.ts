@@ -3,7 +3,8 @@ import { SMTPServer } from 'smtp-server';
 import type { MailEndpoints } from '../../src/constants.ts';
 import { type MailAccount, MailPool } from '../../src/mail/client.ts';
 import { createCerts, type TestCerts } from './certs.ts';
-import { createTestDir, type Dovecot, startDovecot, TEST_CODE, TEST_USER } from './dovecot.ts';
+import { createTestDir, type Dovecot, startDovecot, TEST_CODE } from './dovecot.ts';
+import { type Flavour, QQ_SERVER } from './flavours.ts';
 import { type QuirkProxy, startQuirkProxy } from './quirks.ts';
 
 export interface SentMail {
@@ -13,8 +14,10 @@ export interface SentMail {
 }
 
 export interface SmtpBehaviour {
-  /** 收下邮件后由服务器自己在「已发送」存一份（QQ 的默认行为）。 */
+  /** 收下邮件后由服务器自己在「已发送」存一份（QQ 和 163 的默认行为）。 */
   autoSave: boolean;
+  /** 先回答「收下了」，过这么多毫秒才存好那一份。 */
+  autoSaveDelayMs: number;
   /** 服务器自己存的那份，邮件编号被换掉。 */
   replaceMessageId: boolean;
   /** 收完内容后不回答、直接断线：不知道到底发出去没有。 */
@@ -34,21 +37,22 @@ export interface TestEnv {
   dovecot: Dovecot;
   sent: SentMail[];
   smtp: SmtpBehaviour;
-  /** 直接写进邮箱（不经过模拟 QQ 的代理）。返回 UID。 */
+  /** 直接写进邮箱（不经过模仿怪脾气的代理）。返回 UID。 */
   deliver(folder: string, raw: Buffer | string, options?: { date?: Date; flags?: string[] }): Promise<number>;
   /** 直连后端，用来核对真实状态。 */
   direct: ImapFlow;
   stop(): Promise<void>;
 }
 
-export async function startEnv(): Promise<TestEnv> {
+export async function startEnv(flavour: Flavour = QQ_SERVER): Promise<TestEnv> {
+  const { provider, user } = flavour;
   const { dir, remove } = createTestDir();
   const certs = createCerts(dir);
-  const dovecot = await startDovecot(dir, { [TEST_USER]: TEST_CODE, 'second@foxmail.com': 'ponmlkjihgfedcba' });
-  const proxy = await startQuirkProxy(dovecot.port, certs);
+  const dovecot = await startDovecot(dir, { [user]: TEST_CODE, 'second@foxmail.com': 'ponmlkjihgfedcba' }, flavour.folders);
+  const proxy = await startQuirkProxy(dovecot.port, certs, flavour);
 
   const direct = new ImapFlow({
-    host: '127.0.0.1', port: dovecot.port, secure: false, doSTARTTLS: false, auth: { user: TEST_USER, pass: TEST_CODE }, logger: false, disableAutoIdle: true,
+    host: '127.0.0.1', port: dovecot.port, secure: false, doSTARTTLS: false, auth: { user, pass: TEST_CODE }, logger: false, disableAutoIdle: true,
   });
   direct.on('error', () => {});
   try {
@@ -69,7 +73,7 @@ export async function startEnv(): Promise<TestEnv> {
   };
 
   const sent: SentMail[] = [];
-  const smtp: SmtpBehaviour = { autoSave: false, replaceMessageId: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null };
+  const smtp: SmtpBehaviour = { autoSave: false, autoSaveDelayMs: 0, replaceMessageId: false, hangUpAfterData: false, rejectData: null, rejectRecipient: null };
   const server = new SMTPServer({
     secure: true,
     cert: certs.cert,
@@ -77,12 +81,8 @@ export async function startEnv(): Promise<TestEnv> {
     authMethods: ['LOGIN', 'PLAIN'],
     logger: false,
     onAuth(auth, _session, callback) {
-      if (auth.username === TEST_USER && auth.password === TEST_CODE) callback(null, { user: auth.username });
-      else {
-        const error = new Error('Login fail. Account is abnormal, service is not open, password is incorrect, login frequency limited, or system is busy.') as Error & { responseCode: number };
-        error.responseCode = 535;
-        callback(error);
-      }
+      if (auth.username === user && auth.password === TEST_CODE) callback(null, { user: auth.username });
+      else callback(Object.assign(new Error(flavour.smtpLoginFailed.text), { responseCode: flavour.smtpLoginFailed.code }));
     },
     onRcptTo(address, _session, callback) {
       if (smtp.rejectRecipient && address.address === smtp.rejectRecipient) {
@@ -110,7 +110,11 @@ export async function startEnv(): Promise<TestEnv> {
         if (!smtp.autoSave) callback(null, 'OK: queued as.');
         else {
           const copy = smtp.replaceMessageId ? Buffer.from(raw.toString('latin1').replace(/^Message-ID: .*$/im, 'Message-ID: <tencent_1@qq.com>'), 'latin1') : raw;
-          void deliver('Sent Messages', copy, { flags: ['\\Seen'] }).then(() => callback(null, 'OK: queued as.'));
+          const save = (): Promise<unknown> => deliver(flavour.sent, copy, { flags: ['\\Seen'] });
+          if (smtp.autoSaveDelayMs > 0) {
+            setTimeout(() => void save(), smtp.autoSaveDelayMs);
+            callback(null, 'OK: queued as.');
+          } else void save().then(() => callback(null, 'OK: queued as.'));
         }
       });
     },
@@ -125,9 +129,9 @@ export async function startEnv(): Promise<TestEnv> {
     smtpHost: 'localhost',
     smtpPort: typeof address === 'object' && address ? address.port : 0,
   };
-  const pool = new MailPool({ endpoints, tls: { ca: certs.ca } });
+  const pool = new MailPool({ provider, endpoints, tls: { ca: certs.ca } });
   return {
-    account: { address: TEST_USER, authCode: TEST_CODE, displayName: '测试用户', timeZone: 'Asia/Shanghai' },
+    account: { address: user, authCode: TEST_CODE, displayName: '测试用户', timeZone: 'Asia/Shanghai' },
     certs, endpoints, pool, proxy, dovecot, sent, smtp, deliver, direct,
     stop: async () => {
       await pool.close();

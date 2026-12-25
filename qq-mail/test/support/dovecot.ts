@@ -11,6 +11,7 @@ export interface Dovecot {
 
 /** 测试用的邮箱账号。授权码是假的。 */
 export const TEST_USER = 'tester@qq.com';
+export const TEST_USER_163 = 'tester@163.com';
 export const TEST_CODE = 'abcdefghijklmnop';
 
 /** 测试数据放在项目的 test/.tmp 里（已加入 .gitignore），用完删除。邮件进程以 nobody 运行，所以路径要能访问到。 */
@@ -34,10 +35,10 @@ export async function freePort(): Promise<number> {
 }
 
 /**
- * 在临时目录里启动一个真实的 IMAP 服务器（明文，只监听本机；外面再套一层模拟 QQ 的 TLS 代理）。
+ * 在临时目录里启动一个真实的 IMAP 服务器（明文，只监听本机；外面再套一层模仿真实邮箱的 TLS 代理）。
  * 需要以 root 运行，适合容器和 CI。
  */
-export async function startDovecot(dir: string, users: Record<string, string>): Promise<Dovecot> {
+export async function startDovecot(dir: string, users: Record<string, string>, folders: { name: string; use?: string }[]): Promise<Dovecot> {
   const port = await freePort();
   const home = join(dir, 'mail');
   mkdirSync(home, { recursive: true });
@@ -67,19 +68,7 @@ default_internal_group = root
 namespace inbox {
   inbox = yes
   separator = /
-  mailbox "Sent Messages" {
-    auto = subscribe
-  }
-  mailbox Drafts {
-    auto = subscribe
-  }
-  mailbox "Deleted Messages" {
-    auto = subscribe
-  }
-  mailbox Junk {
-    auto = subscribe
-  }
-}
+${folders.map(({ name, use }) => `  mailbox "${name}" {\n    auto = subscribe\n${use ? `    special_use = ${use}\n` : ''}  }\n`).join('')}}
 passdb {
   driver = passwd-file
   args = ${dir}/users

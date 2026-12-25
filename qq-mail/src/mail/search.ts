@@ -5,7 +5,7 @@ import { type Headers, headerAddresses, headerText, type MailAddress, parseHeade
 import { describeLayout, isEmptyLayout, type MessageLayout } from '../mime/structure.ts';
 import { foldForMatch, oneLine, splitHistory, truncate } from '../mime/text.ts';
 import { fetchParts, hasHeaders, messageDate, type PartRequest, renderSection } from './body.ts';
-import { openFolder } from './client.ts';
+import { openFolder, providerOf } from './client.ts';
 import { type Folder, folderByPath, listFolders, resolveFolder, searchableFolders } from './folders.ts';
 import { encodeId, validityOf } from './ids.ts';
 import { parseDate } from './time.ts';
@@ -472,7 +472,7 @@ async function describe(client: ImapFlow, picked: { scan: FolderScan; found: Fou
   return picked.map(({ scan, found }) => {
     const flags = found.message.flags ?? new Set<string>();
     return {
-      id: encodeId({ folder: scan.folder.path, uidValidity: scan.validity, uid: found.message.uid }),
+      id: encodeId({ folder: scan.folder.path, uidValidity: scan.validity, uid: found.message.uid }, providerOf(client)),
       folder: scan.folder,
       date: found.date,
       subject: oneLine(headerText(found.headers, 'subject')),

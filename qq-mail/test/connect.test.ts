@@ -8,16 +8,18 @@ import { ZipReader } from '../src/mime/zip.ts';
 import { Browser, CHATGPT, CLAUDE, connect, hidden, openConsent, submit, textOf } from './support/claude.ts';
 import { TEST_CODE } from './support/dovecot.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
+import { NETEASE_SERVER } from './support/flavours.ts';
 import { sample } from './support/messages.ts';
 
-const SETTINGS = { QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: 'tester@qq.com, 10001' };
+const SETTINGS = { QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: 'tester@qq.com, 10001, tester@163.com' };
 
 let env: TestEnv;
+let netease: TestEnv;
 const running: { app: App; server: Server }[] = [];
 
 /** 启动一个连着测试邮箱的云端服务，返回网址。 */
 async function start(settings: NodeJS.ProcessEnv = SETTINGS): Promise<string> {
-  const app = createApp({ env: settings, pool: env.pool });
+  const app = createApp({ env: settings, pools: [env.pool, netease.pool] });
   const server = createNodeServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   running.push({ app, server });
@@ -28,12 +30,13 @@ async function start(settings: NodeJS.ProcessEnv = SETTINGS): Promise<string> {
 const warning = (page: string): string => (/role="alert">(.*?)<\/div>/s.exec(page)?.[1] ?? '').replace(/<[^>]+>/g, ' ');
 
 before(async () => {
-  env = await startEnv();
+  [env, netease] = await Promise.all([startEnv(), startEnv(NETEASE_SERVER)]);
   await env.deliver('INBOX', sample({ from: '老板 <boss@corp.example>', subject: '明天开会', text: '上午十点，带上报表。' }));
+  await netease.deliver('INBOX', sample({ from: '老周 <zhou@163.com>', to: 'tester@163.com', subject: '装修方案', text: '图纸在附件里。' }));
 });
 after(async () => {
   for (const { server } of running) server.close(), server.closeAllConnections();
-  await env.stop();
+  await Promise.all([env.stop(), netease.stop()]);
 });
 
 describe('在 Claude 里点「连接」', () => {
@@ -193,6 +196,105 @@ describe('在 ChatGPT 里点「连接」', () => {
     const refresh = { grant_type: 'refresh_token', refresh_token: good.body.refresh_token! };
     assert.equal((await token({ ...refresh, client_id })).status, 401);
     assert.equal((await token(refresh, `${client_id}:${secret.client_secret}`)).status, 200);
+  });
+});
+
+/** 同一个网站里还有一个 163 邮箱的连接器，在 /163 下面。 */
+describe('163 邮箱', () => {
+  let site = '';
+  let base = '';
+  before(async () => {
+    site = await start();
+    base = `${site}/163`;
+  });
+  const ping = async (url: string, token: string): Promise<number> =>
+    (await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' })).status;
+
+  for (const [from, callback] of [['ChatGPT', CHATGPT[0]!], ['Claude', CLAUDE], ['Codex 这样的本机程序', 'http://127.0.0.1:41234/callback']] as const) {
+    it(`在 ${from} 里连接：从头走到读信`, async () => {
+      const { client, page } = await connect(base, { send: '1' }, '/mcp', new Browser(callback));
+      assert.match(page, /<html lang="zh-CN" class="green">/);
+      assert.match(page, /连接 163 邮箱/);
+      assert.match(page, /不是网易、Anthropic 或 OpenAI 的官方页面/);
+      assert.match(page, /action="\/163\/authorize"/);
+      assert.doesNotMatch(page, /QQ (?:邮箱|号|密码|Mail)|腾讯|mail\.qq\.com/);
+      assert.deepEqual([client.getServerVersion()?.name, client.getServerVersion()?.title, client.getServerVersion()?.icons?.[0]?.src], ['163-mail', '163 邮箱', `${base}/icon.png`]);
+      assert.match(textOf(await client.callTool({ name: 'search_messages', arguments: { query: '装修' } })), /1\. 装修方案 {2}\[未读\]/);
+      assert.match(textOf(await client.callTool({ name: 'check_connection', arguments: {} })), /^163 邮箱已经连上，可以正常使用。/);
+      await client.close();
+    });
+  }
+
+  it('没有凭据时，说明去哪里登录；几种找法都找得到', async () => {
+    const read = async (path: string): Promise<Record<string, unknown>> => {
+      const response = await fetch(`${site}${path}`);
+      assert.equal(response.status, 200, path);
+      return (await response.json()) as Record<string, unknown>;
+    };
+    const response = await fetch(`${base}/mcp`, { method: 'POST', body: '{}' });
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('www-authenticate'), `Bearer resource_metadata="${site}/.well-known/oauth-protected-resource/163/mcp"`);
+    for (const path of ['/.well-known/oauth-protected-resource/163/mcp', '/163/.well-known/oauth-protected-resource/mcp']) {
+      const { resource, authorization_servers } = await read(path);
+      assert.deepEqual([resource, authorization_servers], [`${base}/mcp`, [base]], path);
+    }
+    for (const path of ['/.well-known/oauth-authorization-server/163', '/163/.well-known/oauth-authorization-server', '/.well-known/openid-configuration/163', '/163/.well-known/openid-configuration', '/.well-known/oauth-authorization-server/163/mcp']) {
+      const { issuer, authorization_endpoint, token_endpoint, registration_endpoint } = await read(path);
+      assert.deepEqual([issuer, authorization_endpoint, token_endpoint, registration_endpoint], [base, `${base}/authorize`, `${base}/token`, `${base}/register`], path);
+    }
+    // QQ 邮箱那一份还和以前一样
+    assert.equal((await read('/.well-known/oauth-authorization-server')).issuer, site);
+    assert.equal((await read('/.well-known/oauth-protected-resource/mcp')).resource, `${site}/mcp`);
+  });
+
+  it('两个邮箱可以同时连着，凭据不能混用', async () => {
+    const [qq, mail163] = [await connect(site), await connect(base)];
+    const [qqToken, token163] = [qq.browser.saved!.access_token, mail163.browser.saved!.access_token];
+    assert.deepEqual([await ping(`${site}/mcp`, qqToken), await ping(`${base}/mcp`, token163)], [200, 200]);
+    assert.deepEqual([await ping(`${base}/mcp`, qqToken), await ping(`${site}/mcp`, token163)], [401, 401]);
+    assert.match(textOf(await qq.client.callTool({ name: 'list_folders', arguments: {} })), /邮箱：tester@qq\.com/);
+    assert.match(textOf(await mail163.client.callTool({ name: 'list_folders', arguments: {} })), /邮箱：tester@163\.com/);
+    await Promise.all([qq.client.close(), mail163.client.close()]);
+  });
+
+  it('填错时说的是 163 邮箱；QQ 邮箱的地址不会拿去登录', async () => {
+    const { page } = await openConsent(`${base}/mcp`);
+    const logins = [env.proxy.logins, netease.proxy.logins];
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ address: 'tester@qq.com' }, /这是 QQ 邮箱的地址，这里只能连接 163 邮箱/],
+      [{ address: '12345678@163.com' }, /不在允许名单里/],
+      [{ auth_code: '我的密码!' }, /在 163 邮箱设置里生成，不是邮箱密码/],
+    ];
+    for (const [fields, expected] of cases) assert.match(warning(await (await submit(base, page, fields)).text()), expected);
+    assert.deepEqual([env.proxy.logins, netease.proxy.logins], logins);
+    const wrong = warning(await (await submit(base, page, { auth_code: 'Wrong2wrong3wron' })).text());
+    assert.match(wrong, /163 邮箱没有接受这个邮箱和授权码[\s\S]*「IMAP\/SMTP服务」要保持开启[\s\S]*半年[\s\S]*163 邮箱返回的原话[\s\S]*Login error/);
+    assert.doesNotMatch(wrong, /QQ/);
+  });
+
+  it('从哪个邮箱的授权页打开，就只能在那一页提交', async () => {
+    const [qq, mail163] = [await openConsent(`${site}/mcp`), await openConsent(`${base}/mcp`)];
+    assert.match(await (await submit(base, qq.page, {})).text(), /页面过期了/);
+    assert.match(await (await submit(site, mail163.page, {})).text(), /页面过期了/);
+    // 换凭据时也要对得上
+    const code = new URL((await submit(base, mail163.page, {})).headers.get('location')!).searchParams.get('code')!;
+    const exchange = await fetch(`${base}/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: mail163.browser.info!.client_id, redirect_uri: CLAUDE, code_verifier: mail163.browser.verifier, resource: `${site}/mcp` }) });
+    assert.deepEqual([exchange.status, ((await exchange.json()) as { error: string }).error], [400, 'invalid_target']);
+  });
+
+  it('首页：两个邮箱能来回切换，各有各的地址和图标', async () => {
+    const [qq, mail163] = await Promise.all([site, base].map(async (url) => (await fetch(url)).text()));
+    assert.ok(mail163!.includes(`id="url">${base}/mcp<`) && qq!.includes(`id="url">${site}/mcp<`));
+    assert.match(mail163!, /<a href="\/">QQ 邮箱<\/a><a href="\/163" aria-current="page">163 邮箱<\/a>/);
+    assert.match(qq!, /<a href="\/" aria-current="page">QQ 邮箱<\/a><a href="\/163">163 邮箱<\/a>/);
+    assert.match(mail163!, /收信服务器 [\s\S]*fetch\('\/163\/status'\)/);
+    assert.deepEqual([/plugin\.zip/.test(mail163!), /plugin\.zip/.test(qq!)], [false, true]);
+    assert.equal((await fetch(`${base}/plugin.zip`)).status, 404);
+    assert.deepEqual(await (await fetch(`${base}/status`)).json(), { ready: true, imap: true, smtp: true });
+    const icons = await Promise.all([site, base].map(async (url) => Buffer.from(await (await fetch(`${url}/icon.png`)).arrayBuffer())));
+    assert.ok(icons.every((icon) => icon.subarray(1, 4).toString() === 'PNG') && !icons[0]!.equals(icons[1]!));
+    // 只是开头像的不算
+    for (const path of ['/1634', '/163x/mcp', '/mcp/163', '/.well-known/163']) assert.equal((await fetch(`${site}${path}`)).status, 404, path);
   });
 });
 

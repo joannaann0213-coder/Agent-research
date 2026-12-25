@@ -1,10 +1,11 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { ImapFlow } from 'imapflow';
 import { MailError } from '../errors.ts';
 import { buildRaw, newMessageId, type OutgoingMessage } from '../mime/compose.ts';
 import { headerAddresses, headerText, type MailAddress, parseHeaders, parseMessageIds } from '../mime/headers.ts';
 import { draftRecipients, isValidAddress } from '../mime/recipients.ts';
 import { oneLine } from '../mime/text.ts';
-import { type MailAccount, type MailPool, openFolder } from './client.ts';
+import { type MailAccount, type MailPool, openFolder, providerOf } from './client.ts';
 import { type Folder, folderByRole } from './folders.ts';
 import { decodeId, type MessageRef, messageGone, openMessageFolder } from './ids.ts';
 import { deliver } from './smtp.ts';
@@ -27,11 +28,11 @@ const SEND_WINDOW_MS = 10 * 60_000;
 const SEND_MAX = 20;
 const recentSends = new Map<string, { time: number; messageId: string }[]>();
 
-/** 防止失控的自动化连续发信。QQ 自己也会限制，触发后账号可能暂时不能发信。 */
+/** 防止失控的自动化连续发信。邮箱自己也会限制，触发后账号可能暂时不能发信。 */
 function checkSendRate(address: string, messageId: string): void {
   const now = Date.now();
   const recent = (recentSends.get(address) ?? []).filter(({ time }) => now - time < SEND_WINDOW_MS);
-  if (recent.length >= SEND_MAX) throw new MailError('rejected', `10 分钟内最多发 ${SEND_MAX} 封，先歇一会儿。短时间大量发信可能会被 QQ 限制账号。`);
+  if (recent.length >= SEND_MAX) throw new MailError('rejected', `10 分钟内最多发 ${SEND_MAX} 封，先歇一会儿。短时间大量发信，账号可能会被限制。`);
   if (recentSends.size > 5000) recentSends.clear();
   recentSends.set(address, [...recent, { time: now, messageId }]);
 }
@@ -56,7 +57,7 @@ export async function sendNew(pool: MailPool, account: MailAccount, request: Com
 }
 
 export async function sendDraft(pool: MailPool, account: MailAccount, id: string): Promise<SendResult> {
-  const ref = decodeId(id);
+  const ref = decodeId(id, pool.provider);
   const source = await pool.run(account, { readOnly: true }, async (client) => {
     await requireDraft(client, ref, await folderByRole(client, 'drafts'));
     await openMessageFolder(client, ref, { readOnly: true });
@@ -104,12 +105,18 @@ type SentMail = Pick<OutgoingMessage, 'to' | 'cc' | 'subject' | 'messageId'>;
 
 /**
  * 确保「已发送」里有这封信。QQ 邮箱通常会自己存一份，这时再存会被拒绝
- * （Mail has saved by smtp!），那其实是好事。自己存的这份带着密送名单，方便以后查。
+ * （Mail has saved by smtp!），那其实是好事。163 也会自己存，但可能晚几秒才出现，而且不会拒绝，
+ * 所以要多看几次再决定，免得存成两份。自己存的这份带着密送名单，方便以后查。
  */
 async function ensureSentCopy(client: ImapFlow, self: string, mail: SentMail, full: Buffer): Promise<SentCopy> {
   const folder = await folderByRole(client, 'sent');
   if (!folder) return 'missing';
-  const found = await findSentCopy(client, folder, self, mail);
+  let found = await findSentCopy(client, folder, self, mail);
+  for (const wait of providerOf(client).sentCopyWaits) {
+    if (found !== 'missing') break;
+    await sleep(wait);
+    found = await findSentCopy(client, folder, self, mail);
+  }
   if (found !== 'missing') return found;
   try {
     await appendMessage(client, folder, full, ['\\Seen'], mail.messageId);

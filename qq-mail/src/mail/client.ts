@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { ConnectionOptions } from 'node:tls';
 import { ImapFlow, type MailboxObject } from 'imapflow';
-import { LIMITS, type MailEndpoints, SERVER_NAME, VERSION } from '../constants.ts';
+import { LIMITS, type MailEndpoints, VERSION } from '../constants.ts';
 import { cleanServerText, errorTag, MailError } from '../errors.ts';
+import { type Provider, QQ } from '../providers.ts';
 
 /** 一个已经授权的邮箱。授权码只在内存里用，不写日志、不落盘。 */
 export interface MailAccount {
@@ -20,7 +21,7 @@ const HEALTH_CHECK_TIMEOUT_MS = 4_000;
 const WAIT_FOR_CONNECTION_MS = 20_000;
 /** 很快就断开的才换一个连接重来。等了很久才断的，再等一遍就超过 Claude 愿意等的时间了。 */
 const RETRY_WITHIN_MS = 15_000;
-/** 登录失败后短时间内不再用同一个授权码去试，免得账号被 QQ 限制登录。 */
+/** 登录失败后短时间内不再用同一个授权码去试，免得账号被限制登录。 */
 const AUTH_FAILURE_MEMORY_MS = 30_000;
 
 interface Entry {
@@ -37,7 +38,9 @@ interface Slot {
 }
 
 export interface PoolOptions {
-  endpoints: MailEndpoints;
+  provider: Provider;
+  /** 换掉官方的服务器地址，只给部署者和测试用。 */
+  endpoints?: Partial<MailEndpoints>;
   tls?: ConnectionOptions;
   /** 连不上服务器时给用户的建议。默认是检查网络。 */
   networkAdvice?: string;
@@ -45,22 +48,37 @@ export interface PoolOptions {
 
 const CHECK_NETWORK = '请检查网络，稍后再试。';
 
+const providers = new WeakMap<ImapFlow, Provider>();
+
+/** 这个连接通往哪一家的邮箱。测试里自己建的连接没有登记，都当作 QQ 邮箱。 */
+export const providerOf = (client: ImapFlow): Provider => providers.get(client) ?? QQ;
+
 /**
- * IMAP 连接池。QQ 邮箱会限制频繁登录，所以同一个邮箱的连续操作共用连接；
+ * 一家邮箱的 IMAP 连接池。邮箱会限制频繁登录，所以同一个账号的连续操作共用连接；
  * 每个连接同一时间只给一次调用使用。
  */
 export class MailPool {
-  readonly endpoints: MailEndpoints;
+  readonly provider: Provider;
   readonly tls: ConnectionOptions | undefined;
   readonly networkAdvice: string;
+  private readonly overrides: Partial<MailEndpoints>;
   private readonly slots = new Map<string, Slot>();
   private readonly failures = new Map<string, { error: MailError; until: number }>();
   private total = 0;
 
   constructor(options: PoolOptions) {
-    this.endpoints = options.endpoints;
+    this.provider = options.provider;
+    this.overrides = options.endpoints ?? {};
     this.tls = options.tls;
     this.networkAdvice = options.networkAdvice ?? CHECK_NETWORK;
+  }
+
+  /** 这个地址用哪台服务器；不写地址就是默认后缀的。只从官方名单里查，不拿外面来的内容拼，免得把授权码发去别处。 */
+  endpoints(address?: string): MailEndpoints {
+    const { servers, onlyThese } = this.provider;
+    const official = address === undefined ? [...servers.values()][0] : servers.get(address.slice(address.lastIndexOf('@') + 1));
+    if (!official) throw new MailError('invalid_input', onlyThese);
+    return { imapHost: official.imap, imapPort: 993, smtpHost: official.smtp, smtpPort: 465, ...this.overrides };
   }
 
   /**
@@ -78,20 +96,26 @@ export class MailPool {
       } catch (error) {
         if (entry.client.usable && !isConnectionLost(error)) {
           this.release(entry);
-          throw toMailError(error);
+          throw toMailError(error, this);
         }
         this.discard(entry);
         if (options.readOnly && reused && isConnectionLost(error) && Date.now() - started < RETRY_WITHIN_MS) continue;
-        throw toMailError(error);
+        throw toMailError(error, this);
       }
     }
   }
 
-  /** 授权页用：新建连接登录一次，确认授权码有效。 */
+  /** 授权页用：新建连接登录一次，确认授权码有效。163 可能放行登录却不让打开收件箱，所以要打开试试。 */
   async verify(account: MailAccount): Promise<void> {
     const client = await this.connect(account);
     this.failures.delete(keyOf(account));
-    await quietLogout(client);
+    try {
+      await openFolder(client, 'INBOX', { readOnly: true });
+    } catch (error) {
+      throw toMailError(error, this);
+    } finally {
+      await quietLogout(client);
+    }
   }
 
   /** 关闭所有空闲连接（进程退出时）。 */
@@ -153,14 +177,14 @@ export class MailPool {
   }
 
   private async connect(account: MailAccount): Promise<ImapFlow> {
-    const { imapHost, imapPort } = this.endpoints;
+    const { imapHost, imapPort } = this.endpoints(account.address);
     const client = new ImapFlow({
       host: imapHost,
       port: imapPort,
       secure: true,
-      // QQ 邮箱不支持 AUTHENTICATE 命令，明确使用 LOGIN
+      // QQ 和 163 都不支持 AUTHENTICATE 命令，明确使用 LOGIN
       auth: { user: account.address, pass: account.authCode, loginMethod: 'LOGIN' },
-      clientInfo: { name: SERVER_NAME, version: VERSION, vendor: false, 'support-url': false },
+      clientInfo: { name: this.provider.id, version: VERSION, vendor: false, 'support-url': false },
       logger: false,
       disableAutoIdle: true,
       disableCompression: true,
@@ -172,14 +196,16 @@ export class MailPool {
       maxResponseSize: Math.ceil(LIMITS.saveMaxBytes * 1.6),
       ...(this.tls ? { tls: this.tls } : {}),
     });
+    providers.set(client, this.provider);
     // 不监听的话，空闲连接被服务器断开会让整个进程崩溃
     client.on('error', () => {});
     try {
       await client.connect();
+      if (this.provider.identifyAfterLogin) await identify(client);
       return client;
     } catch (error) {
       client.close();
-      const mapped = toMailError(error, this.networkAdvice);
+      const mapped = toMailError(error, this);
       if (mapped.code === 'auth_failed') {
         if (this.failures.size > 1000) this.failures.clear();
         this.failures.set(keyOf(account), { error: mapped, until: Date.now() + AUTH_FAILURE_MEMORY_MS });
@@ -239,6 +265,14 @@ export class MailPool {
     slot?.idle.splice(slot.idle.indexOf(oldest), 1);
     this.discard(oldest);
   }
+}
+
+/**
+ * 再报一次自己是什么程序（ID 命令）。163 要在登录以后收到它，才让打开文件夹，不然回答「Unsafe Login」；
+ * 邮件库只在登录前报一次。这个入口没有写进它的类型说明里，升级时要留意。
+ */
+async function identify(client: ImapFlow): Promise<void> {
+  await (client as unknown as { run: (command: 'ID', info: ImapFlow['clientInfo']) => Promise<unknown> }).run('ID', client.clientInfo);
 }
 
 function keyOf(account: MailAccount): string {
@@ -325,14 +359,17 @@ function isConnectionLost(error: unknown): boolean {
 }
 
 /** 把底层错误翻译成用户看得懂、知道下一步该做什么的说法。 */
-export function toMailError(error: unknown, networkAdvice = CHECK_NETWORK): MailError {
+export function toMailError(error: unknown, { provider = QQ, networkAdvice = CHECK_NETWORK }: { provider?: Provider; networkAdvice?: string } = {}): MailError {
   if (error instanceof MailError) return error;
   const details = (error ?? {}) as ServerError;
   const code = details.code ?? '';
   // 没说原因的回答只有编号和「NO」，去掉以后就是空的
   const bare = typeof details.response === 'string' ? details.response.replace(/^\S+ (?:NO|BAD)\b/, '') : '';
   const serverText = cleanServerText(details.responseText ?? bare);
-  if (details.authenticationFailed) return authFailed(serverText, error);
+  if (details.authenticationFailed) return authFailed(provider, serverText, error);
+  if (/unsafe login/i.test(serverText)) {
+    return new MailError('rejected', `${provider.name}觉得这次登录不安全，没有放行。请用手机 App 或网页登录一次这个邮箱，看看有没有安全提醒，过一会儿再试。（服务器返回：${serverText}）`, { cause: error, serverText });
+  }
   if (details.mailboxMissing) return new MailError('folder_not_found', '找不到这个文件夹，可能已经改名或删除。', { cause: error });
   if (code.startsWith('CERT_') || code.includes('CERT') || details.tlsFailed) {
     return new MailError('unreachable', `和邮件服务器建立加密连接失败（${cleanServerText(code || 'TLS', 60)}）。请检查网络、代理或杀毒软件的设置。`, { cause: error });
@@ -350,11 +387,6 @@ export function toMailError(error: unknown, networkAdvice = CHECK_NETWORK): Mail
   return new MailError('mail_error', `这个操作没有完成，请再试一次。如果一直这样，请把这个代号告诉开发者：${VERSION} ${errorTag(error)}`, { cause: error });
 }
 
-export function authFailed(serverText: string, cause?: unknown): MailError {
-  return new MailError(
-    'auth_failed',
-    '登录 QQ 邮箱失败。常见原因：授权码不对或已经失效（改过 QQ 密码后旧授权码会作废）；邮箱设置里没有开启 IMAP/SMTP 服务；短时间内登录太频繁；从境外网络登录被拦下（比如开着 VPN）。' +
-      `请到网页版 QQ 邮箱「设置 → 账号与安全」检查，必要时重新生成授权码。${serverText ? `（服务器返回：${serverText}）` : ''}`,
-    { cause, serverText },
-  );
+export function authFailed(provider: Provider, serverText: string, cause?: unknown): MailError {
+  return new MailError('auth_failed', `${provider.loginFailed}${serverText ? `（服务器返回：${serverText}）` : ''}`, { cause, serverText });
 }

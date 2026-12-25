@@ -29,8 +29,8 @@ export interface AuthorizationRequest {
   redirectUri: string;
   state: string;
   codeChallenge: string;
-  /** 这个服务的网址。凭据只能在签发它的网址上用。 */
-  origin: string;
+  /** 这个连接器的网址：QQ 邮箱是网站首页，163 邮箱在后面多一段 /163。凭据只能在签发它的那一个上用。 */
+  base: string;
 }
 
 export class OAuthError extends Error {
@@ -116,7 +116,7 @@ export function registerClient(sealer: Sealer, body: unknown): Record<string, un
 }
 
 /** 检查 /authorize 的参数。client_id 和跳转地址不对时抛 OAuthError（不能跳转）；其他问题放在 failure 里，跳回去告诉对方。 */
-export function parseAuthorization(sealer: Sealer, params: URLSearchParams, origin: string): { request: AuthorizationRequest; failure: OAuthError | null } {
+export function parseAuthorization(sealer: Sealer, params: URLSearchParams, base: string): { request: AuthorizationRequest; failure: OAuthError | null } {
   const clientId = params.get('client_id') ?? '';
   const client = sealer.open<ClientBlob>('client', clientId);
   if (!client) throw new OAuthError('invalid_client', '连接信息不对或已经失效。请回到 Claude 或 ChatGPT 里删掉这个连接，再重新添加。');
@@ -129,18 +129,18 @@ export function parseAuthorization(sealer: Sealer, params: URLSearchParams, orig
     redirectUri,
     state: params.get('state') ?? '',
     codeChallenge: params.get('code_challenge') ?? '',
-    origin,
+    base,
   };
   let failure: OAuthError | null = null;
   if (params.get('response_type') !== 'code') failure = new OAuthError('unsupported_response_type', 'response_type must be code');
   else if (!/^[\w-]{43}$/.test(request.codeChallenge) || params.get('code_challenge_method') !== 'S256') failure = new OAuthError('invalid_request', 'PKCE with S256 is required');
-  else if (!isOurResource(params.get('resource'), origin)) failure = new OAuthError('invalid_target', 'Unknown resource');
+  else if (!isOurResource(params.get('resource'), base)) failure = new OAuthError('invalid_target', 'Unknown resource');
   return { request, failure };
 }
 
 /** 连接地址可以是 /mcp，也可以是网站首页（有人会漏掉后面的 /mcp）。 */
-function isOurResource(value: string | null, origin: string): boolean {
-  return !value || [origin, `${origin}/mcp`].includes(value.replace(/\/$/, ''));
+function isOurResource(value: string | null, base: string): boolean {
+  return !value || [base, `${base}/mcp`].includes(value.replace(/\/$/, ''));
 }
 
 interface RequestBlob {
@@ -153,7 +153,7 @@ interface RequestBlob {
 
 /** 授权页表单里带着的隐藏信息，用户和网页脚本都改不了。 */
 export function sealRequest(sealer: Sealer, request: AuthorizationRequest): string {
-  return sealer.seal('request', { c: digest(request.clientId), u: request.redirectUri, s: request.state, h: request.codeChallenge, a: request.origin } satisfies RequestBlob, REQUEST_SECONDS);
+  return sealer.seal('request', { c: digest(request.clientId), u: request.redirectUri, s: request.state, h: request.codeChallenge, a: request.base } satisfies RequestBlob, REQUEST_SECONDS);
 }
 
 export function openRequest(sealer: Sealer, sealed: unknown): RequestBlob | null {
@@ -251,11 +251,11 @@ function issueTokens(sealer: Sealer, source: TokenBlob, allowed: (address: strin
 }
 
 /** 检查每次请求带来的访问凭据。 */
-export function readAccessToken(sealer: Sealer, header: string | null, origin: string): Grant | null {
+export function readAccessToken(sealer: Sealer, header: string | null, base: string): Grant | null {
   const token = /^Bearer\s+([\w-]+)\s*$/i.exec(header ?? '')?.[1];
   if (!token) return null;
   const blob = sealer.open<TokenBlob>('access', token);
-  return blob && blob.a === origin ? unpackGrant(blob) : null;
+  return blob && blob.a === base ? unpackGrant(blob) : null;
 }
 
 function verifyPkce(verifier: string, challenge: string): boolean {
@@ -267,12 +267,12 @@ function verifyPkce(verifier: string, challenge: string): boolean {
 
 const digest = (value: string): string => createHash('sha256').update(value).digest('base64url').slice(0, 22);
 
-export function authorizationServerMetadata(origin: string): Record<string, unknown> {
+export function authorizationServerMetadata(base: string): Record<string, unknown> {
   return {
-    issuer: origin,
-    authorization_endpoint: `${origin}/authorize`,
-    token_endpoint: `${origin}/token`,
-    registration_endpoint: `${origin}/register`,
+    issuer: base,
+    authorization_endpoint: `${base}/authorize`,
+    token_endpoint: `${base}/token`,
+    registration_endpoint: `${base}/register`,
     response_types_supported: ['code'],
     response_modes_supported: ['query'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -284,6 +284,6 @@ export function authorizationServerMetadata(origin: string): Record<string, unkn
   };
 }
 
-export function protectedResourceMetadata(origin: string, path: '' | '/mcp', name: string): Record<string, unknown> {
-  return { resource: `${origin}${path}`, resource_name: name, authorization_servers: [origin], bearer_methods_supported: ['header'] };
+export function protectedResourceMetadata(base: string, path: '' | '/mcp', name: string): Record<string, unknown> {
+  return { resource: `${base}${path}`, resource_name: name, authorization_servers: [base], bearer_methods_supported: ['header'] };
 }

@@ -1,11 +1,5 @@
 /** 版本号：打包时会写进插件清单、桌面扩展清单和 MCP 服务信息。 */
-export const VERSION = '0.3.1';
-
-export const SERVER_NAME = 'qq-mail';
-export const DISPLAY_NAME = 'QQ 邮箱';
-
-/** 可以用 imap.qq.com / smtp.qq.com 登录的个人邮箱后缀。 */
-export const PERSONAL_DOMAINS = ['qq.com', 'vip.qq.com', 'foxmail.com'];
+export const VERSION = '0.4.0';
 
 export interface MailEndpoints {
   imapHost: string;
@@ -15,21 +9,20 @@ export interface MailEndpoints {
 }
 
 /**
- * 邮件服务器地址。默认就是 QQ 邮箱官方地址；环境变量只给部署者和测试用，
+ * 换掉邮件服务器的地址，只给部署者和测试用。平时用 providers.ts 里的官方地址。
  * 任何来自网页或工具调用的输入都不能改变它（否则服务器会变成任意地址的跳板）。
  */
-export function endpointsFromEnv(env: NodeJS.ProcessEnv = process.env): MailEndpoints {
-  return {
-    imapHost: env.QQMAIL_IMAP_HOST || 'imap.qq.com',
-    imapPort: toPort(env.QQMAIL_IMAP_PORT, 993),
-    smtpHost: env.QQMAIL_SMTP_HOST || 'smtp.qq.com',
-    smtpPort: toPort(env.QQMAIL_SMTP_PORT, 465),
-  };
+export function endpointsFromEnv(prefix: 'QQMAIL' | 'MAIL163', env: NodeJS.ProcessEnv = process.env): Partial<MailEndpoints> {
+  const imapHost = env[`${prefix}_IMAP_HOST`];
+  const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);
+  const smtpHost = env[`${prefix}_SMTP_HOST`];
+  const smtpPort = toPort(env[`${prefix}_SMTP_PORT`]);
+  return { ...(imapHost ? { imapHost } : {}), ...(imapPort ? { imapPort } : {}), ...(smtpHost ? { smtpHost } : {}), ...(smtpPort ? { smtpPort } : {}) };
 }
 
-function toPort(value: string | undefined, fallback: number): number {
+function toPort(value: string | undefined): number | null {
   const port = Number(value);
-  return Number.isInteger(port) && port > 0 && port < 65536 ? port : fallback;
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
 }
 
 export const LIMITS = {

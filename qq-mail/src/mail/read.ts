@@ -1,4 +1,4 @@
-import type { FetchMessageObject, ImapFlow } from 'imapflow';
+import type { FetchMessageObject, FetchQueryObject, ImapFlow } from 'imapflow';
 import PostalMime from 'postal-mime';
 import { LIMITS } from '../constants.ts';
 import { MailError } from '../errors.ts';
@@ -9,6 +9,7 @@ import { expandLinks, type HtmlLink, htmlToText, textToHtml } from '../mime/html
 import { decodedSize, describeLayout, isEmptyLayout, type MessageLayout, type PartInfo } from '../mime/structure.ts';
 import { oneLine, safeCut, stripInvisible, tidyText } from '../mime/text.ts';
 import { decodeText, fetchParts, messageDate, type PartRequest, renderSection, requireHeaders } from './body.ts';
+import { providerOf } from './client.ts';
 import { type Folder, folderByPath } from './folders.ts';
 import { decodeId, encodeId, type MessageRef, messageGone, openMessageFolder } from './ids.ts';
 
@@ -60,13 +61,24 @@ const RAW_LIMIT = 25_000_000;
 const RAW_PREFIX = 'raw-';
 
 export async function loadMessage(client: ImapFlow, id: string, options: { keepHtml?: boolean; maxBodyBytes?: number } = {}): Promise<LoadedMessage> {
-  const ref = decodeId(id);
+  const ref = decodeId(id, providerOf(client));
   await openMessageFolder(client, ref, { readOnly: true });
-  const message = await client.fetchOne(String(ref.uid), { uid: true, flags: true, internalDate: true, headers: HEADER_FIELDS, bodyStructure: true }, { uid: true });
-  if (!message || message.uid !== ref.uid) throw messageGone();
+  const message = await fetchWithStructure(client, ref.uid, { flags: true, internalDate: true, headers: HEADER_FIELDS });
   requireHeaders(message);
   const folder = await folderByPath(client, ref.folder);
   return await loadBody(client, { ref, folder, message }, options);
+}
+
+/**
+ * 连同结构信息一起取一封信。163 偶尔会给出不合规范的结构，邮件库读不懂就把整条回答丢掉，看起来像是没有这封信。
+ * 所以没取到时，不要结构再取一次：取到了就按「没有结构信息」处理，还是没有才算真的不在了。
+ */
+async function fetchWithStructure(client: ImapFlow, uid: number, query: FetchQueryObject): Promise<FetchMessageObject> {
+  for (const bodyStructure of [true, false]) {
+    const message = await client.fetchOne(String(uid), { ...query, uid: true, bodyStructure }, { uid: true });
+    if (message && message.uid === uid) return message;
+  }
+  throw messageGone();
 }
 
 /** 文件夹已经打开、信头和结构已经取到时，继续取正文。 */
@@ -100,7 +112,7 @@ export async function loadBody(
 
   const flags = message.flags ?? new Set<string>();
   const loaded: LoadedMessage = {
-    id: encodeId(ref),
+    id: encodeId(ref, providerOf(client)),
     ref,
     folder,
     seq: message.seq,
@@ -222,27 +234,26 @@ export interface AttachmentContent extends AttachmentInfo {
 
 /** 下载一个附件。wanted 可以是编号、文件名；只有一个附件时可以不写。 */
 export async function loadAttachment(client: ImapFlow, id: string, wanted: string | undefined, maxBytes: number = LIMITS.attachmentMaxBytes): Promise<AttachmentContent> {
-  const ref = decodeId(id);
+  const ref = decodeId(id, providerOf(client));
   await openMessageFolder(client, ref, { readOnly: true });
   const key = wanted?.trim() ?? '';
   if (key.startsWith(RAW_PREFIX)) return sourceAttachment(await parseSource(client, ref.uid), key, maxBytes);
 
-  const message = await client.fetchOne(String(ref.uid), { uid: true, bodyStructure: true }, { uid: true });
-  if (!message || message.uid !== ref.uid) throw messageGone();
-  const layout = describeLayout(message.bodyStructure);
+  const pick = (attachments: AttachmentInfo[], images: AttachmentInfo[]): string => pickAttachment(attachments, images, key, providerOf(client).name).id;
+  const layout = describeLayout((await fetchWithStructure(client, ref.uid, {})).bodyStructure);
   if (isEmptyLayout(layout)) {
     const parsed = await parseSource(client, ref.uid);
-    return sourceAttachment(parsed, pickAttachment(sourceAttachments(parsed), [], key).id, maxBytes);
+    return sourceAttachment(parsed, pick(sourceAttachments(parsed), []), maxBytes);
   }
   await fixFilenames(client, ref.uid, layout);
-  const wantedId = pickAttachment(layout.attachments.map(toAttachmentInfo), layout.inlineImages.map(toAttachmentInfo), key).id;
+  const wantedId = pick(layout.attachments.map(toAttachmentInfo), layout.inlineImages.map(toAttachmentInfo));
   const [content] = await downloadParts(client, ref.uid, [...layout.attachments, ...layout.inlineImages].filter((part) => part.part === wantedId).slice(0, 1), maxBytes);
   return content!;
 }
 
-function pickAttachment(attachments: AttachmentInfo[], images: AttachmentInfo[], key: string): AttachmentInfo {
+function pickAttachment(attachments: AttachmentInfo[], images: AttachmentInfo[], key: string, mailbox: string): AttachmentInfo {
   const all = [...attachments, ...images];
-  if (all.length === 0) throw new MailError('not_found', '这封邮件没有附件。QQ 邮箱的「超大附件」不在邮件里，而是正文中的下载链接。');
+  if (all.length === 0) throw new MailError('not_found', `这封邮件没有附件。${mailbox}的「超大附件」不在邮件里，而是正文中的下载链接。`);
   if (!key) {
     if (attachments.length === 1) return attachments[0]!;
     if (all.length === 1) return all[0]!;

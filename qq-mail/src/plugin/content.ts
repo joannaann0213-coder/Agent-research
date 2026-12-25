@@ -1,7 +1,8 @@
-import { DISPLAY_NAME, SERVER_NAME, VERSION } from '../constants.ts';
+import { VERSION } from '../constants.ts';
+import { QQ } from '../providers.ts';
 
 /**
- * 插件里的文字内容。写在代码里，是因为有两处要用：
+ * 插件里的文字内容，只有 QQ 邮箱的。写在代码里，是因为有两处要用：
  * 打包脚本用它生成 plugin/ 目录，云端服务用它现场生成填好网址的插件压缩包。
  */
 
@@ -91,8 +92,8 @@ const NOT_OFFICIAL = '这是个人开发的开源工具，和腾讯、Anthropic 
 const README_URL = `${REPOSITORY}/blob/${BRANCH}/qq-mail/README.md`;
 
 const manifestBase = {
-  name: SERVER_NAME,
-  displayName: DISPLAY_NAME,
+  name: QQ.id,
+  displayName: QQ.name,
   version: VERSION,
   description: DESCRIPTION,
   author: { name: 'QQ Mail Connector contributors' },
@@ -108,10 +109,10 @@ const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 /** 让这个仓库可以当作插件市场添加：/plugin marketplace add <owner>/<repo>。 */
 export function marketplaceManifest(): string {
   return json({
-    name: SERVER_NAME,
+    name: QQ.id,
     owner: manifestBase.author,
     description: '把 QQ 邮箱接到 Claude',
-    plugins: [{ name: SERVER_NAME, source: './qq-mail/plugin', description: DESCRIPTION, category: 'productivity', keywords: manifestBase.keywords }],
+    plugins: [{ name: QQ.id, source: './qq-mail/plugin', description: DESCRIPTION, category: 'productivity', keywords: manifestBase.keywords }],
   });
 }
 
@@ -119,8 +120,8 @@ export function marketplaceManifest(): string {
 export function cloudPluginFiles(origin: string): Record<string, string> {
   return {
     '.claude-plugin/plugin.json': json(manifestBase),
-    '.mcp.json': json({ mcpServers: { [SERVER_NAME]: { type: 'http', url: `${origin}/mcp` } } }),
-    [`skills/${SERVER_NAME}/SKILL.md`]: SKILL,
+    '.mcp.json': json({ mcpServers: { [QQ.id]: { type: 'http', url: `${origin}/mcp` } } }),
+    [`skills/${QQ.id}/SKILL.md`]: SKILL,
     'README.md': `# QQ 邮箱
 
 在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。Connect your own QQ Mail mailbox to Claude through a self-hosted connector.
@@ -162,8 +163,8 @@ const serverEnv = {
 export function desktopManifest(tools: { name: string; description: string }[]): string {
   return json({
     manifest_version: '0.2',
-    name: SERVER_NAME,
-    display_name: DISPLAY_NAME,
+    name: QQ.id,
+    display_name: QQ.name,
     version: VERSION,
     description: '在 Claude 里用 QQ 邮箱：查信、读信、看附件、写草稿和回信。',
     long_description: `连接你自己的 QQ 邮箱，支持 @qq.com、@vip.qq.com、@foxmail.com。装好后新开一个对话，说「检查一下 QQ 邮箱连上了吗」。
@@ -203,8 +204,8 @@ ${NOT_OFFICIAL}`,
 export function localPluginFiles(): Record<string, string> {
   return {
     '.claude-plugin/plugin.json': json({ ...manifestBase, network: { hosts: ['imap.qq.com', 'smtp.qq.com'] }, userConfig }),
-    '.mcp.json': json({ mcpServers: { [SERVER_NAME]: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server/index.mjs'], env: serverEnv } } }),
-    [`skills/${SERVER_NAME}/SKILL.md`]: SKILL,
+    '.mcp.json': json({ mcpServers: { [QQ.id]: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server/index.mjs'], env: serverEnv } } }),
+    [`skills/${QQ.id}/SKILL.md`]: SKILL,
     'README.md': `# QQ 邮箱（Claude Code 插件）
 
 在 Claude Code 里用自己的 QQ 邮箱：查信、读信、看附件、写草稿和回信。A Claude Code plugin that connects your own QQ Mail mailbox over IMAP and SMTP; everything runs on your computer.

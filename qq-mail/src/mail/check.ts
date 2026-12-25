@@ -15,7 +15,7 @@ export interface CheckStep {
 
 export interface ConnectionCheck {
   steps: CheckStep[];
-  /** 收件箱是空的，或者最早的邮件也在最近一个月以内：多半是 QQ 只给了最近 30 天的。 */
+  /** 收件箱是空的，或者最早的邮件也在最近一个月以内：多半是邮箱只给了最近 30 天的。 */
   recentOnly: { oldest: Date | null } | null;
   /** 有问题时给开发者看的信息，不含邮件内容和授权码。 */
   technical: string;
@@ -47,7 +47,7 @@ export async function checkConnection(pool: MailPool, account: MailAccount, opti
   let abilities = '';
   let stalled = false;
   const fail = (label: string, error: unknown): null => {
-    steps.push({ label, ok: false, detail: toMailError(error).message });
+    steps.push({ label, ok: false, detail: toMailError(error, pool).message });
     problems.push(`${label}：${errorTag(error)}`);
     return null;
   };
@@ -62,7 +62,7 @@ export async function checkConnection(pool: MailPool, account: MailAccount, opti
     }
   };
   const done = (recentOnly: ConnectionCheck['recentOnly'] = null): ConnectionCheck => {
-    const where = `qq-mail ${VERSION}，Node ${process.versions.node}，${process.platform}`;
+    const where = `${pool.provider.id} ${VERSION}，Node ${process.versions.node}，${process.platform}`;
     const technical = problems.length > 0 ? [where, abilities ? `服务器支持：${abilities}` : '', ...problems].filter(Boolean).join('；') : '';
     return { steps, recentOnly, technical };
   };
@@ -83,8 +83,8 @@ export async function checkConnection(pool: MailPool, account: MailAccount, opti
       return folders;
     },
     (folders) => {
-      const own = folders.filter((folder) => !folder.role).length;
-      return `${folders.filter((folder) => folder.role).map((folder) => folder.label).join('、')}都在${own > 0 ? `，另有 ${own} 个自建的` : ''}`;
+      const others = folders.filter((folder) => !folder.role).length;
+      return `${folders.filter((folder) => folder.role).map((folder) => folder.label).join('、')}都在${others > 0 ? `，另外还有 ${others} 个文件夹` : ''}`;
     },
   );
 

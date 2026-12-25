@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { build } from 'esbuild';
-import { endpointsFromEnv, VERSION } from '../src/constants.ts';
+import { VERSION } from '../src/constants.ts';
 import { createZip } from '../src/http/zip-writer.ts';
 import { MailPool } from '../src/mail/client.ts';
 import { createMailServer } from '../src/mcp/server.ts';
 import { desktopManifest, LICENSE, localPluginFiles, marketplaceManifest } from '../src/plugin/content.ts';
+import { QQ } from '../src/providers.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const at = (...parts) => join(root, ...parts);
@@ -90,7 +91,7 @@ async function collectLicenses(...bundles) {
 
 /** 工具清单直接问服务要，免得两边写得不一样。 */
 async function listTools() {
-  const server = createMailServer({ pool: new MailPool({ endpoints: endpointsFromEnv({}) }), account: () => { throw new Error('只列工具'); }, permissions: { organize: true, send: true }, saveAttachment: async () => '' });
+  const server = createMailServer({ pool: new MailPool({ provider: QQ }), account: () => { throw new Error('只列工具'); }, permissions: { organize: true, send: true }, saveAttachment: async () => '' });
   const client = new Client({ name: 'build', version: VERSION });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);

@@ -1,5 +1,5 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { loginFailureTips, parseAddress, parseAuthCode, parseDisplayName } from '../auth/account.ts';
+import { parseAddress, parseAuthCode, parseDisplayName } from '../auth/account.ts';
 import {
   approve,
   authorizationServerMetadata,
@@ -17,15 +17,16 @@ import {
 import { type ConsentError, type ConsentForm, consentPage, EMPTY_FORM, messagePage } from '../auth/pages.ts';
 import { RateLimit } from '../auth/ratelimit.ts';
 import { Sealer } from '../auth/seal.ts';
-import { DISPLAY_NAME, endpointsFromEnv } from '../constants.ts';
+import { endpointsFromEnv } from '../constants.ts';
 import { MailError } from '../errors.ts';
 import { type MailAccount, MailPool, toMailError } from '../mail/client.ts';
 import { verifySmtp } from '../mail/smtp.ts';
 import { DEFAULT_TIME_ZONE, isTimeZone } from '../mail/time.ts';
 import { createMailServer } from '../mcp/server.ts';
 import { cloudPluginFiles } from '../plugin/content.ts';
+import { type Provider, PROVIDERS, QQ } from '../providers.ts';
 import { readConfig } from './config.ts';
-import { ICON_PNG } from './icon.ts';
+import { ICONS } from './icon.ts';
 import { landingPage } from './landing.ts';
 import { renderPage } from './layout.ts';
 import { Reachability } from './reachability.ts';
@@ -33,8 +34,8 @@ import { createZip } from './zip-writer.ts';
 
 export interface AppOptions {
   env?: NodeJS.ProcessEnv;
-  /** 测试时换成连接测试服务器的连接池。 */
-  pool?: MailPool;
+  /** 测试时换成连接测试服务器的连接池。没写到的邮箱用默认的。 */
+  pools?: MailPool[];
 }
 
 export interface App {
@@ -43,18 +44,27 @@ export interface App {
   close(): Promise<void>;
 }
 
+/** 一种邮箱的连接器。它们共用一个网站，但网址、凭据和工具都是分开的，在 Claude 或 ChatGPT 里各加一个。 */
+interface Mailbox {
+  provider: Provider;
+  pool: MailPool;
+  reachability: Reachability;
+}
+
 const FORM_LIMIT = 64_000;
 const MCP_LIMIT = 4_000_000;
 
 export function createApp(options: AppOptions = {}): App {
   const env = options.env ?? process.env;
   const config = readConfig(env);
-  const pool = options.pool ?? new MailPool({ endpoints: endpointsFromEnv(env) });
   const sealer = new Sealer(config.secret);
-  const reachability = new Reachability(pool);
+  const mailboxes: Mailbox[] = PROVIDERS.map((provider) => {
+    const pool = options.pools?.find((item) => item.provider === provider) ?? new MailPool({ provider, endpoints: endpointsFromEnv(provider.envPrefix, env) });
+    return { provider, pool, reachability: new Reachability(pool) };
+  });
   const allowed = (address: string): boolean => config.allowed === null || config.allowed.has(address);
 
-  // 反复试授权码会让 QQ 限制登录，也可能是有人在猜，所以要限次数
+  // 反复试授权码会让邮箱限制登录，也可能是有人在猜，所以要限次数
   const perIp = new RateLimit(20, 10 * 60_000);
   const perAddress = new RateLimit(8, 15 * 60_000);
   /** 只有不设名单时才需要：有名单时，能试的邮箱本来就只有那几个。 */
@@ -71,85 +81,107 @@ export function createApp(options: AppOptions = {}): App {
     return /^[\w.-]+(?::\d+)?$/.test(host) ? `${protocol === 'http' ? 'http' : 'https'}://${host.toLowerCase()}` : url.origin;
   }
 
-  async function handle(request: Request, clientIp = 'unknown'): Promise<Response> {
+  /**
+   * 网址归哪个邮箱管：/163 下面的归 163 邮箱，其余归 QQ 邮箱。path 是去掉 /163 以后的部分。
+   * /.well-known/ 里那几份说明，标准写法是把 /163 放在最后，也有程序放在最前面，两种都认。
+   */
+  function locate(request: Request): { mailbox: Mailbox; path: string } {
     const path = new URL(request.url).pathname.replace(/(.)\/$/, '$1');
+    const [, wellKnown = '', rest = ''] = /^(\/\.well-known\/[^/]+)?(.*)$/.exec(path) ?? [];
+    for (const mailbox of mailboxes) {
+      const { base } = mailbox.provider;
+      if (base && (rest === base || rest.startsWith(`${base}/`))) return { mailbox, path: `${wellKnown}${rest.slice(base.length)}` || '/' };
+    }
+    return { mailbox: mailboxes[0]!, path };
+  }
+
+  async function handle(request: Request, clientIp = 'unknown'): Promise<Response> {
+    const { mailbox, path } = locate(request);
+    const { provider, pool } = mailbox;
     const origin = originOf(request);
+    /** 这个连接器对外的网址。签发的凭据只能在它下面用。 */
+    const base = `${origin}${provider.base}`;
     const { method } = request;
     const isGet = method === 'GET' || method === 'HEAD';
 
     if (isGet) {
       switch (path) {
         case '/':
-          return renderPage(landingPage({ origin: config.shareUrl ?? origin, problems: config.problems, restricted: config.allowed !== null, imapHost: pool.endpoints.imapHost, smtpHost: pool.endpoints.smtpHost }));
+          return renderPage(landingPage({ provider, base: `${config.shareUrl ?? origin}${provider.base}`, problems: config.problems, restricted: config.allowed !== null, endpoints: pool.endpoints() }), provider);
         case '/icon.png':
         case '/favicon.ico':
-          return new Response(new Uint8Array(ICON_PNG), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
+          return new Response(new Uint8Array(ICONS[provider.theme]), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
         case '/robots.txt':
           return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
         case '/status':
-          return json({ ready: config.problems.length === 0, ...(await reachability.check()) });
+          return json({ ready: config.problems.length === 0, ...(await mailbox.reachability.check()) });
       }
     }
     if (config.problems.length > 0) {
       const accepts = request.headers.get('accept') ?? '';
-      if (isGet && accepts.includes('text/html')) return renderPage(landingPage({ origin, problems: config.problems, restricted: true, imapHost: '', smtpHost: '' }));
+      if (isGet && accepts.includes('text/html')) return renderPage(landingPage({ provider, base, problems: config.problems, restricted: true, endpoints: pool.endpoints() }), provider);
       return json({ error: 'server_error', error_description: `Not configured yet. Open ${origin}/ for instructions.` }, 503);
     }
     if (isGet) {
       switch (path) {
         case '/plugin.zip': {
-          const files = { ...cloudPluginFiles(config.shareUrl ?? origin), '.claude-plugin/icon.png': ICON_PNG };
+          if (provider !== QQ) break;
+          const files = { ...cloudPluginFiles(config.shareUrl ?? origin), '.claude-plugin/icon.png': ICONS[provider.theme] };
           return new Response(new Uint8Array(createZip(files)), {
             headers: { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="qq-mail-plugin.zip"', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
           });
         }
         case '/.well-known/oauth-protected-resource':
-          return json(protectedResourceMetadata(origin, '', DISPLAY_NAME));
+          return json(protectedResourceMetadata(base, '', provider.name));
         case '/.well-known/oauth-protected-resource/mcp':
-          return json(protectedResourceMetadata(origin, '/mcp', DISPLAY_NAME));
+          return json(protectedResourceMetadata(base, '/mcp', provider.name));
         case '/.well-known/oauth-authorization-server':
         case '/.well-known/oauth-authorization-server/mcp':
         case '/.well-known/openid-configuration':
-          return json(authorizationServerMetadata(origin));
+        case '/.well-known/openid-configuration/mcp':
+          return json(authorizationServerMetadata(base));
         case '/authorize':
-          return showConsent(request, origin);
+          return showConsent(request, provider, origin);
       }
     }
-    if (path === '/mcp' || (path === '/' && !isGet)) return await handleMcp(request, origin, path === '/' ? '' : '/mcp');
+    if (path === '/mcp' || (path === '/' && !isGet)) return await handleMcp(request, mailbox, origin, path === '/' ? '' : '/mcp');
     if (method === 'POST') {
-      if (path === '/authorize') return await submitConsent(request, origin, clientIp);
-      if (path === '/token') return await oauthJson(async () => exchangeToken(sealer, await readForm(request), allowed, request.headers.get('authorization')));
-      if (path === '/register') return await oauthJson(async () => registerClient(sealer, JSON.parse(await readBody(request, FORM_LIMIT))), 201);
+      if (path === '/authorize') return await submitConsent(request, mailbox, origin, clientIp);
+      if (path === '/token') return await oauthJson(provider, async () => exchangeToken(sealer, await readForm(request), allowed, request.headers.get('authorization')));
+      if (path === '/register') return await oauthJson(provider, async () => registerClient(sealer, JSON.parse(await readBody(request, FORM_LIMIT))), 201);
     }
     if (['/authorize', '/token', '/register'].includes(path)) return json({ error: 'invalid_request', error_description: 'Method not allowed' }, 405);
     return json({ error: 'not_found' }, 404);
   }
 
-  function showConsent(request: Request, origin: string): Response {
+  function showConsent(request: Request, provider: Provider, origin: string): Response {
+    const base = `${origin}${provider.base}`;
     try {
-      const { request: authorization, failure } = parseAuthorization(sealer, new URL(request.url).searchParams, origin);
+      const { request: authorization, failure } = parseAuthorization(sealer, new URL(request.url).searchParams, base);
       if (failure) {
         noteRefusal(failure);
-        return redirect(redirectWith(authorization.redirectUri, { error: failure.error, error_description: failure.message, state: authorization.state, iss: origin }));
+        return redirect(redirectWith(authorization.redirectUri, { error: failure.error, error_description: failure.message, state: authorization.state, iss: base }));
       }
-      return renderPage(consentPage({ sealedRequest: sealRequest(sealer, authorization), redirectUri: authorization.redirectUri, host: new URL(origin).host, form: EMPTY_FORM }));
+      return renderPage(consentPage({ provider, sealedRequest: sealRequest(sealer, authorization), redirectUri: authorization.redirectUri, host: new URL(origin).host, form: EMPTY_FORM }), provider);
     } catch (error) {
       if (!(error instanceof OAuthError)) throw error;
       noteRefusal(error);
-      return renderPage(messagePage('没法继续连接', [error.message], 400));
+      return renderPage(messagePage('没法继续连接', [error.message], 400), provider);
     }
   }
 
-  async function submitConsent(request: Request, origin: string, clientIp: string): Promise<Response> {
+  async function submitConsent(request: Request, { provider, pool }: Mailbox, origin: string, clientIp: string): Promise<Response> {
+    const base = `${origin}${provider.base}`;
     // 只接受从自己页面提交的表单
     const source = request.headers.get('origin');
-    if (source !== null && source !== 'null' && source !== origin) return renderPage(messagePage('没法继续连接', ['这次提交不是从授权页发出的，已经拦下。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 403));
+    if (source !== null && source !== 'null' && source !== origin) return renderPage(messagePage('没法继续连接', ['这次提交不是从授权页发出的，已经拦下。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 403), provider);
 
     const form = await readForm(request);
     const sealed = form.get('request');
     const authorization = openRequest(sealer, sealed);
-    if (!authorization) return renderPage(messagePage('页面过期了', ['这个页面打开太久，已经失效。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 400));
-    if (form.get('action') === 'cancel') return redirect(redirectWith(authorization.u, { error: 'access_denied', state: authorization.s, iss: origin }));
+    // 从哪个邮箱的授权页打开，就只能在那一页提交
+    if (!authorization || authorization.a !== base) return renderPage(messagePage('页面过期了', ['这个页面打开太久，已经失效。请回到 Claude 或 ChatGPT 里重新点「连接」。'], 400), provider);
+    if (form.get('action') === 'cancel') return redirect(redirectWith(authorization.u, { error: 'access_denied', state: authorization.s, iss: base }));
 
     const filled: ConsentForm = {
       address: (form.get('address') ?? '').trim().slice(0, 100),
@@ -158,22 +190,22 @@ export function createApp(options: AppOptions = {}): App {
       send: form.get('send') === '1',
     };
     const again = (message: string, field: ConsentError['field'], more: Pick<ConsentError, 'tips' | 'serverText'> = {}): Response =>
-      renderPage(consentPage({ sealedRequest: String(sealed), redirectUri: authorization.u, host: new URL(origin).host, form: filled, error: { message, field, ...more } }));
+      renderPage(consentPage({ provider, sealedRequest: String(sealed), redirectUri: authorization.u, host: new URL(origin).host, form: filled, error: { message, field, ...more } }), provider);
 
     let address: string;
     try {
-      address = parseAddress(filled.address);
+      address = parseAddress(filled.address, provider);
     } catch (error) {
       return again((error as Error).message, 'address');
     }
     filled.address = address;
     let authCode: string;
     try {
-      authCode = parseAuthCode(form.get('auth_code') ?? '');
+      authCode = parseAuthCode(form.get('auth_code') ?? '', provider);
     } catch (error) {
       return again((error as Error).message, 'auth_code');
     }
-    const tooMany = '试的次数太多了，请过十几分钟再试。连续登录失败，QQ 可能会暂时限制这个邮箱。';
+    const tooMany = `试的次数太多了，请过十几分钟再试。连续登录失败，${provider.name}可能会暂时不让登录。`;
     if (!allowed(address)) {
       if (!strangers.take(clientIp)) return again(tooMany, null);
       return again('这个邮箱不在允许名单里。请搭建这个服务的人把它加进 QQMAIL_ALLOWED，再重新部署。', 'address');
@@ -186,21 +218,22 @@ export function createApp(options: AppOptions = {}): App {
       await pool.verify(account);
       if (filled.send) await verifySmtp(pool, account);
     } catch (error) {
-      const failure = toMailError(error);
+      const failure = toMailError(error, pool);
       if (failure.code !== 'auth_failed') return again(failure.message, null);
-      return again('QQ 邮箱没有接受这个邮箱和授权码。请检查：', 'auth_code', { tips: loginFailureTips(authCode), serverText: failure.serverText });
+      return again(`${provider.name}没有接受这个邮箱和授权码。请检查：`, 'auth_code', { tips: provider.loginTips(authCode), serverText: failure.serverText });
     }
     perAddress.reset(address);
     const grant: Grant = { account, permissions: { organize: filled.organize, send: filled.send } };
     return redirect(approve(sealer, authorization, grant));
   }
 
-  async function handleMcp(request: Request, origin: string, path: '' | '/mcp'): Promise<Response> {
+  async function handleMcp(request: Request, { provider, pool }: Mailbox, origin: string, path: '' | '/mcp'): Promise<Response> {
+    const base = `${origin}${provider.base}`;
     const header = request.headers.get('authorization');
-    const grant = readAccessToken(sealer, header, origin);
+    const grant = readAccessToken(sealer, header, base);
     if (!grant || !allowed(grant.account.address)) {
-      const metadata = `resource_metadata="${origin}/.well-known/oauth-protected-resource${path}"`;
-      return json({ error: 'invalid_token', error_description: 'Connect QQ Mail to continue' }, 401, {
+      const metadata = `resource_metadata="${origin}/.well-known/oauth-protected-resource${provider.base}${path}"`;
+      return json({ error: 'invalid_token', error_description: `Connect ${provider.englishName} to continue` }, 401, {
         'www-authenticate': `Bearer ${header ? 'error="invalid_token", ' : ''}${metadata}`,
       });
     }
@@ -213,7 +246,7 @@ export function createApp(options: AppOptions = {}): App {
       if (error instanceof MailError) return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Request too large' } }, 413);
       return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
     }
-    const server = createMailServer({ pool, account: () => grant.account, permissions: grant.permissions, icon: `${origin}/icon.png` });
+    const server = createMailServer({ pool, account: () => grant.account, permissions: grant.permissions, icon: `${base}/icon.png` });
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     // SDK 的类型没有考虑 exactOptionalPropertyTypes
     await server.connect(transport as Parameters<typeof server.connect>[0]);
@@ -235,7 +268,7 @@ export function createApp(options: AppOptions = {}): App {
         return json({ error: 'server_error' }, 500);
       }
     },
-    close: () => pool.close(),
+    close: async () => void (await Promise.all(mailboxes.map(({ pool }) => pool.close()))),
   };
 }
 
@@ -252,13 +285,13 @@ function noteRefusal({ error, message }: OAuthError): void {
   console.warn(`connect refused: ${error} (${message})`);
 }
 
-async function oauthJson(action: () => Promise<Record<string, unknown>>, status = 200): Promise<Response> {
+async function oauthJson({ englishName }: Provider, action: () => Promise<Record<string, unknown>>, status = 200): Promise<Response> {
   try {
     return json(await action(), status, { pragma: 'no-cache' });
   } catch (error) {
     if (error instanceof OAuthError) {
       noteRefusal(error);
-      return json({ error: error.error, error_description: error.message }, error.status, error.status === 401 ? { 'www-authenticate': 'Basic realm="QQ Mail"' } : {});
+      return json({ error: error.error, error_description: error.message }, error.status, error.status === 401 ? { 'www-authenticate': `Basic realm="${englishName}"` } : {});
     }
     if (error instanceof SyntaxError) return json({ error: 'invalid_request', error_description: 'Malformed request body' }, 400);
     throw error;

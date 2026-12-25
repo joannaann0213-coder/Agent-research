@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, fork, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -14,8 +14,9 @@ import { VERSION } from '../src/constants.ts';
 import { ZipReader } from '../src/mime/zip.ts';
 import { BRANCH } from '../src/plugin/content.ts';
 import { connect, textOf } from './support/claude.ts';
-import { freePort, TEST_CODE, TEST_USER } from './support/dovecot.ts';
+import { freePort, TEST_CODE, TEST_USER, TEST_USER_163 } from './support/dovecot.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
+import { NETEASE_SERVER } from './support/flavours.ts';
 import { sample } from './support/messages.ts';
 import { makePdf } from './support/pdf.ts';
 
@@ -170,9 +171,9 @@ describe('桌面扩展', () => {
 });
 
 describe('云端版', () => {
-  async function startCloud(): Promise<{ base: string; child: ChildProcess; exited: Promise<unknown> }> {
+  async function startCloud(settings: Record<string, string> = {}): Promise<{ base: string; child: ChildProcess; exited: Promise<unknown> }> {
     const port = await freePort();
-    const child = spawn(NODE, [at('cloud/start.mjs')], { env: { ...mail, PORT: String(port), HOST: '127.0.0.1', QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: TEST_USER }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(NODE, [at('cloud/start.mjs')], { env: { ...mail, PORT: String(port), HOST: '127.0.0.1', QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: `${TEST_USER}, ${TEST_USER_163}`, ...settings }, stdio: ['ignore', 'pipe', 'inherit'] });
     await new Promise((resolve) => child.stdout?.once('data', resolve));
     return { base: `http://localhost:${port}`, child, exited: new Promise((resolve) => child.once('exit', (code) => resolve(code))) };
   }
@@ -207,6 +208,28 @@ describe('云端版', () => {
       assert.equal(await exited, 0);
     } finally {
       child.kill('SIGKILL');
+    }
+  });
+
+  it('同一个网站也能连 163 邮箱', async () => {
+    const netease = await startEnv(NETEASE_SERVER);
+    await netease.deliver('INBOX', sample({ from: '老周 <zhou@163.com>', to: TEST_USER_163, subject: '装修方案', text: '图纸在附件里' }));
+    const { imapPort, smtpPort } = netease.endpoints;
+    const certificates = join(folder, 'both.pem');
+    writeFileSync(certificates, `${readFileSync(env.certs.caFile, 'utf8')}\n${readFileSync(netease.certs.caFile, 'utf8')}`);
+    const { base, child } = await startCloud({ NODE_EXTRA_CA_CERTS: certificates, MAIL163_IMAP_HOST: 'localhost', MAIL163_IMAP_PORT: String(imapPort), MAIL163_SMTP_HOST: 'localhost', MAIL163_SMTP_PORT: String(smtpPort) });
+    try {
+      assert.deepEqual(await (await fetch(`${base}/163/status`)).json(), { ready: true, imap: true, smtp: true });
+      const { client } = await connect(`${base}/163`, { send: '1' });
+      assert.match(textOf(await client.callTool({ name: 'search_messages', arguments: {} })), /1\. 装修方案/);
+      assert.match(textOf(await client.callTool({ name: 'check_connection', arguments: {} })), /^163 邮箱已经连上，可以正常使用。/);
+      await client.close();
+      const { client: qq } = await connect(base);
+      assert.match(textOf(await qq.callTool({ name: 'search_messages', arguments: {} })), /1\. 明天开会/);
+      await qq.close();
+    } finally {
+      child.kill('SIGKILL');
+      await netease.stop();
     }
   });
 

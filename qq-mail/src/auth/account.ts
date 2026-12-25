@@ -1,40 +1,27 @@
-import { PERSONAL_DOMAINS } from '../constants.ts';
 import { MailError } from '../errors.ts';
 import { oneLine } from '../mime/text.ts';
+import { type Provider, PROVIDERS } from '../providers.ts';
 
-/** 检查并整理用户填写的邮箱地址。只填 QQ 号也可以。 */
-export function parseAddress(input: string): string {
+/** 检查并整理用户填写的邮箱地址。只填 QQ 号或 @ 前面的名字也可以。 */
+export function parseAddress(input: string, provider: Provider): string {
   let address = input.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-  if (!address) throw new MailError('invalid_input', '请填写 QQ 邮箱地址。');
-  if (/^\d{5,12}$/.test(address)) address += '@qq.com';
+  if (!address) throw new MailError('invalid_input', `请填写 ${provider.name}地址。`);
+  if (provider.bareName.test(address)) address += `@${[...provider.servers.keys()][0]}`;
   const [local, domain, extra] = address.split('@');
   if (!local || !domain || extra !== undefined || !/^[a-z0-9._-]{1,64}$/.test(local)) {
-    throw new MailError('invalid_input', '邮箱地址不对，应该像 12345678@qq.com 这样。');
+    throw new MailError('invalid_input', `邮箱地址不对，应该像 ${provider.exampleAddress} 这样。`);
   }
-  if (!PERSONAL_DOMAINS.includes(domain)) {
-    throw new MailError('invalid_input', '这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。');
-  }
-  return address;
+  if (provider.servers.has(domain)) return address;
+  const other = PROVIDERS.find((item) => item.servers.has(domain));
+  throw new MailError('invalid_input', other ? `这是 ${other.name}的地址，这里只能连接 ${provider.name}。` : provider.onlyThese);
 }
 
-/** 授权码是 16 位字母，复制时常带空格。长度不强求，免得腾讯改了规则就用不了。 */
-export function parseAuthCode(input: string): string {
+/** 授权码一般是 16 位，复制时常带空格。长度不强求，免得邮箱改了规则就用不了。大小写要原样保留。 */
+export function parseAuthCode(input: string, provider: Provider): string {
   const code = input.normalize('NFKC').replace(/[\s\u200b\ufeff]+/g, '');
   if (!code) throw new MailError('invalid_input', '请填写授权码。');
-  if (!/^[a-z0-9]{8,64}$/i.test(code)) {
-    throw new MailError('invalid_input', '这不像授权码。授权码是 16 位字母，在 QQ 邮箱设置里生成，不是 QQ 密码。');
-  }
+  if (!/^[a-z0-9]{8,64}$/i.test(code)) throw new MailError('invalid_input', provider.notACode);
   return code;
-}
-
-/** 登录失败时，在授权页上列出可以检查什么。最可能的原因放前面。 */
-export function loginFailureTips(code: string): string[] {
-  return [
-    code.length === 16 ? '授权码有没有复制错？它不是 QQ 密码。' : `授权码是 16 位字母，你填的是 ${code.length} 位，可能没复制完整。`,
-    '改过 QQ 密码的话，旧授权码会作废，要重新生成一个。',
-    '「POP3/IMAP/SMTP 服务」要保持开启。',
-    '刚才试了很多次的话，过十几分钟再试。',
-  ];
 }
 
 /** 发件人名字，对方收信时会看到。不填就只显示地址。 */

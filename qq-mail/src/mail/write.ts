@@ -18,7 +18,8 @@ import { hasAnswerPrefix, headerText, parseHeaders, parseMessageIds } from '../m
 import { embedHtml, expandLinks, textToHtml } from '../mime/html.ts';
 import { draftRecipients, parseRecipients } from '../mime/recipients.ts';
 import { draftHistory } from '../mime/text.ts';
-import { type MailAccount, openFolder, toMailError } from './client.ts';
+import type { Provider } from '../providers.ts';
+import { type MailAccount, openFolder, providerOf, toMailError } from './client.ts';
 import { type Folder, folderByRole, resolveFolder } from './folders.ts';
 import { decodeId, encodeId, groupByFolder, type MessageRef, openMessageFolder, validityOf } from './ids.ts';
 import { downloadParts, loadMessage, toOriginal } from './read.ts';
@@ -141,7 +142,7 @@ export interface DraftUpdate extends DraftResult {
 export async function updateDraft(client: ImapFlow, account: MailAccount, id: string, changes: DraftChanges): Promise<DraftUpdate> {
   if (Object.values(changes).every((value) => value === undefined)) throw new MailError('invalid_input', '请写明要改什么：to、cc、bcc、subject 或 body。');
   const folder = await draftsFolder(client);
-  const ref = decodeId(id);
+  const ref = decodeId(id, providerOf(client));
   await requireDraft(client, ref, folder);
   const old = await loadMessage(client, id, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
   if (old.missing) throw new MailError('mail_error', '这封草稿的内容没有下载成功，所以没有修改。请再试一次。');
@@ -201,14 +202,14 @@ function replaceOwnText(body: string, history: string, oldHtml: string): { text:
 
 async function draftsFolder(client: ImapFlow): Promise<Folder> {
   const folder = await folderByRole(client, 'drafts');
-  if (!folder) throw new MailError('folder_not_found', '没有找到草稿箱。请先在网页版 QQ 邮箱里保存一封草稿，再试一次。');
+  if (!folder) throw new MailError('folder_not_found', `没有找到草稿箱。请先在网页版 ${providerOf(client).name}里保存一封草稿，再试一次。`);
   return folder;
 }
 
 async function storeDraft(client: ImapFlow, folder: Folder, message: OutgoingMessage): Promise<string | null> {
   const raw = await buildRaw(message, { keepBcc: true });
   const ref = await appendMessage(client, folder, raw, ['\\Draft', '\\Seen'], message.messageId);
-  return ref ? encodeId(ref) : null;
+  return ref ? encodeId(ref, providerOf(client)) : null;
 }
 
 /** 确认这个编号是草稿箱里的一封草稿，免得把普通邮件当草稿发出或删除。 */
@@ -306,7 +307,7 @@ export async function moveMessages(client: ImapFlow, ids: string[], target: stri
     if (moved && moved.uidMap && moved.uidValidity) {
       for (const uid of uids) {
         const next = moved.uidMap.get(uid);
-        if (next && !stuck.includes(uid)) result.newIds.push(encodeId({ folder: folder.path, uidValidity: String(moved.uidValidity), uid: next }));
+        if (next && !stuck.includes(uid)) result.newIds.push(encodeId({ folder: folder.path, uidValidity: String(moved.uidValidity), uid: next }, providerOf(client)));
       }
     }
     return { found: uids.length, stuck };
@@ -329,24 +330,25 @@ async function inGroups(
   if (ids.length === 0) throw new MailError('invalid_input', '请给出至少一封邮件的 id。');
   if (ids.length > LIMITS.modifyMaxMessages) throw new MailError('invalid_input', `一次最多处理 ${LIMITS.modifyMaxMessages} 封，请分批进行。`);
   const errors: MailError[] = [];
+  const provider = providerOf(client);
   const fail = (refs: MessageRef[], error: MailError): void => {
     errors.push(error);
-    result.failedIds.push(...refs.map(encodeId));
+    result.failedIds.push(...refs.map((ref) => encodeId(ref, provider)));
     if (!result.reasons.includes(error.message)) result.reasons.push(error.message);
   };
-  const groups = groupByFolder(ids);
+  const groups = groupByFolder(ids, provider);
   for (const [index, refs] of groups.entries()) {
     try {
       const { found, stuck } = await action(refs);
       result.missing += refs.length - found;
-      if (stuck.length > 0) fail(refs.filter((ref) => stuck.includes(ref.uid)), notApplied(name));
+      if (stuck.length > 0) fail(refs.filter((ref) => stuck.includes(ref.uid)), notApplied(name, provider));
     } catch (error) {
       if (client.usable) {
-        fail(refs, toMailError(error));
+        fail(refs, toMailError(error, { provider }));
         continue;
       }
       // 连接断了，后面的也没法做
-      fail(groups.slice(index).flat(), toMailError(error));
+      fail(groups.slice(index).flat(), toMailError(error, { provider }));
       break;
     }
   }
@@ -367,7 +369,7 @@ async function guardExpunge(client: ImapFlow, uids: number[]): Promise<void> {
   if (client.capabilities.has('UIDPLUS')) return;
   const marked = await client.search({ deleted: true }, { uid: true });
   if (!Array.isArray(marked) || marked.some((uid) => !uids.includes(uid))) {
-    throw new MailError('unsupported', '这个文件夹里有别的软件标记删除、还没清理的邮件。为避免误删，没有执行。请先到网页版 QQ 邮箱处理。');
+    throw new MailError('unsupported', `这个文件夹里有别的软件标记删除、还没清理的邮件。为避免误删，没有执行。请先到网页版 ${providerOf(client).name}处理。`);
   }
 }
 
@@ -375,6 +377,6 @@ function gone(count: number): MailError {
   return new MailError('not_found', count > 1 ? `这 ${count} 封邮件都找不到了，可能已经被移动或删除。请重新搜索。` : '找不到这封邮件，可能已经被移动或删除。请重新搜索。');
 }
 
-function notApplied(action: '标记' | '移动'): MailError {
-  return new MailError('rejected', `QQ 邮箱没有执行${action}。请到网页版「设置 → 账号与安全」看看是不是勾选了「禁止收信软件删信」。`);
+function notApplied(action: '标记' | '移动', provider: Provider): MailError {
+  return new MailError('rejected', `${provider.name}没有执行${action}。${provider.changeRefused}`);
 }

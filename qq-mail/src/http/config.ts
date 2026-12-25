@@ -23,7 +23,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
   else if (secret.length < 32 || new Set(secret).size < 8) problems.push('QQMAIL_SECRET 太简单了。请换成 32 个以上、不重复排列的字母和数字。');
 
   const entries = (env.QQMAIL_ALLOWED ?? '').toLowerCase().split(/[\s,，;；、]+/).filter(Boolean);
-  if (entries.length === 0) problems.push('还没有设置 QQMAIL_ALLOWED。它是允许连接的邮箱名单，填你自己的 QQ 邮箱地址，多个用逗号隔开。');
+  if (entries.length === 0) problems.push('还没有设置 QQMAIL_ALLOWED。它是允许连接的邮箱名单，填你自己的 QQ 邮箱或 163 邮箱地址，多个用逗号隔开。');
   const allowed = entries.includes('*') ? null : new Set(entries.map((entry) => (/^\d{5,12}$/.test(entry) ? `${entry}@qq.com` : entry)));
 
   const timeZone = (env.QQMAIL_TIME_ZONE ?? '').trim();

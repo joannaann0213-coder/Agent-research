@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { Provider } from '../providers.ts';
 
 /** 网页外壳。只用系统字体，不加载任何外部资源（国内也能打开），脚本和样式都带一次性口令。 */
 
@@ -13,16 +14,16 @@ export interface Page {
   status?: number;
 }
 
-export function renderPage(page: Page): Response {
+export function renderPage(page: Page, provider: Provider): Response {
   const nonce = randomBytes(16).toString('base64');
   const document = `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="${provider.theme}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>${html(page.title)}</title>
-<link rel="icon" href="/icon.png" type="image/png">
+<link rel="icon" href="${provider.base}/icon.png" type="image/png">
 <style nonce="${nonce}">${STYLE}</style>
 </head>
 <body>
@@ -56,11 +57,13 @@ ${page.script ? `<script nonce="${nonce}">${page.script}</script>` : ''}
 }
 
 /** 右上角的邮票。 */
-export const STAMP = `<div class="stamp" aria-hidden="true"><svg viewBox="0 0 64 64"><rect width="64" height="64" fill="#1f4e9c"/><path d="M9 20h46v28H9z" fill="#fff"/><path d="M9 20l23 17 23-17" fill="none" stroke="#1f4e9c" stroke-width="3"/><path d="M9 44h6l-4 4H9zM21 44h6l-4 4h-6zM33 44h6l-4 4h-6zM45 44h6l-4 4h-6z" fill="#d8323c"/></svg></div>`;
+export const STAMP = `<div class="stamp" aria-hidden="true"><svg viewBox="0 0 64 64"><rect class="ground" width="64" height="64"/><path d="M9 20h46v28H9z" fill="#fff"/><path class="flap" d="M9 20l23 17 23-17" fill="none" stroke-width="3"/><path d="M9 44h6l-4 4H9zM21 44h6l-4 4h-6zM33 44h6l-4 4h-6zM45 44h6l-4 4h-6z" fill="#d8323c"/></svg></div>`;
 
 const STYLE = `
-:root{color-scheme:light dark;--ground:#1f4e9c;--paper:#fff;--ink:#16213a;--soft:#56617a;--line:#cfd6e4;--hint:#6b7488;--field:#fff;--tint:#f2f5fb;--blue:#1f4e9c;--red:#c4222d;--redtint:#fdeeee;--btn:#1f4e9c;--btnink:#fff;--ok:#1c7c4a}
-@media(prefers-color-scheme:dark){:root{--ground:#0d1a33;--paper:#17203a;--ink:#eef2fb;--soft:#aab6d0;--line:#3a4768;--hint:#8f9cba;--field:#101830;--tint:#1e2949;--blue:#9dbdf5;--red:#ff9a9a;--redtint:#3a1f2c;--btn:#9dbdf5;--btnink:#0d1a33;--ok:#7bd6a2}}
+:root{color-scheme:light dark;--stamp:#1f4e9c;--ground:#1f4e9c;--paper:#fff;--ink:#16213a;--soft:#56617a;--line:#cfd6e4;--hint:#6b7488;--field:#fff;--tint:#f2f5fb;--accent:#1f4e9c;--red:#c4222d;--redtint:#fdeeee;--btn:#1f4e9c;--btnink:#fff;--ok:#1c7c4a}
+.green{--stamp:#17704a;--ground:#17704a;--ink:#14261d;--soft:#51645a;--line:#cbdad2;--hint:#64776d;--tint:#eef7f2;--accent:#17704a;--btn:#17704a}
+@media(prefers-color-scheme:dark){:root{--ground:#0d1a33;--paper:#17203a;--ink:#eef2fb;--soft:#aab6d0;--line:#3a4768;--hint:#8f9cba;--field:#101830;--tint:#1e2949;--accent:#9dbdf5;--red:#ff9a9a;--redtint:#3a1f2c;--btn:#9dbdf5;--btnink:#0d1a33;--ok:#7bd6a2}
+.green{--ground:#0a2116;--paper:#15291f;--ink:#ecf6f0;--soft:#a9c4b6;--line:#37543f;--hint:#8caa9a;--field:#0e1d15;--tint:#1c3629;--accent:#8fdcb4;--btn:#8fdcb4;--btnink:#0a2116}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.65 "PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
 main{width:min(100%,560px);margin:0 auto;padding:max(16px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
@@ -71,9 +74,15 @@ header{display:flex;gap:16px;align-items:flex-start;justify-content:space-betwee
 h1{font-size:clamp(26px,7vw,32px);line-height:1.2;margin:2px 0 8px;font-weight:700}
 h2{font-size:18px;line-height:1.4;margin:30px 0 10px}
 p{margin:0 0 12px}
-a{color:var(--blue);text-underline-offset:3px}
+a{color:var(--accent);text-underline-offset:3px}
 .stamp{flex:none;width:72px;padding:6px;background:radial-gradient(circle at 4px 4px,transparent 2.6px,#fff 3px) -4px -4px/8px 8px;transform:rotate(3deg);filter:drop-shadow(0 1px 1.5px rgb(0 0 0/.35))}
 .stamp svg{display:block;width:100%}
+.stamp .ground{fill:var(--stamp)}.stamp .flap{stroke:var(--stamp)}
+.tabs{display:flex;gap:6px;padding:0 10px}
+.tabs a{display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:8px 8px 0 0;background:rgb(255 255 255/.16);color:#fff;font-weight:600;text-decoration:none}
+.tabs a[aria-current]{background:var(--paper);color:var(--ink)}
+.tabs a:focus-visible{outline-color:#fff;outline-offset:-4px}
+.tabs a[aria-current]:focus-visible{outline-color:var(--accent)}
 .asker{margin:14px 0 22px;padding:10px 14px;background:var(--tint);border-radius:6px}
 .asker b{overflow-wrap:anywhere}
 .warn{background:var(--redtint);border-radius:6px;padding:12px 14px;margin:0 0 20px;overflow-wrap:anywhere}
@@ -86,7 +95,7 @@ a{color:var(--blue);text-underline-offset:3px}
 label.name{display:block;font-weight:600;margin:0 0 6px}
 input[type=text],input[type=email],input[type=password]{width:100%;height:48px;padding:0 14px;font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:6px;-webkit-appearance:none;appearance:none}
 ::placeholder{color:var(--hint);opacity:1}
-input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input:focus-visible,button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 input[aria-invalid=true]{border:2px solid var(--red)}
 .field{margin:0 0 18px}
 .withbutton{display:flex;gap:8px}

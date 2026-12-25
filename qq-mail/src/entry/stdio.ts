@@ -6,8 +6,9 @@ import { type MailAccount, MailPool } from '../mail/client.ts';
 import { DEFAULT_TIME_ZONE, isTimeZone } from '../mail/time.ts';
 import { createSaver } from '../mcp/save.ts';
 import { createMailServer } from '../mcp/server.ts';
+import { QQ } from '../providers.ts';
 
-/** 本机版入口：Claude 桌面扩展和 Claude Code 插件都用它，通过标准输入输出通信。 */
+/** 本机版入口：Claude 桌面扩展和 Claude Code 插件都用它，通过标准输入输出通信。只支持 QQ 邮箱。 */
 
 /** 没填的设置项，有的客户端会原样传来 ${user_config.xxx}。 */
 function setting(name: string): string {
@@ -23,8 +24,8 @@ function readAccount(): MailAccount {
   const zone = setting('QQMAIL_TIME_ZONE') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   try {
     return {
-      address: parseAddress(address),
-      authCode: parseAuthCode(code),
+      address: parseAddress(address, QQ),
+      authCode: parseAuthCode(code, QQ),
       displayName: parseDisplayName(setting('QQMAIL_NAME')),
       timeZone: isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE,
     };
@@ -34,7 +35,8 @@ function readAccount(): MailAccount {
 }
 
 const pool = new MailPool({
-  endpoints: endpointsFromEnv(),
+  provider: QQ,
+  endpoints: endpointsFromEnv(QQ.envPrefix),
   networkAdvice:
     process.env.CLAUDE_CODE_REMOTE === 'true'
       ? // 云端会话只放行网页流量，在里面装这个插件连不上邮件服务器

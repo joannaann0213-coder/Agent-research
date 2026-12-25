@@ -1,17 +1,16 @@
 import { connect, type Socket } from 'node:net';
 import { createServer, type Server, type TLSSocket } from 'node:tls';
 import type { TestCerts } from './certs.ts';
+import type { Flavour, Session } from './flavours.ts';
 
 /**
- * 套在 Dovecot 前面的 TLS 代理，模仿 QQ 邮箱 IMAP 服务器的怪脾气：
+ * 套在 Dovecot 前面的 TLS 代理，模仿真实邮箱服务器的怪脾气。各家不同的在 flavours.ts 里，几家都有的在这里：
  * - 不支持 AUTHENTICATE，只能用 LOGIN
- * - CAPABILITY 行尾多一个空格，能力列表也更短
- * - 按文字搜索（TEXT / SUBJECT / FROM……）不可靠，会把所有邮件都返回
+ * - 按文字搜索（TEXT / SUBJECT / FROM……）不可靠。QQ 会把所有邮件都返回
  * - 往「已发送」里存副本时可能回答 Mail has saved by smtp!
- * - 登录失败时返回 QQ 的那段英文
  */
 export interface QuirkOptions {
-  /** 往「Sent Messages」APPEND 时，用这句话拒绝。QQ 已经自己存过时回答「Mail has saved by smtp!」。 */
+  /** 往「已发送」APPEND 时，用这句话拒绝。QQ 已经自己存过时回答「Mail has saved by smtp!」。 */
   refuseSentCopy: string | null;
   /** 日期搜索也返回错误结果。 */
   brokenDateSearch: boolean;
@@ -43,12 +42,10 @@ export interface QuirkProxy {
   stop(): Promise<void>;
 }
 
-const LOGIN_FAILED =
-  'NO Login fail. Account is abnormal, service is not open, password is incorrect, login frequency limited, or system is busy. More information at https://help.mail.qq.com/detail/108/1023';
 const UNRELIABLE_SEARCH = /^(\S+ (?:UID )?SEARCH)\b.*\b(?:TEXT|BODY|SUBJECT|FROM|TO|CC|HEADER)\b/i;
 const DATE_SEARCH = /^(\S+ (?:UID )?SEARCH)\b.*\b(?:SINCE|BEFORE|ON|SENTSINCE|SENTBEFORE|SENTON)\b/i;
 
-export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): Promise<QuirkProxy> {
+export async function startQuirkProxy(upstreamPort: number, certs: TestCerts, flavour: Flavour): Promise<QuirkProxy> {
   const sockets = new Set<TLSSocket | Socket>();
   const proxy: QuirkProxy = {
     port: 0,
@@ -85,6 +82,7 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
     /** 正在吞掉的 APPEND：先假装同意接收，等内容传完再回答失败。 */
     let swallow: { tag: string; remaining: number; answer: string } | null = null;
     const loginTags = new Set<string>();
+    const session: Session = { loggedIn: false, identified: false };
     let selected = '';
 
     const fromClient = new LineSplitter(
@@ -106,8 +104,9 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
           proxy.logins++;
           loginTags.add(tag);
         }
-        if (options.intercept?.command.test(command)) {
-          const { answer, data } = options.intercept;
+        const reply = options.intercept?.command.test(command) ? options.intercept : flavour.reply(command, session);
+        if (reply) {
+          const { answer, data } = reply;
           if (answer) client.write(`${data ? `${data}\r\n` : ''}${tag} ${answer}\r\n`);
           return null;
         }
@@ -148,12 +147,13 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
         const tag = line.split(' ', 1)[0] ?? '';
         if (loginTags.has(tag)) {
           loginTags.delete(tag);
-          return / NO /.test(line) ? `${tag} ${LOGIN_FAILED}` : `${tag} OK Success login ok`;
+          session.loggedIn = !/ NO /.test(line);
+          return `${tag} ${session.loggedIn ? flavour.loginOk : flavour.loginFailed}`;
         }
-        if (/^\* CAPABILITY /i.test(line)) return `* CAPABILITY ${capability(options)} `;
-        if (/^\* OK \[CAPABILITY/i.test(line)) return `* OK [CAPABILITY ${capability(options)}] QQMail XMIMAP4Server ready`;
-        const answer = line.replace(/\[CAPABILITY [^\]]*\] ?/i, '');
-        return options.rewrite ? options.rewrite(answer) : answer;
+        if (/^\* CAPABILITY /i.test(line)) return `* CAPABILITY ${flavour.capabilities(options)}`;
+        if (/^\* OK \[CAPABILITY/i.test(line)) return `* OK ${flavour.greeting}`;
+        const answer = flavour.rewrite(line.replace(/\[CAPABILITY [^\]]*\] ?/i, ''));
+        return answer !== null && options.rewrite ? options.rewrite(answer) : answer;
       },
       (chunk) => client.write(chunk),
     );
@@ -167,10 +167,6 @@ export async function startQuirkProxy(upstreamPort: number, certs: TestCerts): P
   const address = server.address();
   proxy.port = typeof address === 'object' && address ? address.port : 0;
   return proxy;
-}
-
-function capability(options: QuirkOptions): string {
-  return `IMAP4 IMAP4rev1 XLIST ${options.noMove ? '' : 'MOVE '}IDLE AUTH=LOGIN AUTH=PLAIN NAMESPACE CHILDREN ID UIDPLUS`;
 }
 
 /** 按行转发 IMAP 数据；遇到 {n} 字面量就把后面 n 个字节原样放行。 */

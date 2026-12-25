@@ -8,6 +8,7 @@ import { type MailAccount, MailPool, toMailError } from '../src/mail/client.ts';
 import { encodeId } from '../src/mail/ids.ts';
 import { loadAttachment, loadMessage } from '../src/mail/read.ts';
 import { createMailServer } from '../src/mcp/server.ts';
+import { QQ } from '../src/providers.ts';
 import { startEnv, type TestEnv } from './support/env.ts';
 import { sample } from './support/messages.ts';
 
@@ -23,7 +24,7 @@ interface Reply {
 
 /** 每次都用新的连接池：登录失败的结果会被记住一会儿。 */
 async function open(options: { account?: Partial<MailAccount>; organize?: boolean; send?: boolean; endpoints?: Partial<TestEnv['endpoints']> } = {}): Promise<(name: string, args?: Record<string, unknown>) => Promise<Reply>> {
-  const pool = new MailPool({ endpoints: { ...env.endpoints, ...options.endpoints }, tls: { ca: env.certs.ca } });
+  const pool = new MailPool({ provider: QQ, endpoints: { ...env.endpoints, ...options.endpoints }, tls: { ca: env.certs.ca } });
   const server = createMailServer({ pool, account: () => ({ ...env.account, ...options.account }), permissions: { organize: options.organize ?? true, send: options.send ?? false } });
   const client = new Client({ name: 'test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -125,7 +126,7 @@ describe('检查连接', () => {
 
   it('服务器中途不回应：按时停下，已经查到的照样告诉用户', async () => {
     env.proxy.options.intercept = { command: /^(?:X?LIST|LSUB)/i, answer: '' };
-    const pool = new MailPool({ endpoints: env.endpoints, tls: { ca: env.certs.ca } });
+    const pool = new MailPool({ provider: QQ, endpoints: env.endpoints, tls: { ca: env.certs.ca } });
     closing.push(async () => env.proxy.dropAll());
     const started = Date.now();
     const { steps, technical } = await checkConnection(pool, env.account, { organize: true, send: true, budgetMs: 1_500 });
@@ -267,7 +268,7 @@ describe('服务器回答得和预想不一样', () => {
       list: async () => [{ path: 'INBOX', name: 'INBOX', flags: new Set() }],
       fetchOne: async (_range: string, query: { source?: unknown }) => ({ seq: 1, uid: 1, headers: Buffer.from('Subject: big\r\n\r\n'), ...(query.source ? { source: source.subarray(0, 25_000_000) } : {}) }),
     } as unknown as Parameters<typeof loadAttachment>[0];
-    const id = encodeId({ folder: 'INBOX', uidValidity: '9', uid: 1 });
+    const id = encodeId({ folder: 'INBOX', uidValidity: '9', uid: 1 }, QQ);
     const message = await loadMessage(client, id);
     assert.deepEqual([message.text, message.cut, message.missing, message.attachments[0]?.filename], ['hello', true, false, 'big.zip']);
     for (const wanted of [undefined, 'big.zip', 'raw-1']) await assert.rejects(loadAttachment(client, id, wanted, 60_000_000), /这封邮件太大，附件没法完整下载/);

@@ -4,7 +4,7 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
-import { TEST_CODE, TEST_USER } from './dovecot.ts';
+import { TEST_CODE, TEST_USER, TEST_USER_163 } from './dovecot.ts';
 
 /** 扮演 Claude（或 ChatGPT）和坐在电脑前的用户：点「连接」、填授权页、拿到令牌、调用工具。 */
 
@@ -48,12 +48,14 @@ export async function openConsent(url: string, browser = new Browser()): Promise
   return { browser, page: await response.text(), response, client };
 }
 
+/** 填好授权页并提交。base 是连接器的网址：QQ 邮箱的就是网站本身，163 邮箱的末尾有 /163。 */
 export async function submit(base: string, page: string, fields: Record<string, string>, headers: Record<string, string> = {}): Promise<Response> {
+  const address = base.endsWith('/163') ? TEST_USER_163 : TEST_USER;
   return await fetch(`${base}/authorize`, {
     method: 'POST',
     redirect: 'manual',
-    headers: { origin: base, ...headers },
-    body: new URLSearchParams({ request: hidden(page), time_zone: 'Asia/Shanghai', address: TEST_USER, auth_code: TEST_CODE, organize: '1', ...fields }),
+    headers: { origin: new URL(base).origin, ...headers },
+    body: new URLSearchParams({ request: hidden(page), time_zone: 'Asia/Shanghai', address, auth_code: TEST_CODE, organize: '1', ...fields }),
   });
 }
 

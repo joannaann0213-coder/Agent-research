@@ -39,9 +39,15 @@ const MAX_PARTS = 500;
 /** 一封信至少有一段正文或一个附件；什么都没有，说明服务器没给出可用的结构信息。 */
 export const isEmptyLayout = (layout: MessageLayout): boolean => layout.sections.length + layout.attachments.length + layout.inlineImages.length === 0;
 
+/**
+ * 一个部分都没有的 multipart。163 会这样写：("mixed" NIL NIL NIL)，邮件库读成类型是「mixed/」的一个部分，
+ * 照着显示就是一个不存在的附件。
+ */
+const isHollow = (node: MessageStructureObject): boolean => /^(?!(?:text|image|audio|video|application|message|font|model)\/)[^/]+\/$/.test(node.type);
+
 export function describeLayout(root: MessageStructureObject | undefined): MessageLayout {
   const layout: MessageLayout = { sections: [], attachments: [], inlineImages: [] };
-  if (!root) return layout;
+  if (!root || isHollow(root)) return layout;
   const fallback: Leaf[] = [];
   let budget = MAX_PARTS;
 
@@ -59,7 +65,7 @@ export function describeLayout(root: MessageStructureObject | undefined): Messag
 
   const walk = (node: MessageStructureObject): BodySection[] => {
     if (budget-- <= 0) return [];
-    const children = node.type.startsWith('multipart/') ? (node.childNodes ?? []) : null;
+    const children = node.type.startsWith('multipart/') ? (node.childNodes ?? []).filter((child) => !isHollow(child)) : null;
     if (!children) {
       const leaf = toLeaf(node);
       if (!isBody(leaf)) {
