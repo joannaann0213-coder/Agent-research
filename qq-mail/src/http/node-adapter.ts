@@ -19,8 +19,8 @@ const bareAddress = (address: string): string =>
 
 /**
  * 访问者的地址，用来限制尝试次数。服务前面通常有一层负责 https 的程序，连过来的都是它的地址，
- * 真正的访问者由它写在 X-Forwarded-For 的最后面。只看最后这一个，前面的可能是访问者自己编的；
- * 而且只有从本机或内网连过来时才看。
+ * 真正的访问者由它写在 X-Forwarded-For 的最后面。只有从本机或内网连过来时才看，而且只看最后这一个，
+ * 前面的可能是访问者自己编的。前面有两层代理时大家会共用一份次数，宁可这样也不信编的地址。
  */
 export function visitorAddress(direct: string | undefined, forwarded: string | undefined): string {
   const peer = bareAddress(direct ?? '');

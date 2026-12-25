@@ -2,7 +2,7 @@ import type { ImapFlow } from 'imapflow';
 import { MailError } from '../errors.ts';
 import { buildRaw, newMessageId, type OutgoingMessage } from '../mime/compose.ts';
 import { headerAddresses, headerText, type MailAddress, parseHeaders, parseMessageIds } from '../mime/headers.ts';
-import { draftRecipients } from '../mime/recipients.ts';
+import { draftRecipients, isValidAddress } from '../mime/recipients.ts';
 import { oneLine } from '../mime/text.ts';
 import { type MailAccount, type MailPool, openFolder } from './client.ts';
 import { type Folder, folderByRole } from './folders.ts';
@@ -68,11 +68,11 @@ export async function sendDraft(pool: MailPool, account: MailAccount, id: string
   const headers = parseHeaders(source);
   const people = ['to', 'cc', 'bcc'].map((key) => draftRecipients(headers.get(key) ?? []));
   const [to, cc, bcc] = people.map((item) => item.list) as [MailAddress[], MailAddress[], MailAddress[]];
-  const nameless = people.flatMap((item) => item.nameless);
-  if (nameless.length > 0) throw new MailError('invalid_input', `草稿的收件人「${nameless.slice(0, 5).join('、')}」只有名字、没有邮箱地址，发出去会漏掉。请先用 update_draft 补上完整地址。`);
+  const unclear = people.flatMap((item) => item.unclear);
+  if (unclear.length > 0) throw new MailError('invalid_input', `草稿的收件人「${unclear.slice(0, 5).join('、')}」看不出是哪个邮箱地址，所以没有发出。请先用 update_draft 写明完整地址。`);
   const subject = oneLine(headerText(headers, 'subject'));
   if (to.length + cc.length + bcc.length === 0) throw new MailError('invalid_input', '这封草稿还没有收件人，请先补上。');
-  const invalid = [...to, ...cc, ...bcc].find((item) => item.address.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(item.address));
+  const invalid = [...to, ...cc, ...bcc].find((item) => !isValidAddress(item.address));
   if (invalid) throw new MailError('invalid_input', `草稿里的收件人「${oneLine(invalid.address).slice(0, 80)}」不是有效的邮箱地址。`);
 
   const messageId = parseMessageIds(headers.get('message-id')?.[0])[0] ?? newMessageId(account.address);

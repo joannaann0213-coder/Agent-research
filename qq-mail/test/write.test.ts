@@ -188,15 +188,15 @@ describe('草稿', () => {
     assert.match(message.html, /真正的内容 a&#60;b[\s\S]*免责声明/);
   });
 
-  it('改草稿时，没隔开的地址拆成两个人，只有名字的说明没保留', async () => {
+  it('改草稿时，没隔开的地址拆成两个人，看不出地址的说明没保留', async () => {
     const id = await foreignDraft('收件人不全', [`To: ${word('张三')}, li@b.com x@b.com`, 'Cc: "y@b.com" <y@b.com>']);
     const result = await run((client) => updateDraft(client, env.account, id, { subject: '收件人不全 2' }));
-    assert.deepEqual(result.nameless, ['张三']);
+    assert.deepEqual(result.unclear, ['张三']);
     assert.deepEqual(result.message.to, [{ name: '', address: 'li@b.com' }, { name: '', address: 'x@b.com' }]);
     assert.deepEqual((await open(result.id!)).cc, [{ name: '', address: 'y@b.com' }]);
     const merged = await foreignDraft('名字被并在一起', [`To: ${word('张三')}, ${word('李四')} <li@b.com>`]);
     const next = await run((client) => updateDraft(client, env.account, merged, { body: 'x' }));
-    assert.deepEqual([next.nameless, next.message.to], [['张三'], [{ name: '李四', address: 'li@b.com' }]]);
+    assert.deepEqual([next.unclear, next.message.to], [['张三'], [{ name: '李四', address: 'li@b.com' }]]);
   });
 
   it('拿普通邮件当草稿改会被拒绝', async () => {
@@ -399,7 +399,7 @@ describe('发送', () => {
     await sendDraft(env.pool, env.account, await foreignDraft('名字是旧地址', ['To: old@b.com <new@b.com>, "x@b.com"', 'Cc: a@qq.com, (note)']));
     assert.deepEqual(env.sent[1]?.to, ['new@b.com', 'x@b.com', 'a@qq.com']);
     const id = await foreignDraft('漏了地址', [`To: ${word('张三')}, li@b.com`]);
-    await assert.rejects(sendDraft(env.pool, env.account, id), /收件人「张三」只有名字、没有邮箱地址/);
+    await assert.rejects(sendDraft(env.pool, env.account, id), /收件人「张三」看不出是哪个邮箱地址，所以没有发出/);
     assert.equal(env.sent.length, 2);
   });
 

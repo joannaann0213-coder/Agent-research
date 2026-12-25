@@ -365,7 +365,7 @@ class Converter {
   }
 
   private append(value: string, link: OpenLink | null, strike: OpenStrike | null = null): void {
-    this.hasContent = true;
+    this.hasContent ||= value.trim() !== '';
     if (!this.current) {
       this.flushBlank();
       this.current = this.marker;
@@ -549,11 +549,11 @@ function parseStyle(source: string | undefined): Style {
   if (!source) return NO_STYLE;
   const style: Style = new Map();
   const locked = new Set<string>();
-  for (const part of plainCss(source).toLowerCase().split(';')) {
+  for (const part of source.toLowerCase().split(';')) {
     const colon = part.indexOf(':');
     if (colon === -1) continue;
-    const name = part.slice(0, colon).trim();
-    const value = part.slice(colon + 1, colon + 300);
+    const name = plainCss(part.slice(Math.max(0, colon - 300), colon)).trim();
+    const value = plainCss(part.slice(colon + 1, colon + 300));
     const mark = /!\s{0,20}important/.exec(value);
     if (locked.has(name) && !mark) continue;
     if (mark) locked.add(name);
@@ -562,16 +562,14 @@ function parseStyle(source: string | undefined): Style {
   return style;
 }
 
-const CSS_SPECIAL = /\/\*[^]*?(?:\*\/|$)|"(?:[^"\\]|\\[^])*"?|'(?:[^'\\]|\\[^])*'?|\\(?:([0-9a-f]{1,6})[ \t\r\n\f]?|([^]))/gi;
-
-/** 处理注释、引号和转义。冒号后面夹一段注释，或者把 none 写成 n\6fne，在浏览器里照样是隐藏。 */
+/**
+ * 去掉注释，还原写成 \6e 的字母：display:/**\/none 和 display:n\6fne 在浏览器里照样是隐藏。
+ * 每一条单独处理，一条写得奇怪不影响旁边的。
+ */
 const plainCss = (css: string): string =>
-  css.replace(CSS_SPECIAL, (whole: string, hex: string | undefined, char: string | undefined) => {
-    if (whole.startsWith('/')) return ' ';
-    if (hex === undefined && char === undefined) return '""';
-    const code = Number.parseInt(hex ?? '0', 16);
-    const decoded = char ?? (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '');
-    return /[;:]/.test(decoded) ? '_' : decoded;
+  css.replace(/\/\*[^]*?(?:\*\/|$)/g, ' ').replace(/\\([0-9a-f]{1,6})[ \t\r\n\f]?/g, (whole: string, hex: string) => {
+    const code = Number.parseInt(hex, 16);
+    return code < 0x80 && /[\w-]/.test(String.fromCharCode(code)) ? String.fromCharCode(code) : whole;
   });
 
 /** 0、0px、.0001pt（Word 的写法）都算零。 */

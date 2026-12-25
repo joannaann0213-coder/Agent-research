@@ -95,7 +95,7 @@ export function unwrapFlowed(text: string, delSp: boolean): string {
 
 // 引用原邮件的几种开头。都只看单独一行，行首的「>」和空格已经去掉。
 /** QQ 邮箱、网易邮箱大师。 */
-const DASHED = /^-{2,}\s*(?:(?:回复的|转发的)?(?:原始邮件|原邮件|邮件)|原始郵件|转发邮件|轉寄郵件|Original(?: Message| Email)?|Forwarded message)\s*-{2,}/i;
+const DASHED = /^-{2,}\s*(?:(?:回复的|转发的)?(?:原始邮件|原邮件)|(?:回复的|转发的)邮件|原始郵件|转发邮件|轉寄郵件|Original(?: Message| Email)?|Forwarded message)\s*-{2,}/i;
 /** Outlook、Foxmail、阿里邮箱：发件人在前，下一行是发送时间。 */
 const SENDER = /^(?:发件人|寄件者|寄件人|From)\s*[:：]/i;
 const SENT_AT = /^(?:发送时间|发件时间|发送日期|日\s?期|寄件日期|傳送時間|時間|时间|Sent|Date)\s*[:：]/i;

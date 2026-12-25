@@ -126,8 +126,8 @@ export interface DraftUpdate extends DraftResult {
   keptHistory: boolean | null;
   /** 换正文时，旧草稿里还有一段像是引用的内容没有留下。 */
   droppedQuote: boolean;
-  /** 原来的收件人里只有名字没有地址的，没法保留。 */
-  nameless: string[];
+  /** 原来的收件人里看不出地址是哪个的，没法保留。 */
+  unclear: string[];
 }
 
 /**
@@ -152,7 +152,7 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
   const files = await downloadParts(client, ref.uid, [...attachments, ...images], LIMITS.forwardMaxBytes);
   const people = ([['to', '收件人'], ['cc', '抄送'], ['bcc', '密送']] as const).map(([key, label]) => {
     const value = changes[key];
-    return value ? { list: parseRecipients(value, label), nameless: [] } : draftRecipients(old.headers.get(key) ?? []);
+    return value ? { list: parseRecipients(value, label), unclear: [] } : draftRecipients(old.headers.get(key) ?? []);
   });
   const recipients = dedupeRecipients({ to: people[0]!.list, cc: people[1]!.list, bcc: people[2]!.list });
   const message: OutgoingMessage = {
@@ -178,7 +178,7 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
     droppedImages: inlineImages.length - images.length,
     keptHistory: changes.body === undefined ? null : history !== '',
     droppedQuote: unsure,
-    nameless: people.flatMap((item) => item.nameless),
+    unclear: people.flatMap((item) => item.unclear),
   };
 }
 

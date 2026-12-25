@@ -161,7 +161,11 @@ describe('HTML 转文字', () => {
     }
     assert.deepEqual(htmlToText('<ul><li><span style="display:none">暗号</span></li></ul><hr>').hiddenOnly, true);
     assert.equal(htmlToText('<hr><ul><li></li></ul>').text, '');
-    assert.equal(htmlToText('<span style="display\\:none">看得见</span><p style="dis/**/play:none">也看得见</p>').hiddenOnly, false);
+    assert.equal(htmlToText('<pre>  </pre><div style="display:none">暗号</div>').hiddenOnly, true);
+    // 一条写得奇怪，不影响旁边的；浏览器不认的写法不算隐藏
+    for (const odd of ['background:url(//a.com/*b.png)', "background:url(it's.png)", "font-family:'a", 'color:/*']) assert.equal(htmlToText(`<p style="${odd};display:none">暗号</p><p>正文</p>`).text, '正文', odd);
+    for (const shown of ['display\\:none', 'dis/**/play:none', 'display:none\\9', 'font-size:0\\9']) assert.equal(htmlToText(`<p style="${shown}">看得见</p>`).hiddenOnly, false, shown);
+    assert.equal(htmlToText(`<p style="font-family:'${'a'.repeat(9_000_000)}'">正文</p>`).text, '正文');
   });
 
   it('列表里包着段落时，符号和文字在同一行', () => {
@@ -312,6 +316,7 @@ describe('文字清理', () => {
     // 用户自己在转述，下面没有引用行
     assert.deepEqual(draftHistory('根据 2024-01-05 客户来信：\n1. 甲\n2. 乙', true), none(true));
     assert.deepEqual(draftHistory(`根据 2024-01-05 客户来信：\n1. 甲\n\n${dashed}`, true), { history: dashed, unsure: true });
+    assert.deepEqual(draftHistory('你好\n-- 邮件 --\n旧话', true), none());
     assert.deepEqual(draftHistory('就这些。', true), none());
   });
 });
@@ -411,14 +416,19 @@ describe('写信', () => {
       { name: '', address: 'F@x.com' },
     ]);
     assert.throws(() => parseRecipients('张三、李四 <b@c.com>', '收件人'), /收件人里的「张三」不是有效的邮箱地址/);
-    assert.throws(() => parseRecipients(['a@b.com', '张三 <>'], '收件人'), /收件人里的「张三」不是有效的邮箱地址/);
-    for (const value of ['<>', 'a@b.com.', 'a@.com', 'a@b..com', '张三：a@b.com']) assert.throws(() => parseRecipients(value, '抄送'), /抄送里的「.*」不是有效的邮箱地址/, value);
+    assert.throws(() => parseRecipients(['a@b.com', '张三 <>'], '收件人'), /收件人里的「张三 <>」不是有效的邮箱地址/);
+    assert.deepEqual(parseRecipients('a@例子.中国 b@x.xn--p1ai'.split(' '), '').length, 2);
+    for (const value of ['<>', 'a@b.com.', 'a@.com', 'a@b..com', 'a@b.com张三', 'a@b', 'a@b.c', '张三：a@b.com', `${'a'.repeat(250)}@b.com`]) assert.throws(() => parseRecipients(value, '抄送'), /抄送里的「.*」不是有效的邮箱地址/, value);
   });
 
   it('名字里长得像地址的，不会变成多出来的收件人', () => {
     const cases: [string, string, string][] = [
       ['info@old.com <billing@new.com>', 'info@old.com', 'billing@new.com'],
       ['张三@公司 <z@x.com>', '张三@公司', 'z@x.com'],
+      ['张三@公司 销售部 <z@x.com>', '张三@公司 销售部', 'z@x.com'],
+      ['"张三 a@x.com" <z@x.com>', '张三 a@x.com', 'z@x.com'],
+      ['=?utf-8?Q?a@x.com?=', '', 'a@x.com'],
+      ['=?utf-8?Q?a@x.com?= <=?utf-8?B?YkB4LmNvbQ==?=>', 'a@x.com', 'b@x.com'],
       ["'a@qq.com' <a@qq.com>", '', 'a@qq.com'],
       ['"a@x.com"', '', 'a@x.com'],
       ['=?utf-8?Q?a, b?= <c@x.com>', 'a, b', 'c@x.com'],
@@ -429,14 +439,39 @@ describe('写信', () => {
       ['a@qq.com, (备注)', '', 'a@qq.com'],
     ];
     for (const [value, name, address] of cases) {
-      assert.deepEqual(draftRecipients([value]), { list: [{ name, address }], nameless: [] }, value);
+      assert.deepEqual(draftRecipients([value]), { list: [{ name, address }], unclear: [] }, value);
       assert.deepEqual(parseRecipients(value, '收件人'), [{ name, address }], value);
     }
-    // 没隔开的两个地址：草稿里都算收件人；只有名字的单独列出来
-    assert.deepEqual(draftRecipients(['张三 <a@b.com> 李四 <b@c.com>, 王五', 'x@y.com z@y.com']), {
+    // 没隔开、但看得清楚的两个地址：草稿里都算收件人
+    assert.deepEqual(draftRecipients(['张三 <a@b.com> 李四 <b@c.com>', 'x@y.com z@y.com']), {
       list: [{ name: '张三', address: 'a@b.com' }, { name: '李四', address: 'b@c.com' }, { name: '', address: 'x@y.com' }, { name: '', address: 'z@y.com' }],
-      nameless: ['王五'],
+      unclear: [],
     });
+    // 看不出是谁的不猜，都指出来
+    for (const value of ['a@x.com 李四 <b@x.com>', 'a@x.com b@x.com <c@x.com>', '王五', '(a@x.com)', '=?utf-8?B?546L5LqU?=', '王五 <>']) {
+      assert.deepEqual(draftRecipients(['ok@x.com', value]), { list: [{ name: '', address: 'ok@x.com' }], unclear: [value.replace(/=\?.*\?=/, '王五')] }, value);
+      assert.throws(() => parseRecipients(['ok@x.com', value], '收件人'), /收件人里的「.*」(?:不是有效的邮箱地址|不止一个地址)/, value);
+    }
+  });
+
+  it('不管怎么排列，写出来的地址都不会悄悄不见', () => {
+    const kinds: ((n: number) => string)[] = [(n) => `a${n}@x.com`, (n) => `<g${n}@x.com>`, (n) => `词${n}`, (n) => `"q${n}@x.com"`, (n) => `(n${n}@x.com)`, () => ','];
+    const visit = (parts: string[]): void => {
+      const source = parts.join(' ');
+      const { list, unclear } = parts.length > 0 ? draftRecipients([source]) : { list: [], unclear: [] };
+      parts.forEach((part, index) => {
+        const address = part.replace(/[<>"()]/g, '');
+        if (!part.includes('@') || unclear.some((text) => text.includes(address))) return;
+        const times = list.filter((person) => person.address === address).length;
+        const asName = list.some((person) => (/^["(]/.test(part) ? person.name.includes(address) : person.name === address));
+        const segment = source.split(',')[parts.slice(0, index).filter((item) => item === ',').length]!;
+        // 括号里的备注可以略过，只要同一段里有别的收件人
+        const asNote = part.startsWith('(') && list.some((person) => segment.includes(person.address));
+        assert.ok(times === (part.startsWith('(') ? 0 : 1) || (times === 0 && !part.startsWith('<') && asName) || asNote, `${source} 里的 ${address}：${JSON.stringify({ list, unclear })}`);
+      });
+      if (parts.length < 4) for (const kind of kinds) visit([...parts, kind(parts.length)]);
+    };
+    visit([]);
   });
 
   it('收件人里夹带换行不能变成新的信头', async () => {
