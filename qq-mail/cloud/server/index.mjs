@@ -51664,6 +51664,7 @@ var QQ = {
   exampleAddress: "12345678@qq.com",
   onlyThese: "这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["sent messages", "sent"], ["drafts", "drafts"], ["deleted messages", "trash"], ["junk", "junk"]]),
+  network: {},
   identifyAfterLogin: false,
   sentCopyWaits: [],
   webmail: "mail.qq.com",
@@ -51703,6 +51704,7 @@ var NETEASE = {
   exampleAddress: "name@163.com",
   onlyThese: "这里只能连接网易的个人邮箱：@163.com、@126.com 或 @yeah.net。企业邮箱和 VIP 邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["已发送", "sent"], ["草稿箱", "drafts"], ["已删除", "trash"], ["垃圾邮件", "junk"]]),
+  network: { autoSelectFamilyAttemptTimeout: 3e3, ecdhCurve: "X25519:P-256:P-384" },
   identifyAfterLogin: true,
   sentCopyWaits: [1e3, 2e3, 3e3],
   webmail: "mail.163.com",
@@ -52220,7 +52222,7 @@ var Sealer = class {
 var aad = (type) => Buffer.from(`qq-mail-connector:v${VERSION}:${type}`);
 
 // src/constants.ts
-var VERSION2 = "0.4.0";
+var VERSION2 = "0.4.1";
 function endpointsFromEnv(prefix, env = process.env) {
   const imapHost = env[`${prefix}_IMAP_HOST`];
   const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);
@@ -67191,6 +67193,10 @@ var MailPool = class {
     this.tls = options.tls;
     this.networkAdvice = options.networkAdvice ?? CHECK_NETWORK;
   }
+  /** 和收信服务器建立加密连接时的设置。检查能不能连上时也用它，结果才和真正连接时一样。 */
+  get imapTls() {
+    return { ...this.provider.network, ...this.tls };
+  }
   /** 这个地址用哪台服务器；不写地址就是默认后缀的。只从官方名单里查，不拿外面来的内容拼，免得把授权码发去别处。 */
   endpoints(address) {
     const { servers, onlyThese } = this.provider;
@@ -67305,7 +67311,7 @@ var MailPool = class {
       // 附件传输时用 base64，比原文件大三分之一多，这里要留够
       maxLiteralSize: Math.ceil(LIMITS.saveMaxBytes * 1.5),
       maxResponseSize: Math.ceil(LIMITS.saveMaxBytes * 1.6),
-      ...this.tls ? { tls: this.tls } : {}
+      tls: this.imapTls
     });
     providers.set(client, this.provider);
     client.on("error", () => {
@@ -94067,33 +94073,55 @@ var PLUGIN = `<h2>在 Claude 里也可以装成插件</h2>
 
 // src/http/reachability.ts
 import { connect } from "node:tls";
+var WAIT = { connect: 12e3, greeting: 1e4 };
 var Reachability = class {
   pool;
+  wait;
   cached = null;
-  constructor(pool) {
+  constructor(pool, wait = WAIT) {
     this.pool = pool;
+    this.wait = wait;
   }
   check() {
     if (this.cached && this.cached.until > Date.now()) return this.cached.result;
     const { imapHost, imapPort, smtpHost, smtpPort } = this.pool.endpoints();
-    const result = Promise.all([this.greets(imapHost, imapPort, /^\* OK/i), this.greets(smtpHost, smtpPort, /^220/)]).then(([imap, smtp]) => ({ imap, smtp }));
+    const result = Promise.all([
+      this.greets(imapHost, imapPort, /^\* OK/i, this.pool.imapTls),
+      this.greets(smtpHost, smtpPort, /^220/, this.pool.tls)
+    ]).then(([imap, smtp]) => ({ imap, smtp }));
     this.cached = { until: Date.now() + 6e4, result };
     return result;
   }
-  greets(host, port, expected) {
+  greets(host, port, expected, options) {
     return new Promise((resolve3) => {
-      const socket = connect({ host, port, servername: host, ...this.pool.tls });
+      const socket = connect({ host, port, servername: host, ...options });
+      const addresses = [];
+      let step = "tcp connect";
       let text2 = "";
-      const finish = (ok) => {
+      let timer;
+      const finish = (problem) => {
+        clearTimeout(timer);
+        socket.removeAllListeners("close");
         socket.destroy();
-        resolve3(ok);
+        if (problem) console.warn(`unreachable: ${host}:${port} at ${step} (${problem}), address: ${addresses.join(" ") || "none"}`);
+        resolve3(!problem);
       };
-      socket.setTimeout(8e3, () => finish(false));
-      socket.on("error", () => finish(false));
-      socket.on("close", () => resolve3(false));
+      const waitFor = (ms) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish("no answer"), ms);
+      };
+      waitFor(this.wait.connect);
+      socket.on("lookup", (_error, address) => addresses.push(address));
+      socket.on("connect", () => step = "tls handshake");
+      socket.on("secureConnect", () => {
+        step = "greeting";
+        waitFor(this.wait.greeting);
+      });
+      socket.on("error", (error63) => finish(error63.code ?? error63.name));
+      socket.on("close", () => finish("closed"));
       socket.on("data", (chunk) => {
         text2 += chunk.toString("latin1");
-        if (text2.length > 4 || text2.includes("\n")) finish(expected.test(text2));
+        if (text2.length > 4 || text2.includes("\n")) finish(expected.test(text2) ? void 0 : "unexpected answer");
       });
     });
   }

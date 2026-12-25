@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
+import { type AddressInfo, createServer, type Server, type Socket } from 'node:net';
+import { after, afterEach, before, beforeEach, describe, it, type TestContext } from 'node:test';
+import { createServer as createTlsServer } from 'node:tls';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { ImapFlow } from 'imapflow';
 import { parseAddress, parseAuthCode } from '../src/auth/account.ts';
+import { Reachability } from '../src/http/reachability.ts';
 import { checkConnection } from '../src/mail/check.ts';
 import { MailPool } from '../src/mail/client.ts';
 import { listFolders, resolveFolder } from '../src/mail/folders.ts';
@@ -355,5 +358,57 @@ describe('163：发信', () => {
     env.smtp.rejectData = 'DT:SPM 163 smtp11,D8CowABXN_example,please see http://mail.163.com/help/help_spam_16.htm';
     await assert.rejects(send('拒收'), /没有发出去：163 邮箱拒绝了这封信（.*DT:SPM/);
     assert.equal(env.sent.length, 0);
+  });
+});
+
+describe('163：连不上的时候', () => {
+  const listen = async (server: Server): Promise<number> => {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return (server.address() as AddressInfo).port;
+  };
+
+  it('握手的第一个包一段就能发完：要拆成两段的话，有的服务器等不齐就不回应', async () => {
+    const firstPacket = async (provider: Provider): Promise<number> => {
+      let size = 0;
+      const server = createServer((socket) => socket.once('data', (chunk) => ((size = chunk.length), socket.destroy())));
+      const imapPort = await listen(server);
+      await assert.rejects(new MailPool({ provider, endpoints: { imapHost: 'localhost', imapPort } }).verify(env.account));
+      server.close();
+      return size;
+    };
+    const size = await firstPacket(NETEASE);
+    assert.ok(size > 100 && size < 1_200, `${size} 字节`);
+  });
+
+  /** 收信服务器换成另一台（或一个端口），看检查的结果和日志。 */
+  const look = async (t: TestContext, imap: Server | number): Promise<{ result: { imap: boolean; smtp: boolean }; log: string }> => {
+    const open = new Set<Socket>();
+    const server = typeof imap === 'number' ? null : imap;
+    server?.on('connection', (socket: Socket) => open.add(socket.on('error', () => {})));
+    const imapPort = typeof imap === 'number' ? imap : await listen(imap);
+    const warn = t.mock.method(console, 'warn', () => {});
+    const target = new MailPool({ provider: NETEASE, endpoints: { ...env.endpoints, imapPort }, tls: pool.tls });
+    const result = await new Reachability(target, { connect: 300, greeting: 300 }).check();
+    for (const socket of open) socket.destroy();
+    server?.close();
+    return { result, log: warn.mock.calls.map((call) => String(call.arguments[0])).join('\n').replace(String(imapPort), '993') };
+  };
+
+  it('能连上：不写日志', async (t) => {
+    assert.deepEqual(await look(t, env.endpoints.imapPort), { result: { imap: true, smtp: true }, log: '' });
+  });
+
+  it('日志写明卡在哪一步', async (t) => {
+    const silent = await look(t, createServer(() => {}));
+    assert.deepEqual(silent.result, { imap: false, smtp: true });
+    assert.match(silent.log, /^unreachable: localhost:993 at tls handshake \(no answer\), address: .*127\.0\.0\.1/);
+    const mute = await look(t, createTlsServer({ cert: env.certs.cert, key: env.certs.key }, () => {}));
+    assert.match(mute.log, /at greeting \(no answer\)/);
+    const full = await look(t, createTlsServer({ cert: env.certs.cert, key: env.certs.key }, (socket) => socket.end('* BYE too many connections\r\n')));
+    assert.match(full.log, /at greeting \(unexpected answer\)/);
+    const closed = createServer();
+    const port = await listen(closed);
+    await new Promise((resolve) => closed.close(resolve));
+    assert.match((await look(t, port)).log, /at tcp connect \(ECONNREFUSED\)/);
   });
 });

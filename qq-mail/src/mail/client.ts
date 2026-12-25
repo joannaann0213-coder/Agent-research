@@ -73,6 +73,11 @@ export class MailPool {
     this.networkAdvice = options.networkAdvice ?? CHECK_NETWORK;
   }
 
+  /** 和收信服务器建立加密连接时的设置。检查能不能连上时也用它，结果才和真正连接时一样。 */
+  get imapTls(): ConnectionOptions {
+    return { ...this.provider.network, ...this.tls };
+  }
+
   /** 这个地址用哪台服务器；不写地址就是默认后缀的。只从官方名单里查，不拿外面来的内容拼，免得把授权码发去别处。 */
   endpoints(address?: string): MailEndpoints {
     const { servers, onlyThese } = this.provider;
@@ -194,7 +199,7 @@ export class MailPool {
       // 附件传输时用 base64，比原文件大三分之一多，这里要留够
       maxLiteralSize: Math.ceil(LIMITS.saveMaxBytes * 1.5),
       maxResponseSize: Math.ceil(LIMITS.saveMaxBytes * 1.6),
-      ...(this.tls ? { tls: this.tls } : {}),
+      tls: this.imapTls,
     });
     providers.set(client, this.provider);
     // 不监听的话，空闲连接被服务器断开会让整个进程崩溃

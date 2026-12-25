@@ -1,5 +1,15 @@
 import type { FolderRole } from './mail/folders.ts';
 
+export interface NetworkOptions {
+  /** 一个域名有几台服务器时，每台等多少毫秒没连上就换下一台。Node 默认 250，跨境线路常常不够。 */
+  autoSelectFamilyAttemptTimeout?: number;
+  /**
+   * 加密握手用哪些算法。Node 默认会带上抗量子算法，握手的第一个包有 1.6 KB，要拆成两段发，
+   * 有的服务器等不齐就一直不回应。只用常见的几种，一段就能发完。
+   */
+  ecdhCurve?: string;
+}
+
 /**
  * 支持哪些邮箱。每一家的服务器、文件夹名字、给用户看的说明，以及和别家不一样的脾气都写在这里，
  * 别处只按这张表做事，不再判断是哪一家。
@@ -27,6 +37,8 @@ export interface Provider {
   onlyThese: string;
   /** 固定的文件夹名字（小写）。先认名字，再认服务器标注的用途，免得用户自建的文件夹抢了位置。 */
   folders: Map<string, FolderRole>;
+  /** 连收信服务器时要用的网络设置。和 Node 默认一样的不写。 */
+  network: NetworkOptions;
   /** 登录以后要再报一次自己是什么程序，否则打不开文件夹。 */
   identifyAfterLogin: boolean;
   /** 发信后服务器会自己在「已发送」存一份，但可能晚一点才出现。没看到时，隔这些时间（毫秒）再看。 */
@@ -66,6 +78,7 @@ export const QQ: Provider = {
   exampleAddress: '12345678@qq.com',
   onlyThese: '这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。',
   folders: new Map([['inbox', 'inbox'], ['sent messages', 'sent'], ['drafts', 'drafts'], ['deleted messages', 'trash'], ['junk', 'junk']]),
+  network: {},
   identifyAfterLogin: false,
   sentCopyWaits: [],
   webmail: 'mail.qq.com',
@@ -109,6 +122,7 @@ export const NETEASE: Provider = {
   exampleAddress: 'name@163.com',
   onlyThese: '这里只能连接网易的个人邮箱：@163.com、@126.com 或 @yeah.net。企业邮箱和 VIP 邮箱不支持。',
   folders: new Map([['inbox', 'inbox'], ['已发送', 'sent'], ['草稿箱', 'drafts'], ['已删除', 'trash'], ['垃圾邮件', 'junk']]),
+  network: { autoSelectFamilyAttemptTimeout: 3_000, ecdhCurve: 'X25519:P-256:P-384' },
   identifyAfterLogin: true,
   sentCopyWaits: [1_000, 2_000, 3_000],
   webmail: 'mail.163.com',

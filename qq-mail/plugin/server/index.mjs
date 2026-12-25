@@ -50843,6 +50843,7 @@ var QQ = {
   exampleAddress: "12345678@qq.com",
   onlyThese: "这里只能连接 QQ 个人邮箱：@qq.com、@vip.qq.com 或 @foxmail.com。企业邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["sent messages", "sent"], ["drafts", "drafts"], ["deleted messages", "trash"], ["junk", "junk"]]),
+  network: {},
   identifyAfterLogin: false,
   sentCopyWaits: [],
   webmail: "mail.qq.com",
@@ -50882,6 +50883,7 @@ var NETEASE = {
   exampleAddress: "name@163.com",
   onlyThese: "这里只能连接网易的个人邮箱：@163.com、@126.com 或 @yeah.net。企业邮箱和 VIP 邮箱不支持。",
   folders: /* @__PURE__ */ new Map([["inbox", "inbox"], ["已发送", "sent"], ["草稿箱", "drafts"], ["已删除", "trash"], ["垃圾邮件", "junk"]]),
+  network: { autoSelectFamilyAttemptTimeout: 3e3, ecdhCurve: "X25519:P-256:P-384" },
   identifyAfterLogin: true,
   sentCopyWaits: [1e3, 2e3, 3e3],
   webmail: "mail.163.com",
@@ -50931,7 +50933,7 @@ function parseDisplayName(input2) {
 }
 
 // src/constants.ts
-var VERSION = "0.4.0";
+var VERSION = "0.4.1";
 function endpointsFromEnv(prefix, env = process.env) {
   const imapHost = env[`${prefix}_IMAP_HOST`];
   const imapPort = toPort(env[`${prefix}_IMAP_PORT`]);
@@ -65902,6 +65904,10 @@ var MailPool = class {
     this.tls = options.tls;
     this.networkAdvice = options.networkAdvice ?? CHECK_NETWORK;
   }
+  /** 和收信服务器建立加密连接时的设置。检查能不能连上时也用它，结果才和真正连接时一样。 */
+  get imapTls() {
+    return { ...this.provider.network, ...this.tls };
+  }
   /** 这个地址用哪台服务器；不写地址就是默认后缀的。只从官方名单里查，不拿外面来的内容拼，免得把授权码发去别处。 */
   endpoints(address) {
     const { servers, onlyThese } = this.provider;
@@ -66016,7 +66022,7 @@ var MailPool = class {
       // 附件传输时用 base64，比原文件大三分之一多，这里要留够
       maxLiteralSize: Math.ceil(LIMITS.saveMaxBytes * 1.5),
       maxResponseSize: Math.ceil(LIMITS.saveMaxBytes * 1.6),
-      ...this.tls ? { tls: this.tls } : {}
+      tls: this.imapTls
     });
     providers.set(client, this.provider);
     client.on("error", () => {
