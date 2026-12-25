@@ -87,6 +87,6 @@ export async function fetchParts(client: ImapFlow, wanted: Map<number, PartReque
 export function messageDate(message: Pick<FetchMessageObject, 'internalDate'>, dateHeader: string | undefined): Date | null {
   const received = message.internalDate instanceof Date ? message.internalDate : null;
   if (received && !Number.isNaN(received.getTime()) && received.getTime() > 0) return received;
-  const sent = dateHeader ? new Date(dateHeader.replace(/\s*\([^)]*\)\s*$/, '')) : null;
+  const sent = dateHeader ? new Date(dateHeader.slice(0, 200).replace(/\([^()]*\)/g, '')) : null;
   return sent && !Number.isNaN(sent.getTime()) ? sent : null;
 }

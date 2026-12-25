@@ -1,4 +1,4 @@
-import { stripInvisible, tidyText } from './text.ts';
+import { stripInvisible, tidyText, trimChars } from './text.ts';
 
 /**
  * 把 HTML 邮件变成适合阅读的纯文字。
@@ -30,25 +30,33 @@ const MAX_ROW_CHARS = 600;
 const set = (names: string): Set<string> => new Set(names.split(' '));
 
 const VOID = set('area base basefont bgsound br col embed frame hr img input keygen link meta param source track wbr');
-const SKIP_RAW = set('script style title xmp iframe noembed noframes');
+const SKIP_RAW = set('script style title iframe noembed noframes');
 const SKIP_TREE = set('template datalist object applet audio video canvas map');
 const BLOCK = set(
   'address article aside blockquote body caption center dd details dialog dir div dl dt fieldset figcaption figure footer form ' +
-    'h1 h2 h3 h4 h5 h6 header hr html includetail legend li main menu nav ol p pre section summary table tbody tfoot thead tr td th ul',
+    'h1 h2 h3 h4 h5 h6 header hr html includetail legend li listing main menu nav ol optgroup option p plaintext pre section summary table tbody tfoot thead tr td th ul xmp',
 );
 /** 前后空一行的块。 */
 const PARAGRAPH = set('p h1 h2 h3 h4 h5 h6 blockquote pre ul ol dl table');
 const LIST = set('ul ol menu dir');
 const TABLE_SCOPE = set('table caption td th');
+const TABLE_PARTS = set('table tbody thead tfoot tr td th');
+const PREFORMATTED = set('pre xmp listing plaintext');
+const STRUCK = set('del s strike');
+const BLOCK_DISPLAY = set('block flex grid table table-row list-item flow-root');
 
 interface OpenElement {
   name: string;
+  /** 整块不显示，里面写什么样式都看不见。 */
   hidden: boolean;
   /** 字号为 0：文字看不见，但里面的元素可以重新设字号。 */
   tiny: boolean;
+  /** visibility:hidden，里面的元素也可以重新设成看得见。 */
+  unseen: boolean;
   pre: boolean;
   gap: 0 | 1 | 2;
   link: OpenLink | null;
+  strike: OpenStrike | null;
   row: OpenRow | null;
   list: { ordered: boolean; index: number } | null;
   quote: boolean;
@@ -57,6 +65,14 @@ interface OpenElement {
 interface OpenLink {
   url: string;
   text: string;
+  line: number;
+}
+
+/** 划掉的文字，写成 ~~旧价~~，不然会和旁边的新价连在一起。 */
+interface OpenStrike {
+  /** 是哪个标签划掉的。 */
+  name: string;
+  started: boolean;
   line: number;
 }
 
@@ -89,7 +105,9 @@ class Converter {
   private wantBlank = false;
   private quoteDepth = 0;
   private skippedHidden = false;
-  private heldLink: OpenLink | null = null;
+  private held: Pick<OpenElement, 'link' | 'strike'> = { link: null, strike: null };
+  /** 上标、下标：before 刚开始，raised 已写成 ^2，lowered 是下标刚结束，after 是上标刚结束。 */
+  private script: 'none' | 'before' | 'raised' | 'after' | 'lowered' = 'none';
 
   constructor(html: string, showHidden: boolean) {
     this.html = html;
@@ -118,9 +136,8 @@ class Converter {
       if (lt > i) this.text(html.slice(i, lt));
 
       if (html.startsWith('<!--', lt)) {
-        const end = html.indexOf('-->', lt + 4);
-        if (end === -1) return;
-        i = end + 3;
+        i = commentEnd(html, lt);
+        if (i === -1) return;
         continue;
       }
       const next = html.charCodeAt(lt + 1);
@@ -177,38 +194,44 @@ class Converter {
     else if (name === 'a') this.closeImplied(['a'], (open) => TABLE_SCOPE.has(open));
 
     const parent = this.top;
-    const style = (attributes.get('style') ?? '').toLowerCase().replace(/\s+/g, '');
-    const hidden = (parent?.hidden ?? false) || attributes.has('hidden') || isHiddenStyle(style) || SKIP_TREE.has(name);
+    const style = parseStyle(attributes.get('style'));
+    const visibility = style.get('visibility');
+    const hidden = (parent?.hidden ?? false) || attributes.has('hidden') || isHiddenStyle(name, style) || SKIP_TREE.has(name);
     const tiny = fontIsInvisible(style) ?? parent?.tiny ?? false;
+    const unseen = visibility === undefined || visibility === 'inherit' ? (parent?.unseen ?? false) : visibility === 'hidden' || visibility === 'collapse';
 
     if (VOID.has(name)) {
-      if (!this.canShow(hidden, false)) return;
+      if (!this.canShow(hidden)) return;
       if (name === 'br') this.endLine(true);
       else if (name === 'hr') {
         this.endLine();
         this.lines.push({ quote: this.quoteDepth, text: '----------' });
-      } else if (name === 'img') this.image(attributes);
+      } else if (name === 'img' && this.canShow(unseen)) this.image(attributes);
       return;
     }
 
     if (this.stack.length >= MAX_STACK) return;
 
-    const gap: 0 | 1 | 2 = !BLOCK.has(name) ? 0 : PARAGRAPH.has(name) && !hasZeroMargin(style) && !this.insideList(name) ? 2 : 1;
-    if (gap !== 0 && this.canShow(hidden, false)) this.block(gap);
+    const isBlock = BLOCK.has(name) || BLOCK_DISPLAY.has(style.get('display') ?? '');
+    const gap: 0 | 1 | 2 = !isBlock ? 0 : PARAGRAPH.has(name) && !hasZeroMargin(style) && !this.insideList(name) ? 2 : 1;
+    if (gap !== 0 && this.canShow(hidden)) this.block(gap);
 
+    const struck = STRUCK.has(name) || /line-through/.test(`${style.get('text-decoration') ?? ''} ${style.get('text-decoration-line') ?? ''}`);
     const element: OpenElement = {
       name,
       hidden,
       tiny,
-      pre: name === 'pre' || (parent?.pre ?? false) || /white-space:(?:pre|break-spaces)/.test(style),
+      unseen,
+      pre: PREFORMATTED.has(name) || (parent?.pre ?? false) || /^(?:pre|break-spaces)/.test(style.get('white-space') ?? ''),
       gap,
       link: parent?.link ?? null,
+      strike: parent?.strike ?? (struck ? { name, started: false, line: this.lines.length } : null),
       row: null,
       list: null,
       quote: false,
     };
     this.stack.push(element);
-    if (!this.canShow(hidden, false)) return;
+    if (!this.canShow(hidden)) return;
 
     if (name === 'a') {
       const url = safeUrl(attributes.get('href'));
@@ -225,6 +248,8 @@ class Converter {
       element.row = { start: this.lines.length, cells: [] };
     } else if (name === 'td' || name === 'th') {
       this.nearestRow()?.cells.push(this.lines.length);
+    } else if (name === 'sup') {
+      this.script = 'before';
     }
   }
 
@@ -245,25 +270,21 @@ class Converter {
     }
   }
 
-  /** 块元素会让还开着的 <p> 自动结束；如果当时正在链接里面，链接要接着算数。 */
+  /** 块元素会让还开着的 <p> 自动结束；如果当时正在链接或划掉的文字里面，要接着算数。 */
   private closeParagraph(): void {
-    const link = this.top?.link ?? null;
-    this.heldLink = link;
+    const { link, strike } = this.top ?? { link: null, strike: null };
+    // <p> 自己带的划线样式到它结束为止
+    this.held = { link, strike: strike?.name === 'p' ? null : strike };
     this.closeImplied(['p'], (open) => open !== 'p' && BLOCK.has(open));
-    this.heldLink = null;
-    const parent = this.top;
-    if (!link || parent?.link === link) return;
-    this.stack.push({
-      name: 'a',
-      hidden: parent?.hidden ?? false,
-      tiny: parent?.tiny ?? false,
-      pre: parent?.pre ?? false,
-      gap: 0,
-      link,
-      row: null,
-      list: null,
-      quote: false,
-    });
+    const { held } = this;
+    this.held = { link: null, strike: null };
+    if (held.link && held.link !== this.top?.link) this.reopen('a', { link: held.link });
+    if (held.strike && held.strike !== this.top?.strike) this.reopen(held.strike.name, { strike: held.strike });
+  }
+
+  private reopen(name: string, carry: Partial<Pick<OpenElement, 'link' | 'strike'>>): void {
+    const { hidden = false, tiny = false, unseen = false, pre = false, link = null, strike = null } = this.top ?? {};
+    this.stack.push({ name, hidden, tiny, unseen, pre, gap: 0, link, strike, row: null, list: null, quote: false, ...carry });
   }
 
   /** HTML 允许省略的结束标签：新开一个 <li> 时，上一个 <li> 自动结束，等等。 */
@@ -282,14 +303,17 @@ class Converter {
   private closeTop(): void {
     const element = this.stack.pop();
     if (!element) return;
-    if (element.link && element.link !== this.top?.link && element.link !== this.heldLink) this.finishLink(element.link);
-    if (element.gap !== 0 && this.canShow(element.hidden, false)) this.block(element.gap);
+    if (element.link && element.link !== this.top?.link && element.link !== this.held.link) this.finishLink(element.link);
+    if (element.strike?.started && element.strike !== this.top?.strike && element.strike !== this.held.strike) this.mark('~~', element.strike.line);
+    if (element.name === 'sup') this.script = this.script === 'raised' ? 'after' : 'none';
+    else if (element.name === 'sub') this.script = 'lowered';
+    if (element.gap !== 0 && this.canShow(element.hidden)) this.block(element.gap);
     if (element.row) this.finishRow(element.row);
     if (element.quote) this.quoteDepth--;
   }
 
-  private canShow(hidden: boolean, tiny: boolean): boolean {
-    return this.showHidden || (!hidden && !tiny);
+  private canShow(hidden: boolean): boolean {
+    return this.showHidden || !hidden;
   }
 
   private insideList(name: string): boolean {
@@ -311,7 +335,7 @@ class Converter {
 
   private text(raw: string): void {
     const top = this.top;
-    if (top && !this.canShow(top.hidden, top.tiny)) {
+    if (top && !this.canShow(top.hidden || top.tiny || top.unseen)) {
       if (!this.skippedHidden && raw.trim()) this.skippedHidden = true;
       return;
     }
@@ -320,7 +344,7 @@ class Converter {
       const parts = decoded.replace(/\r\n?/g, '\n').split('\n');
       parts.forEach((part, index) => {
         if (index > 0) this.endLine(true);
-        if (part) this.append(part.replace(/\t/g, '    '), top.link);
+        if (part) this.append(part.replace(/\t/g, '    '), top.link, top.strike);
       });
       return;
     }
@@ -331,19 +355,37 @@ class Converter {
       return;
     }
     if (collapsed.startsWith(' ')) this.space = true;
-    this.append(trimmed, top?.link ?? null);
+    this.append(trimmed, top?.link ?? null, top?.strike ?? null);
     this.space = collapsed.endsWith(' ');
   }
 
-  private append(value: string, link: OpenLink | null): void {
+  private append(value: string, link: OpenLink | null, strike: OpenStrike | null = null): void {
     if (!this.current) {
       this.flushBlank();
     } else if (this.space) {
       this.current += ' ';
+    } else {
+      this.current += this.scriptMark(value);
+    }
+    if (this.script !== 'raised') this.script = 'none';
+    if (strike && !strike.started) {
+      strike.started = true;
+      strike.line = this.lines.length;
+      this.current += '~~';
     }
     if (link && link.text.length < 300) link.text += (this.space && link.text ? ' ' : '') + value;
     this.space = false;
     this.current += value;
+  }
+
+  /** 10² 的 2 是上标，直接连着写会变成 102，所以写成 10^2；后面紧跟着字母数字时再空一格。 */
+  private scriptMark(value: string): string {
+    if (this.script === 'before' && /[\p{L}\p{N})）]$/u.test(this.current) && /^[\d+\-−]/.test(value)) {
+      this.script = 'raised';
+      return '^';
+    }
+    if (this.script === 'after' && /^[\dA-Za-z]/.test(value)) return ' ';
+    return this.script === 'lowered' && /\d$/.test(this.current) && /^\d/.test(value) ? ' ' : '';
   }
 
   /** forced：<br> 换行，空行也要保留；否则只在这一行有内容时换行。 */
@@ -398,13 +440,16 @@ class Converter {
       number = this.links.length;
       this.linkNumbers.set(link.url, number);
     }
-    const mark = ` [链接${number}]`;
+    this.mark(` [链接${number}]`, link.line);
+  }
+
+  /** 在刚写完的文字后面加标注。里面包着块元素时（按钮常见写法），补到它最后一行后面。 */
+  private mark(mark: string, firstLine: number): void {
     if (this.current) {
       this.current += mark;
       return;
     }
-    // 链接里包着块元素（按钮常见写法），标注补到它最后一行后面。
-    for (let i = this.lines.length - 1; i >= Math.max(link.line, this.lines.length - 20); i--) {
+    for (let i = this.lines.length - 1; i >= Math.max(firstLine, this.lines.length - 20); i--) {
       const line = this.lines[i]!;
       if (line.text) {
         line.text += mark;
@@ -433,6 +478,16 @@ class Converter {
     this.lines.push(...before, { quote, text: cells.join(' | ').trim() });
     this.wantBlank = false;
   }
+}
+
+const COMMENT_END = /--!?>/g;
+
+/** 注释后面的位置，没有结束时返回 -1。浏览器把 <!--> 和 <!---> 当成已经结束的空注释。 */
+function commentEnd(html: string, lt: number): number {
+  if (html.startsWith('>', lt + 4)) return lt + 5;
+  if (html.startsWith('->', lt + 4)) return lt + 6;
+  COMMENT_END.lastIndex = lt + 4;
+  return COMMENT_END.test(html) ? COMMENT_END.lastIndex : -1;
 }
 
 function isLetter(code: number): boolean {
@@ -478,17 +533,47 @@ function parseAttributes(source: string): Map<string, string> {
   return attributes;
 }
 
-function isHiddenStyle(style: string): boolean {
-  if (!style) return false;
-  if (/(?:^|;)(?:display:none|visibility:(?:hidden|collapse)|mso-hide:all)/.test(style)) return true;
-  if (/(?:^|;)opacity:0*\.?0*(?:;|!|$)/.test(style)) return true;
-  return /(?:^|;)(?:max-)?(?:height|width):0(?:px|pt|em|rem|%)?(?:;|!|$)/.test(style) && /(?:^|;)overflow(?:-[xy])?:hidden/.test(style);
+type Style = Map<string, string>;
+const NO_STYLE: Style = new Map();
+
+/** 拆开 style 属性。同一项写了两次时后面的算数，除非前面那次写了 !important。 */
+function parseStyle(source: string | undefined): Style {
+  if (!source) return NO_STYLE;
+  const style: Style = new Map();
+  const locked = new Set<string>();
+  for (const part of source.toLowerCase().split(';')) {
+    const colon = part.indexOf(':');
+    if (colon === -1) continue;
+    const name = part.slice(0, colon).trim();
+    const important = part.includes('!important');
+    if (locked.has(name) && !important) continue;
+    if (important) locked.add(name);
+    style.set(name, part.slice(colon + 1, colon + 300).replace('!important', '').trim());
+  }
+  return style;
 }
 
+/** 0、0px、.0001pt（Word 的写法）都算零。 */
+const isZero = (value: string | undefined): boolean => value !== undefined && /^[\d.]{1,12}(?:[a-z]{1,4}|%)?$/.test(value) && Number.parseFloat(value) < 0.01;
+
+function isHiddenStyle(name: string, style: Style): boolean {
+  if (style.size === 0) return false;
+  if (style.get('display') === 'none' || isZero(style.get('opacity'))) return true;
+  // 表格会被内容撑开，宽高写 0 也看得见
+  if (TABLE_PARTS.has(name) || !['overflow', 'overflow-x', 'overflow-y'].some((key) => /^(?:hidden|clip)/.test(style.get(key) ?? ''))) return false;
+  return ['height', 'max-height', 'width', 'max-width'].some((key) => isZero(style.get(key)));
+}
+
+const FONT_SIZE = /^(\d{1,6}(?:\.\d{0,6})?|\.\d{1,6})(px|pt|em|rem|%)?(?:\/|$)/;
+
 /** undefined 表示这个元素没有设字号，沿用外层的。 */
-function fontIsInvisible(style: string): boolean | undefined {
-  const match = /(?:^|;)font(?:-size)?:[^;]*?(\d*\.?\d+)(px|pt|em|rem|%|;|!|$)/.exec(style);
-  if (!match) return undefined;
+function fontIsInvisible(style: Style): boolean | undefined {
+  const own = style.get('font-size');
+  // font 是合写：font: bold 700 12px/1.5 宋体。没带单位的数字是粗细，只有 0 才是字号
+  const value = own ?? style.get('font')?.split(/\s+/).find((part) => FONT_SIZE.exec(part)?.[2] !== undefined || /^0(?:\/|$)/.test(part));
+  if (value === undefined || value === 'inherit') return undefined;
+  const match = FONT_SIZE.exec(value);
+  if (!match) return false;
   const size = Number(match[1]);
   const unit = match[2];
   if (unit === 'px' || unit === 'pt') return size < 2;
@@ -497,8 +582,10 @@ function fontIsInvisible(style: string): boolean | undefined {
   return size === 0;
 }
 
-function hasZeroMargin(style: string): boolean {
-  return /(?:^|;)margin(?:-bottom)?:0(?:px|pt|cm|in|em)?(?:0(?:px|pt|cm|in|em)?)*(?:;|!|$|\.0)/.test(style);
+function hasZeroMargin(style: Style): boolean {
+  const margin = style.get('margin')?.split(/\s+/) ?? [];
+  // margin 按上、右、下、左写；只写一到两个数时，下边和上边一样
+  return isZero(style.get('margin-bottom') ?? margin[2] ?? margin[0]);
 }
 
 function safeUrl(href: string | undefined): string | null {
@@ -583,9 +670,8 @@ export function embedHtml(html: string): string {
     }
     if (lt > i) output.push(html.slice(i, lt));
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
-      if (end === -1) break;
-      i = end + 3;
+      i = commentEnd(html, lt);
+      if (i === -1) break;
       continue;
     }
     const next = html.charCodeAt(lt + 1);
@@ -629,7 +715,7 @@ export function textToHtml(text: string): string {
       let html = '';
       let last = 0;
       for (const match of line.matchAll(/https?:\/\/[^\s<>"'，。；：！？、）】》」』“”‘’]+/g)) {
-        const url = match[0].replace(/[.,;:!?)\]}]+$/, '');
+        const url = trimChars(match[0], /[.,;:!?)\]}]/);
         html += escapeHtml(line.slice(last, match.index));
         html += `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`;
         last = match.index + url.length;

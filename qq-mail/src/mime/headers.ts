@@ -1,5 +1,6 @@
 import { addressParser } from 'postal-mime';
 import { decodeBytes, decodeQuotedPrintable } from './charset.ts';
+import { trimChars } from './text.ts';
 
 export interface MailAddress {
   name: string;
@@ -66,7 +67,7 @@ export function decodeWords(input: string): string {
 
   for (const match of input.matchAll(ENCODED_WORD)) {
     const between = input.slice(last, match.index);
-    const charset = match[1]!.replace(/\*.*$/, '').toLowerCase();
+    const charset = match[1]!.split('*', 1)[0]!.toLowerCase();
     const isBase64 = match[2]!.toUpperCase() === 'B';
     const text = match[3]!;
 
@@ -101,7 +102,7 @@ export function parseAddresses(value: string | undefined): MailAddress[] {
   try {
     for (const entry of addressParser(value, { flatten: true })) {
       const address = decodeWords(entry.address ?? '').trim();
-      const name = decodeWords(entry.name ?? '').replace(/^["']+|["']+$/g, '').trim();
+      const name = trimChars(decodeWords(entry.name ?? ''), /["']/).trim();
       if (address || name) result.push({ name: name === address ? '' : name, address });
     }
   } catch {
@@ -134,7 +135,7 @@ export function parseMessageIds(value: string | undefined): string[] {
 }
 
 const SUBJECT_PREFIX =
-  /^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|ref|回复|回覆|答复|答覆|转发|轉發|轉寄|转寄)\s*(?:[\[(（]\s*\d+\s*[\])）])?\s*[:：]|\[(?:回复|转发)\])\s*/i;
+  /^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|ref|回复|回覆|答复|答覆|转发|轉發|轉寄|转寄)\s*(?:[\[(（]\s*\d+\s*[\])）]\s*)?[:：]|\[(?:回复|转发)\])\s*/i;
 
 /** 去掉「回复：」「Re:」「转发：」等前缀，用来判断是不是同一个话题。 */
 export function baseSubject(subject: string): string {

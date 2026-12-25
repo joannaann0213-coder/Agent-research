@@ -61,6 +61,20 @@ describe('读 PDF 附件', () => {
     assert.equal(await textOf(makePdf([[[60, 700, '一日']]], { toUnicode })), '【第 1 页】\n一日');
   });
 
+  it('填好的表单：勾选、单选、下拉和填写的内容', async () => {
+    const field = (x: number, y: number, more: string): string => `<</Type/Annot/Subtype/Widget/Rect[${x} ${y} ${x + 12} ${y + 12}]${more}>>`;
+    const choice = (x: number, value: string, group: string): string => field(x, 698, `/Parent<</FT/Btn/Ff 32768/T(g)${group}>>/AP<</N<</${value}<<>>/Off<<>>>>>>`);
+    const annotations = [
+      choice(60, 'Yes', '/V/No'), choice(160, 'No', '/V/No'),
+      field(60, 668, '/FT/Btn/T(a)/V/On/AS/On/AP<</N<</On<<>>/Off<<>>>>>>'), field(160, 668, '/FT/Btn/T(b)/V/Off/AS/Off/AP<</N<</On<<>>/Off<<>>>>>>'),
+      field(120, 638, '/FT/Ch/Ff 131072/T(c)/Opt[[(CN)(China)][(US)(America)]]/V(CN)'),
+      field(120, 608, '/FT/Tx/T(d)/V(Li Si)'),
+    ];
+    const labels: PdfText[] = [[75, 700, '是'], [175, 700, '否'], [75, 670, '同意'], [175, 670, '订阅'], [60, 640, '国家'], [60, 610, '姓名']];
+    const lines = (await textOf(makePdf([labels], { annotations }))).split('\n').slice(1).map((line) => line.replace(/ +/g, ' '));
+    assert.deepEqual(lines, ['☐ 是 ☑ 否', '☑ 同意 ☐ 订阅', '国家 China', '姓名 Li Si']);
+  });
+
   it('扫描件、加密、损坏的说明原因', async () => {
     assert.deepEqual(await view(makePdf(['0 0 100 100 re f'])), { kind: 'none', reason: '这个 PDF 里没有文字，多半是扫描件或图片。' });
     assert.equal(await textOf(makePdf(['0 0 100 100 re f', [[60, 700, '正文']]])), '【第 1 页】\n（这一页没有文字，可能是图片）\n\n【第 2 页】\n正文');

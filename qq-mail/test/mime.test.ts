@@ -16,7 +16,7 @@ import {
 import { baseSubject, decodeWords, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../src/mime/headers.ts';
 import { embedHtml, htmlToText, textToHtml } from '../src/mime/html.ts';
 import { describeLayout } from '../src/mime/structure.ts';
-import { draftHistory, foldForMatch, stripInvisible, stripQuotedHistory, truncate, unwrapFlowed } from '../src/mime/text.ts';
+import { draftHistory, foldForMatch, historyKnown, lineKey, splitHistory, stripInvisible, truncate, unwrapFlowed } from '../src/mime/text.ts';
 import { gbk } from './support/gbk.ts';
 
 describe('字符编码', () => {
@@ -123,6 +123,33 @@ describe('HTML 转文字', () => {
     assert.equal(hiddenOnly, false);
   });
 
+  it('人看得见的不能漏：格子宽度写 0、只对 Outlook 隐藏、外层隐藏里层又显示', () => {
+    const cases: [string, string][] = [
+      ['<table><tr><td>物流</td><td style="max-width:0;overflow:hidden;text-overflow:ellipsis">已签收</td></tr></table>', '物流 | 已签收'],
+      ['<a href="https://a.com/x" style="display:inline-block;mso-hide:all">立即查看</a>', '立即查看 [链接1]'],
+      ['<div style="visibility:hidden">看不见<p style="visibility:visible">看得见</p></div>', '看得见'],
+      ['<span style="font:0/0 a">看不见<b style="font:bold 700 12px/1.5 宋体">看得见</b></span>', '看得见'],
+      ['<p style="display:none;display:block">看得见</p><p style="display:none !important;display:block">看不见</p>', '看得见'],
+      ['<!-->前<p>中</p><!--->后<!-- 藏 --!>尾<!--[if mso]>藏<![endif]-->', '前\n\n中\n\n后尾'],
+      ['<span style="display:block">第一行</span><span style="display:block">第二行</span>', '第一行\n第二行'],
+    ];
+    for (const [html, expected] of cases) assert.equal(htmlToText(html).text, expected, html);
+    assert.equal(embedHtml('<!-->前<p>中</p><!-- 藏 -->'), '前<p>中</p>');
+  });
+
+  it('划掉的价格、上标不会和旁边的数字连成一个数', () => {
+    const cases: [string, string][] = [
+      ['应付：<del>1200</del>800 元', '应付：~~1200~~800 元'],
+      ['<s>原价 <b>99</b></s> <span style="text-decoration:line-through">88</span> 现价 66', '~~原价 99~~ ~~88~~ 现价 66'],
+      ['<p><strike>第一段<div>第二段</div></strike>之后</p>', '~~第一段\n\n第二段~~\n之后'],
+      ['<p style="text-decoration:line-through">旧<div>新</div>', '~~旧~~\n\n新'],
+      ['<del><a href="https://a.com/x">旧链接</a></del><del> </del>', '~~旧链接 [链接1]~~'],
+      ['面积 10<sup>2</sup>，120m<sup>2</sup>共 1<sup>st</sup> 10<sup>-3</sup>5 价格<sup>1</sup>', '面积 10^2，120m^2共 1st 10^-3 5 价格^1'],
+      ['H<sub>2</sub>O log<sub>2</sub>8 品牌<sup>®</sup>', 'H2O log2 8 品牌®'],
+    ];
+    for (const [html, expected] of cases) assert.equal(htmlToText(html).text, expected, html);
+  });
+
   it('全是隐藏文字时说明是隐藏的', () => {
     assert.deepEqual(htmlToText('<div style="display:none">暗号</div>'), { text: '暗号', links: [], hiddenOnly: true });
   });
@@ -194,16 +221,30 @@ describe('文字清理', () => {
       '收到，谢谢。\n\nOn Thu, Jan 1, 2026 at 10:00 AM Zhang <a@gmail.com> wrote:\n> old',
       '收到，谢谢。\n\n> 旧内容\n> 旧内容',
     ];
-    for (const text of cases) assert.deepEqual(stripQuotedHistory(text), { text: '收到，谢谢。', removed: true });
-    assert.deepEqual(stripQuotedHistory('> 问题一\n同意\n> 问题二\n不同意'), { text: '> 问题一\n同意\n> 问题二\n不同意', removed: false });
-    assert.equal(stripQuotedHistory('------------------ 原始邮件 ------------------\n只有引用').removed, false);
-    assert.deepEqual(stripQuotedHistory(`收到。\n${'_'.repeat(32)}\n发件人: 张三 <a@b.com>\n旧内容`), { text: '收到。', removed: true });
+    for (const text of cases) assert.equal(splitHistory(text).own, '收到，谢谢。', text);
+    assert.match(splitHistory(cases[0]!).history, /^-+ 原始邮件 -+\n发件人: a\n旧内容$/);
+    assert.deepEqual(splitHistory('> 问题一\n同意\n> 问题二\n不同意'), { own: '> 问题一\n同意\n> 问题二\n不同意', history: '' });
+    const onlyQuote = '------------------ 原始邮件 ------------------\n只有引用';
+    assert.deepEqual(splitHistory(onlyQuote), { own: onlyQuote, history: '' });
+    assert.equal(splitHistory(`收到。\n${'_'.repeat(32)}\n发件人: 张三 <a@b.com>\n旧内容`).own, '收到。');
+    assert.equal(splitHistory('ok\n\nOn Thursday, January 1, 2026 at 10:00 AM Zhang\nSan <a@gmail.com>\nwrote:\n\n> old').own, 'ok');
   });
 
   it('正文自己的横线和「写道：」不是引用', () => {
-    for (const text of [`报价如下\n${'_'.repeat(30)}\n单价 100 元`, '他在合同里写道：\n三天内付款', '客户来信：\n\n想改期']) {
-      assert.deepEqual(stripQuotedHistory(text), { text, removed: false });
+    for (const text of [`报价如下\n${'_'.repeat(30)}\n单价 100 元`, '他在合同里写道：\n三天内付款', '客户来信：\n\n想改期', 'On Monday we will meet.\nBring the file.']) {
+      assert.deepEqual(splitHistory(text), { own: text, history: '' });
     }
+  });
+
+  it('引用的内容每一句前面都有，才算重复', () => {
+    const known = new Set(['第一条 [链接1]', '第二条', '张三'].map(lineKey));
+    const quote = (...lines: string[]): string => ['------------------ 原始邮件 ------------------', '发件人: 张三 <a@b.com>', '发送时间: 2026年1月1日', '', ...lines].join('\n');
+    assert.equal(historyKnown(quote('第一条 [链接7]', '> 第二条', '----', '张三'), known), true);
+    assert.equal(historyKnown(quote('第一条', '同意', '第二条'), known), false);
+    // 信头只认紧跟在分隔线下面的，正文里的「时间：」是内容
+    assert.equal(historyKnown(quote('第一条', '时间：改到周五'), known), false);
+    assert.equal(historyKnown('On Thursday, Jan 1, 2026 Zhang\n<a@b.com> wrote:\n> 第一条', known), true);
+    assert.equal(historyKnown('On Thursday, Jan 1, 2026 Zhang <a@b.com> wrote:\n> 没见过的', known), false);
   });
 
   it('改草稿时分出引用的原邮件：新写的信只认「原始邮件」分隔线', () => {
@@ -333,6 +374,12 @@ describe('写信', () => {
       ['Me@qq.com', 'li@163.com'],
     );
     assert.deepEqual(replyReferences(original), { inReplyTo: '<m2@qq.com>', references: ['<m0@qq.com>', '<m1@qq.com>', '<m2@qq.com>'] });
+  });
+
+  it('「已发送」里用另一个地址发出的信，跟进时也是写给对方', () => {
+    const sent = { ...original, from: [{ name: '我', address: 'me@foxmail.com' }], to: [{ name: '', address: 'zhang@163.com' }], cc: [{ name: '', address: 'ME@foxmail.com' }, { name: '', address: 'li@163.com' }], sent: true };
+    assert.deepEqual(replyRecipients(sent, '12345@qq.com', true), { to: sent.to, cc: [{ name: '', address: 'li@163.com' }] });
+    assert.deepEqual(replyRecipients({ ...sent, sent: false }, '12345@qq.com', false).to, sent.from);
   });
 
   it('主题前缀不会越叠越多', () => {

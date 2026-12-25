@@ -77,8 +77,7 @@ async function filledIn(page: PDFPageProxy, view: Matrix): Promise<TextBox[]> {
     if (!rect || rect.length !== 4 || note.hidden || note.noView || note.password) continue;
     let text = '';
     if (note.subtype === 'FreeText') text = String((note.contentsObj as { str?: string } | undefined)?.str ?? '');
-    else if (note.subtype === 'Widget' && note.fieldType === 'Btn') text = note.checkBox && note.fieldValue === note.exportValue ? '☑' : '';
-    else if (note.subtype === 'Widget') text = [note.fieldValue].flat().filter((value) => typeof value === 'string').join('、');
+    else if (note.subtype === 'Widget') text = fieldText(note);
     if (!text.trim()) continue;
     const [left, , , bottom] = corners(view, rect);
     const size = Math.min(12, Math.max(6, Math.abs(rect[3]! - rect[1]!) * 0.7));
@@ -87,6 +86,19 @@ async function filledIn(page: PDFPageProxy, view: Matrix): Promise<TextBox[]> {
     });
   }
   return boxes;
+}
+
+function fieldText(note: Record<string, unknown>): string {
+  if (note.fieldType === 'Btn') {
+    // 单选框的选中值和自己的值相同，才是选中的那一个
+    if (note.checkBox) return note.fieldValue === note.exportValue ? '☑' : '☐';
+    if (note.radioButton) return note.buttonValue && note.fieldValue === note.buttonValue ? '☑' : '☐';
+    return '';
+  }
+  const values = [note.fieldValue].flat().filter((value) => typeof value === 'string');
+  // 下拉框里存的是内部代号，换成人看到的文字
+  const options = (note.options ?? []) as { exportValue?: string; displayValue?: string }[];
+  return values.map((value) => options.find((option) => option.exportValue === value)?.displayValue ?? value).join('、');
 }
 
 function corners(view: Matrix, rect: number[]): [number, number, number, number] {

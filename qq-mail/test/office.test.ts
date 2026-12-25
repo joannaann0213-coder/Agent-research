@@ -47,6 +47,14 @@ describe('Word、Excel、PPT', () => {
     assert.equal(officeToText(createZip(files))?.text, '【工作表：报价】\n日期 |  | 折扣\n2026-12-24 |  | 85%\n2026-12-24 | 两 / 行 | 0.3\n2026-12-24 14:30 | TRUE | 备注\n\n【工作表：底价（隐藏）】\n99 | 100');
   });
 
+  it('Excel：列太多、工作表太多时说明没列全', () => {
+    const cells = Array.from({ length: 230 }, (_, i) => `<c><v>${i + 1}</v></c>`).join('');
+    const wide = { 'xl/workbook.xml': '<workbook><sheets><sheet name="工资" r:id="a"/></sheets></workbook>', 'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row>${cells}</row></sheetData></worksheet>` };
+    assert.match(officeToText(createZip(wide))?.text ?? '', / \| 199 \| 200\n（这张表有 230 列，这里只取前 200 列）$/);
+    const many = { 'xl/workbook.xml': `<workbook><sheets>${'<sheet name="x" r:id="a"/>'.repeat(120)}</sheets></workbook>` };
+    assert.match(officeToText(createZip(many))?.text ?? '', /（空）\n\n（共 120 张工作表，这里只取前 100 张）$/);
+  });
+
   it('PPT：按播放顺序，不按文件名顺序', () => {
     const slide = (text: string): string => `<p:sld><p:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:txBody></p:sld>`;
     const files = {
@@ -96,10 +104,20 @@ describe('其他附件', () => {
   it('文字、网页、邮件文件能读', async () => {
     assert.deepEqual(await view('名单.csv', Buffer.from([0xd0, 0xd5, 0xc3, 0xfb, 0x2c, 0xb5, 0xe7, 0xbb, 0xb0])), { kind: 'text', text: '姓名,电话' });
     assert.deepEqual(await view('a.txt', Buffer.from('\ufeff你好', 'utf16le')), { kind: 'text', text: '你好' });
-    assert.deepEqual(await view('a.html', '<p>你好 <a href="https://a.example/">看</a></p><script>x</script>', 'text/html'), { kind: 'text', text: '你好 看 [链接1]\n[链接1] https://a.example/' });
+    assert.deepEqual(await view('a.html', '<p>你好 <a href="https://a.example/">看</a></p><script>x</script>', 'text/html'), { kind: 'text', text: '你好 看 [链接1]\n[链接1] https://a.example/', hiddenOnly: false });
     const mail = await view('转发.eml', sample({ from: '张三 <z@qq.com>', subject: '原信', text: '正文' }));
     assert.equal(mail.kind, 'text');
     assert.match(mail.kind === 'text' ? mail.text : '', /主题：原信\n发件人：张三 <z@qq\.com>[\s\S]*正文$/);
+  });
+
+  it('附带的邮件里链接也列出来；藏起来的文字会标明', async () => {
+    const mail = await view('转发.eml', sample({ from: 'z@qq.com', subject: '原信', html: '<p>请 <a href="https://x.example/a">打开</a></p>' }));
+    assert.match(mail.kind === 'text' ? mail.text : '', /请 打开 \[链接1\]\n\[链接1\] https:\/\/x\.example\/a$/);
+    const hidden = '<p style="display:none">暗号</p>';
+    for (const file of [await view('a.html', hidden, 'text/html'), await view('a.eml', sample({ from: 'z@qq.com', subject: '空的', html: hidden }))]) {
+      assert.ok(file.kind === 'text' && file.hiddenOnly && file.text.includes('暗号'));
+    }
+    assert.deepEqual(await view('空白.html', '<p> </p>', 'text/html'), { kind: 'none', reason: '这个网页文件里没有文字。' });
   });
 
   it('按内容判断类型，不相信文件名', async () => {
@@ -107,6 +125,8 @@ describe('其他附件', () => {
     assert.equal((await view('报价.pdf', png)).kind, 'image');
     assert.match(JSON.stringify(await view('照片.png', '%PDF-1.7')), /这个 PDF 损坏了/);
     assert.match(JSON.stringify(await view('a.txt', Buffer.from([1, 0, 2, 0, 3]))), /没法在这里直接读成文字/);
+    // 开头碰巧是压缩包的头两个字母
+    assert.deepEqual(await view('a.csv', 'PKID,name\n1,x'), { kind: 'text', text: 'PKID,name\n1,x' });
   });
 
   it('读不了的说明原因', async () => {

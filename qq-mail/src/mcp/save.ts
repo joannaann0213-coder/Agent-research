@@ -3,7 +3,7 @@ import { mkdir, open, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import { MailError } from '../errors.ts';
-import { oneLine } from '../mime/text.ts';
+import { oneLine, trimChars } from '../mime/text.ts';
 
 export type SaveAttachment = (filename: string, content: Buffer) => Promise<string>;
 
@@ -50,13 +50,15 @@ export function createSaver(folder = join(homedir(), 'Downloads')): SaveAttachme
 }
 
 export function safeFilename(filename: string): string {
-  const name = oneLine(filename)
-    .normalize('NFC')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '_')
-    .replace(/^[.\s]+|[.\s]+$/g, '');
+  const name = trimChars(
+    oneLine(filename)
+      .normalize('NFC')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '_'),
+    /[.\s]/,
+  );
   const extension = extname(name).slice(0, 20);
-  let base = name.slice(0, name.length - extname(name).length);
+  let base = name.slice(0, Math.min(name.length - extname(name).length, 180));
   while (Buffer.byteLength(base) > 180) base = base.slice(0, -1);
   if (/^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(base)) base = `_${base}`;
   return `${base || '附件'}${extension}`;

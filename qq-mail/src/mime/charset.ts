@@ -114,8 +114,15 @@ function decodeBase64(bytes: Buffer): Buffer {
   // 有的邮件把几段各自带 = 结尾的 base64 直接拼在一起；Node 遇到第一个 = 就停，所以分段解。
   const text = bytes.toString('latin1').replace(/[^A-Za-z0-9+/=]+/g, '');
   if (!/=[^=]/.test(text)) return Buffer.from(text, 'base64');
-  const chunks = text.match(/[^=]+=*/g) ?? [];
-  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk, 'base64')));
+  const output = Buffer.allocUnsafe(Math.ceil((text.length * 3) / 4) + 3);
+  let length = 0;
+  for (let start = 0; start < text.length; ) {
+    const equals = text.indexOf('=', start);
+    const end = equals === -1 ? text.length : equals;
+    if (end > start) length += output.write(text.slice(start, end), length, 'base64');
+    start = end + 1;
+  }
+  return output.subarray(0, length);
 }
 
 export function decodeQuotedPrintable(bytes: Uint8Array): Buffer {

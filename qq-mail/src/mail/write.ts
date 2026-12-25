@@ -185,7 +185,7 @@ function replaceOwnText(body: string, history: string, oldHtml: string): { text:
   const own = body.replace(/\r\n?/g, '\n').trimEnd();
   if (!history) return { text: own, html: textToHtml(own) };
   // 引用是从「原始邮件」分隔线开始的，就能在网页版里找到同一条线，连排版一起留下；否则只留文字
-  const title = /-{2,}(?:&nbsp;|\s)*(?:原始邮件|Original)(?:&nbsp;|\s)*-{2,}/i;
+  const title = /(?<!-)-{2,}(?:&nbsp;|\s)*(?:原始邮件|Original)(?:&nbsp;|\s)*-{2,}/i;
   const html = embedHtml(oldHtml);
   const marker = title.exec(history)?.index === 0 ? title.exec(html) : null;
   const start = marker ? html.lastIndexOf('<', marker.index) : -1;

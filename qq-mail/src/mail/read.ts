@@ -277,6 +277,7 @@ export function toOriginal(message: LoadedMessage): OriginalMessage {
     date: message.date,
     text: expandLinks(message.text, message.links),
     cut: message.cut,
+    sent: message.folder.role === 'sent',
     ...(message.html.trim() ? { html: message.html } : {}),
   };
 }

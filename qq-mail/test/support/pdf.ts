@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 export type PdfText = [number, number, string, number?];
 
 /** 生成最简单的 PDF。和很多电子发票一样，只写标准字体的名字，不带字体文件。一页可以是文字清单，也可以直接是绘图指令。 */
-export function makePdf(pages: (PdfText[] | string)[], options: { rotate?: number; toUnicode?: string } = {}): Buffer {
+export function makePdf(pages: (PdfText[] | string)[], options: { rotate?: number; toUnicode?: string; annotations?: string[] } = {}): Buffer {
   const objects: Buffer[] = [];
   const add = (dictionary: string, stream?: Buffer): number => {
     const body = stream ? [Buffer.from(`${dictionary.replace(/>>$/, `/Length ${stream.length}>>`)}\nstream\n`), stream, Buffer.from('\nendstream')] : [Buffer.from(dictionary)];
@@ -20,7 +20,7 @@ export function makePdf(pages: (PdfText[] | string)[], options: { rotate?: numbe
   if (options.toUnicode) add('<<>>', Buffer.from(options.toUnicode));
   for (const page of pages) {
     const commands = typeof page === 'string' ? page : page.map(([x, y, text, size = 10]) => `BT /F1 ${size} Tf ${x} ${y} Td <${Buffer.from(text, 'utf16le').swap16().toString('hex')}> Tj ET`).join('\n');
-    add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Rotate ${options.rotate ?? 0}/Resources<</Font<</F1 3 0 R>>>>/Contents ${objects.length + 2} 0 R>>`);
+    add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Rotate ${options.rotate ?? 0}/Resources<</Font<</F1 3 0 R>>>>/Annots[${(options.annotations ?? []).join(' ')}]/Contents ${objects.length + 2} 0 R>>`);
     add('<</Filter/FlateDecode>>', deflateSync(Buffer.from(commands, 'latin1')));
   }
   const header = Buffer.from('%PDF-1.7\n');

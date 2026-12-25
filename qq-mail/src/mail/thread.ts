@@ -1,7 +1,7 @@
 import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import { LIMITS } from '../constants.ts';
 import { baseSubject, type Headers, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
-import { stripQuotedHistory } from '../mime/text.ts';
+import { historyKnown, lineKey, splitHistory } from '../mime/text.ts';
 import { messageDate } from './body.ts';
 import { openFolder } from './client.ts';
 import { type Folder, folderByPath, folderByRole } from './folders.ts';
@@ -9,7 +9,7 @@ import { decodeId, messageGone, openMessageFolder } from './ids.ts';
 import { loadBody, type LoadedMessage } from './read.ts';
 
 export interface ThreadMessage extends LoadedMessage {
-  /** 去掉了下面引用的历史内容（前面几封里已经有）。 */
+  /** 省略了下面引用的历史内容。只在每一句前面都已经列出来时才省略。 */
   historyRemoved: boolean;
 }
 
@@ -22,7 +22,7 @@ export interface Thread {
 
 const FIELDS = ['subject', 'from', 'to', 'cc', 'bcc', 'reply-to', 'date', 'message-id', 'in-reply-to', 'references'];
 const SUBJECT_WINDOW_MS = 90 * 86_400_000;
-const REPLY_MARK = /^\s*(?:re|fw|fwd|aw|sv|回复|回覆|答复|答覆|转发|轉發|轉寄|转寄)\s*(?:[[(（]\s*\d+\s*[\])）])?\s*[:：]/i;
+const REPLY_MARK = /^\s*(?:re|fw|fwd|aw|sv|回复|回覆|答复|答覆|转发|轉發|轉寄|转寄)\s*(?:[[(（]\s*\d+\s*[\])）]\s*)?[:：]/i;
 
 interface Candidate {
   folder: Folder;
@@ -73,7 +73,7 @@ export async function loadThread(client: ImapFlow, id: string, options: { self: 
     if (!chosen.includes(base)) chosen = [base, ...linked.slice(-(max - 1))];
   }
 
-  const loaded = new Map<Candidate, ThreadMessage>();
+  const loaded = new Map<Candidate, LoadedMessage>();
   for (const folder of folders) {
     const items = chosen.filter((item) => item.folder.path === folder.path);
     if (items.length === 0) continue;
@@ -87,15 +87,21 @@ export async function loadThread(client: ImapFlow, id: string, options: { self: 
         { ref: { folder: folder.path, uidValidity: item.uidValidity, uid: item.message.uid }, folder, message: { ...item.message, ...(bodyStructure ? { bodyStructure } : {}) } },
         { maxBodyBytes: 300_000 },
       );
-      const { text, removed } = stripQuotedHistory(result.text);
-      loaded.set(item, { ...result, text, historyRemoved: removed && chosen.length > 1 });
+      loaded.set(item, result);
     }
   }
-  return {
-    subject: baseSubject(base.subject) || base.subject,
-    messages: chosen.map((item) => loaded.get(item)).filter((item) => item !== undefined),
-    omitted: linked.length - chosen.length,
-  };
+
+  const messages: ThreadMessage[] = [];
+  const known = new Set<string>();
+  for (const item of chosen) {
+    const message = loaded.get(item);
+    if (!message) continue;
+    const { own, history } = splitHistory(message.text);
+    const historyRemoved = history !== '' && historyKnown(history, known);
+    messages.push({ ...message, text: historyRemoved ? own : message.text, historyRemoved });
+    for (const line of message.text.split('\n')) known.add(lineKey(line));
+  }
+  return { subject: baseSubject(base.subject) || base.subject, messages, omitted: linked.length - chosen.length };
 }
 
 function toCandidate(folder: Folder, uidValidity: string, message: FetchMessageObject): Candidate {

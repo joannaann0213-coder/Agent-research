@@ -4,7 +4,7 @@ import { LIMITS } from '../constants.ts';
 import { MailError } from '../errors.ts';
 import { decodeWords, formatAddress, type MailAddress, parseAddresses } from './headers.ts';
 import { embedHtml, escapeHtml, textToHtml } from './html.ts';
-import { hasCjk, oneLine, safeCut } from './text.ts';
+import { hasCjk, oneLine, safeCut, trimChars } from './text.ts';
 
 export interface OutgoingAttachment {
   filename: string;
@@ -44,6 +44,8 @@ export interface OriginalMessage {
   html?: string;
   /** 原邮件太长，text 只有前面一部分。 */
   cut?: boolean;
+  /** 是自己发出去的（在「已发送」里）。 */
+  sent?: boolean;
 }
 
 const ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[^\s@<>()[\]\\,;:"'，；。]+\.[^\s@<>()[\]\\,;:"'，；。]{2,}$/;
@@ -86,6 +88,7 @@ export function draftRecipients(values: string[]): { list: MailAddress[]; namele
  * 引号、括号里的和编码过的整个算名字或备注。
  */
 function inspectRecipients(source: string): { list: MailAddress[]; nameless: string[]; extra: string[] } {
+  if (source.length > 20_000) throw new MailError('invalid_input', `收件人写得太长了，一次最多 ${LIMITS.recipientsMax} 个收件人。`);
   const parsed = parseAddresses(source).filter((item) => item.address);
   const known = new Set(parsed.map((item) => item.address.toLowerCase()));
   const names: string[] = [];
@@ -100,7 +103,7 @@ function inspectRecipients(source: string): { list: MailAddress[]; nameless: str
     if (name) nameless.push(name.slice(0, 80));
   }
   // 被并进来的部分从名字里去掉
-  const list = parsed.map((item) => ({ ...item, name: [...nameless, ...extra].reduce((name, part) => name.replace(part, ''), item.name).replace(/^[\s,]+|[\s,]+$/g, '') }));
+  const list = parsed.map((item) => ({ ...item, name: trimChars([...nameless, ...extra].reduce((name, part) => name.replace(part, ''), item.name), /[\s,]/) }));
   return { list, nameless, extra: [...new Set(extra)] };
 }
 
@@ -126,7 +129,7 @@ export function dedupeRecipients(lists: { to: MailAddress[]; cc: MailAddress[]; 
   return result;
 }
 
-const REPLY_PREFIX = /^\s*(?:re|aw|sv|回复|回覆|答复|答覆)\s*(?:[[(（]\s*\d+\s*[\])）])?\s*[:：]\s*/i;
+const REPLY_PREFIX = /^\s*(?:re|aw|sv|回复|回覆|答复|答覆)\s*(?:[[(（]\s*\d+\s*[\])）]\s*)?[:：]\s*/i;
 const FORWARD_PREFIX = /^\s*(?:fw|fwd|转发|轉發|轉寄|转寄)\s*[:：]\s*/i;
 
 function stripPrefix(subject: string, prefix: RegExp): string {
@@ -148,7 +151,9 @@ export function replyRecipients(
   self: string,
   replyAll: boolean,
 ): { to: MailAddress[]; cc: MailAddress[] } {
-  const isSelf = ({ address }: MailAddress): boolean => address.toLowerCase() === self.toLowerCase();
+  // 同一个 QQ 邮箱可以有几个地址（@qq.com、@foxmail.com……），「已发送」里的发件人都是自己
+  const own = new Set([self, ...(original.sent ? original.from.map((item) => item.address) : [])].map((address) => address.toLowerCase()));
+  const isSelf = ({ address }: MailAddress): boolean => own.has(address.toLowerCase());
   const others = (list: MailAddress[]): MailAddress[] => list.filter((item) => item.address && !isSelf(item));
 
   // 回复自己发出去的信，意思是继续写给原来的收件人。

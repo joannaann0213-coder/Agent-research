@@ -7,7 +7,9 @@ import { ZipReader } from './zip.ts';
 type OfficeKind = 'docx' | 'xlsx' | 'pptx';
 
 const MAX_ROWS_PER_SHEET = 3000;
-const MAX_COLUMNS = 60;
+const MAX_COLUMNS = 200;
+const MAX_SHEETS = 100;
+const MAX_SLIDES = 500;
 
 export function officeToText(bytes: Buffer): { kind: OfficeKind; text: string } | null {
   let zip: ZipReader;
@@ -136,7 +138,9 @@ function slidesText(zip: ZipReader): string {
     if (target) slides.push(resolveTarget('ppt', target));
   }
   if (slides.length === 0) slides = zip.names().filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  return slides.slice(0, 500).map((path, index) => `【第 ${index + 1} 页】\n${wordText(zip.text(path), 'a')}`).join('\n\n');
+  const pages = slides.slice(0, MAX_SLIDES).map((path, index) => `【第 ${index + 1} 页】\n${wordText(zip.text(path), 'a')}`);
+  if (slides.length > MAX_SLIDES) pages.push(`（共 ${slides.length} 页，这里只取前 ${MAX_SLIDES} 页）`);
+  return pages.join('\n\n');
 }
 
 function workbookText(zip: ZipReader): string {
@@ -148,13 +152,14 @@ function workbookText(zip: ZipReader): string {
   for (const token of tokens(zip.text('xl/workbook.xml'))) {
     if (token.name.replace(/^\w+:/, '') !== 'sheet' || !token.open) continue;
     index++;
-    if (index > 100) break;
+    if (index > MAX_SHEETS) continue;
     const name = attribute(token.attributes, 'name') || `Sheet${index}`;
     const hidden = attribute(token.attributes, 'state').startsWith('hidden') || attribute(token.attributes, 'state') === 'veryHidden';
     const target = targets.get(attribute(token.attributes, 'r:id')) ?? `worksheets/sheet${index}.xml`;
     const rows = sheetRows(zip.text(resolveTarget('xl', target)), shared, formats, date1904);
     output.push(`【工作表：${name}${hidden ? '（隐藏）' : ''}】\n${rows.join('\n') || '（空）'}`);
   }
+  if (index > MAX_SHEETS) output.push(`（共 ${index} 张工作表，这里只取前 ${MAX_SHEETS} 张）`);
   return output.join('\n\n');
 }
 
@@ -195,8 +200,10 @@ function cellFormats(xml: string): CellFormat[] {
   return formats;
 }
 
-function classifyFormat(id: number, code: string | undefined): CellFormat {
-  if (code !== undefined) {
+function classifyFormat(id: number, fullCode: string | undefined): CellFormat {
+  if (fullCode !== undefined) {
+    // Excel 自己最多允许 255 个字
+    const code = fullCode.slice(0, 500);
     // [h]:mm 是累计时长，可以超过 24 小时
     if (/\[(?:h+|m+|s+)\]/i.test(code.replace(/"[^"]*"|\\./g, ''))) return 'duration';
     const bare = code.replace(/"[^"]*"|\\.|\[[^\]]*\]|[_*]./g, '').toLowerCase();
@@ -222,6 +229,7 @@ function sheetRows(xml: string, shared: string[], formats: CellFormat[], date190
   let style = 0;
   let value = '';
   let capture = false;
+  let widest = 0;
   for (const token of tokens(xml)) {
     if (!token.name) {
       if (capture) value += token.text;
@@ -237,14 +245,20 @@ function sheetRows(xml: string, shared: string[], formats: CellFormat[], date190
         style = Number(attribute(token.attributes, 's') || 0);
         value = '';
       }
-      if (token.close && value !== '' && column < MAX_COLUMNS) cells[column] = cellText(value, type, formats[style] ?? 'number', shared, date1904);
+      if (token.close) {
+        if (value.trim() !== '') {
+          widest = Math.max(widest, column + 1);
+          if (column < MAX_COLUMNS) cells[column] = cellText(value, type, formats[style] ?? 'number', shared, date1904);
+        }
+        value = '';
+      }
     } else if (name === 'row') {
       if (token.open) {
         cells = [];
         column = -1;
       }
       if (!token.close) continue;
-      const line = Array.from(cells, (cell) => (cell ?? '').replace(/\s*\n\s*/g, ' / ').replaceAll('|', '¦')).join(' | ').trimEnd();
+      const line = Array.from(cells, (cell) => oneCell(cell ?? '')).join(' | ').trimEnd();
       if (line.replace(/[|\s]/g, '')) rows.push(line);
       if (rows.length >= MAX_ROWS_PER_SHEET) {
         rows.push(`（后面还有内容，这里只取前 ${MAX_ROWS_PER_SHEET} 行）`);
@@ -252,8 +266,18 @@ function sheetRows(xml: string, shared: string[], formats: CellFormat[], date190
       }
     } else if (name === 'sheetData' && token.close) break;
   }
+  if (widest > MAX_COLUMNS) rows.push(`（这张表有 ${widest} 列，这里只取前 ${MAX_COLUMNS} 列）`);
   return rows;
 }
+
+/** 格子里的换行写成「 / 」，竖线换个写法，免得和分隔用的混在一起。 */
+const oneCell = (cell: string): string =>
+  cell
+    .split('\n')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' / ')
+    .replaceAll('|', '¦');
 
 function columnIndex(letters: string): number {
   let index = 0;

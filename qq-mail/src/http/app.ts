@@ -54,10 +54,13 @@ export function createApp(options: AppOptions = {}): App {
   const reachability = new Reachability(pool);
   const allowed = (address: string): boolean => config.allowed === null || config.allowed.has(address);
 
-  // 反复试授权码会让 QQ 限制登录，也可能是有人在猜，所以三道限制都要有
+  // 反复试授权码会让 QQ 限制登录，也可能是有人在猜，所以要限次数
   const perIp = new RateLimit(20, 10 * 60_000);
   const perAddress = new RateLimit(8, 15 * 60_000);
+  /** 只有不设名单时才需要：有名单时，能试的邮箱本来就只有那几个。 */
   const overall = new RateLimit(200, 10 * 60_000);
+  /** 名单外的邮箱单独计数，免得陌生人乱试，把真正的主人也挡在外面。 */
+  const strangers = new RateLimit(20, 10 * 60_000);
 
   /** 对外的网址。平台会在转发时带上真实的域名和协议。 */
   function originOf(request: Request): string {
@@ -167,9 +170,11 @@ export function createApp(options: AppOptions = {}): App {
       return again((error as Error).message, 'auth_code');
     }
     const tooMany = '试的次数太多了，请过十几分钟再试。连续登录失败，QQ 可能会暂时限制这个邮箱。';
-    if (!perIp.take(clientIp) || !overall.take('all')) return again(tooMany, null);
-    if (!allowed(address)) return again('这个邮箱不在允许名单里。请搭建这个服务的人把它加进 QQMAIL_ALLOWED，再重新部署。', 'address');
-    if (!perAddress.take(address)) return again(tooMany, null);
+    if (!allowed(address)) {
+      if (!strangers.take(clientIp)) return again(tooMany, null);
+      return again('这个邮箱不在允许名单里。请搭建这个服务的人把它加进 QQMAIL_ALLOWED，再重新部署。', 'address');
+    }
+    if (!perIp.take(clientIp) || !perAddress.take(address) || (config.allowed === null && !overall.take('all'))) return again(tooMany, null);
 
     const zone = form.get('time_zone') ?? '';
     const account: MailAccount = { address, authCode, displayName: filled.displayName, timeZone: config.timeZone ?? (isTimeZone(zone) ? zone : DEFAULT_TIME_ZONE) };

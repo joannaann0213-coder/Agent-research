@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { type App, createApp } from '../src/http/app.ts';
-import { createNodeServer } from '../src/http/node-adapter.ts';
+import { createNodeServer, visitorAddress } from '../src/http/node-adapter.ts';
 import { ZipReader } from '../src/mime/zip.ts';
 import { Browser, CLAUDE, connect, hidden, openConsent, submit, textOf } from './support/claude.ts';
 import { TEST_CODE } from './support/dovecot.ts';
@@ -177,6 +177,28 @@ describe('授权页', () => {
     assert.match(warning(answer), /试的次数太多了/);
     assert.ok(env.proxy.logins - logins <= 8, `实际登录 ${env.proxy.logins - logins} 次`);
     assert.match(warning(await (await submit(own, page, {})).text()), /试的次数太多了/);
+  });
+
+  it('陌生人乱试，不会把名单里的人也挡在外面', async () => {
+    const own = await start();
+    const { page } = await openConsent(`${own}/mcp`);
+    let answer = '';
+    for (let i = 0; i < 25; i++) answer = await (await submit(own, page, { address: `${20_000 + i}@qq.com` })).text();
+    assert.match(warning(answer), /试的次数太多了/);
+    assert.equal((await submit(own, page, {})).status, 303);
+  });
+
+  it('前面有一层负责 https 的程序时，按真正的访问者限制次数，外人没法冒充', () => {
+    const cases: [string | undefined, string | undefined, string][] = [
+      ['203.0.113.5', '198.51.100.7', '203.0.113.5'],
+      ['::ffff:172.18.0.1', '198.51.100.7', '198.51.100.7'],
+      ['127.0.0.1', '8.8.8.8, 198.51.100.7, 10.0.0.3', '198.51.100.7'],
+      ['10.0.0.2', '2001:db8::7', '2001:db8::7'],
+      ['::1', '乱写, unknown', '::1'],
+      ['192.168.1.9', undefined, '192.168.1.9'],
+      [undefined, '198.51.100.7', 'unknown'],
+    ];
+    for (const [direct, forwarded, expected] of cases) assert.equal(visitorAddress(direct, forwarded), expected, `${direct} ${forwarded}`);
   });
 
   it('开放直接发送时，也会验证能不能登录发信服务器', async () => {

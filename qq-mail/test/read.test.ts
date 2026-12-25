@@ -135,6 +135,26 @@ describe('对话', () => {
     assert.equal(thread.messages[1]?.historyRemoved, true);
   });
 
+  it('前面没列出过的内容不省略：转发来的信、引用里逐条写的答复', async () => {
+    const quote = '\n\n------------------ 原始邮件 ------------------\n发件人: "甲方" <jia@corp.example>;\n主题: 报价\n\n';
+    const thread = async (subject: string): ReturnType<typeof loadThread> => {
+      const id = await idOf(subject);
+      return await env.pool.run(env.account, { readOnly: true }, (client) => loadThread(client, id, { self: env.account.address }));
+    };
+    await env.deliver('INBOX', sample({ from: 'b@corp.example', subject: '转发：报价', text: `请处理${quote}总价三万，周五前回复`, messageId: '<f1@corp.example>' }), { date: at(20) });
+    const [forwarded] = (await thread('转发：报价')).messages;
+    assert.match(forwarded!.text, /^请处理[\s\S]*总价三万，周五前回复$/);
+    assert.equal(forwarded!.historyRemoved, false);
+
+    await env.deliver('INBOX', sample({ from: 'c@corp.example', subject: '两个问题', text: '能不能周三交货？\n能不能开专票？', messageId: '<q1@corp.example>' }), { date: at(21) });
+    const reply = (id: string, text: string, hours: number): Promise<unknown> => env.deliver('Sent Messages', sample({ from: 'tester@qq.com', to: 'c@corp.example', subject: '回复：两个问题', text, messageId: id, inReplyTo: '<q1@corp.example>' }), { date: at(hours), flags: ['\\Seen'] });
+    await reply('<q2@qq.com>', `答复在下面${quote}能不能周三交货？\n可以\n能不能开专票？\n不行`, 22);
+    await reply('<q3@qq.com>', `补充一下，周四也行${quote}能不能周三交货？\n能不能开专票？`, 23);
+    const [, inline, plain] = (await thread('两个问题')).messages;
+    assert.match(inline!.text, /周三交货？\n可以\n能不能开专票？\n不行$/);
+    assert.deepEqual([inline!.historyRemoved, plain!.text, plain!.historyRemoved], [false, '补充一下，周四也行', true]);
+  });
+
   it('很大的文件夹里也能找到旧对话', async () => {
     await env.direct.mailboxCreate('其他文件夹/通知');
     for (let i = 0; i < 700; i++) await env.deliver('Sent Messages', sample({ from: 'tester@qq.com', to: 'x@corp.example', subject: `周报 ${i}`, text: 'x' }), { date: at(100 + i), flags: ['\\Seen'] });

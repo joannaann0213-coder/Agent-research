@@ -3,7 +3,7 @@ import { LIMITS } from '../constants.ts';
 import { MailError } from '../errors.ts';
 import { type Headers, headerAddresses, headerText, type MailAddress, parseHeaders } from '../mime/headers.ts';
 import { describeLayout, type MessageLayout } from '../mime/structure.ts';
-import { foldForMatch, oneLine, stripQuotedHistory, truncate } from '../mime/text.ts';
+import { foldForMatch, oneLine, splitHistory, truncate } from '../mime/text.ts';
 import { fetchParts, messageDate, type PartRequest, renderSection } from './body.ts';
 import { openFolder } from './client.ts';
 import { type Folder, folderByPath, listFolders, resolveFolder, searchableFolders } from './folders.ts';
@@ -448,7 +448,7 @@ async function describe(client: ImapFlow, picked: { scan: FolderScan; found: Fou
     for (const item of items) {
       const section = item.layout?.sections[0];
       const parts = contents.get(item.message.uid);
-      if (section && parts) snippets.set(item, truncate(oneLine(stripQuotedHistory(renderSection(section, parts, { partial: true }).text).text), LIMITS.snippetChars));
+      if (section && parts) snippets.set(item, truncate(oneLine(splitHistory(renderSection(section, parts, { partial: true }).text).own), LIMITS.snippetChars));
     }
   }
   return picked.map(({ scan, found }) => {

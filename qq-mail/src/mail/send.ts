@@ -71,7 +71,7 @@ export async function sendDraft(pool: MailPool, account: MailAccount, id: string
   if (nameless.length > 0) throw new MailError('invalid_input', `草稿的收件人「${nameless.slice(0, 5).join('、')}」只有名字、没有邮箱地址，发出去会漏掉。请先用 update_draft 补上完整地址。`);
   const subject = oneLine(headerText(headers, 'subject'));
   if (to.length + cc.length + bcc.length === 0) throw new MailError('invalid_input', '这封草稿还没有收件人，请先补上。');
-  const invalid = [...to, ...cc, ...bcc].find((item) => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(item.address));
+  const invalid = [...to, ...cc, ...bcc].find((item) => item.address.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(item.address));
   if (invalid) throw new MailError('invalid_input', `草稿里的收件人「${oneLine(invalid.address).slice(0, 80)}」不是有效的邮箱地址。`);
 
   const messageId = parseMessageIds(headers.get('message-id')?.[0])[0] ?? newMessageId(account.address);
