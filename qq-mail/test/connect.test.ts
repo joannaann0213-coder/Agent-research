@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import type { Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { type App, createApp } from '../src/http/app.ts';
@@ -136,6 +137,63 @@ describe('在 ChatGPT 里点「连接」', () => {
     assert.equal((await authorize(CHATGPT[1]!)).status, 200);
     for (const uri of ['https://evil.example/cb', 'https://chatgpt.com/connector/oauth/other']) assert.equal((await authorize(uri)).status, 400, uri);
   });
+
+  interface Registered {
+    client_id: string;
+    client_secret?: string;
+    client_secret_expires_at?: number;
+    token_endpoint_auth_method: string;
+  }
+  const register = async (base: string, method: string, callback = CHATGPT[0]!): Promise<Registered> =>
+    (await (await fetch(`${base}/register`, { method: 'POST', body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: [callback], token_endpoint_auth_method: method }) })).json()) as Registered;
+
+  it('登记时要求哪种方式就答复哪种；说不用密钥，也给一个', async () => {
+    const base = await start();
+    for (const method of ['none', 'client_secret_post', 'client_secret_basic']) {
+      const answer = await register(base, method);
+      assert.equal(answer.token_endpoint_auth_method, method);
+      assert.match(answer.client_secret ?? '', /^[\w-]{40,}$/, method);
+      assert.equal(answer.client_secret_expires_at, 0);
+    }
+    assert.equal((await register(base, 'private_key_jwt')).token_endpoint_auth_method, 'none', '不支持的方式当作不用密钥');
+    assert.equal((await register(base, 'none', CLAUDE)).client_secret, undefined, 'Claude 不需要，就不给');
+  });
+
+  it('换凭据时核对密钥，放在请求内容或请求头里都行', async () => {
+    const base = await start();
+    const verifier = 'v'.repeat(43);
+    const authorize = async ({ client_id }: Registered): Promise<string> => {
+      const query = { client_id, redirect_uri: CHATGPT[0]!, response_type: 'code', state: 's', scope: 'offline_access', resource: `${base}/mcp`, code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' };
+      const page = await (await fetch(`${base}/authorize?${new URLSearchParams(query)}`)).text();
+      return new URL((await submit(base, page, {})).headers.get('location')!).searchParams.get('code')!;
+    };
+    const token = async (fields: Record<string, string>, basic?: string): Promise<{ status: number; body: Record<string, string>; challenge: string | null }> => {
+      const response = await fetch(`${base}/token`, { method: 'POST', body: new URLSearchParams(fields), headers: basic ? { authorization: `Basic ${Buffer.from(basic).toString('base64')}` } : {} });
+      return { status: response.status, body: (await response.json()) as Record<string, string>, challenge: response.headers.get('www-authenticate') };
+    };
+    const exchange = (code: string): Record<string, string> => ({ grant_type: 'authorization_code', code, redirect_uri: CHATGPT[0]!, code_verifier: verifier, resource: `${base}/mcp` });
+
+    // 说好不用密钥的：不带、带在内容里、带在请求头里，都能换到
+    const open = await register(base, 'none');
+    assert.equal((await token({ ...exchange(await authorize(open)), client_id: open.client_id })).status, 200);
+    assert.equal((await token({ ...exchange(await authorize(open)), client_id: open.client_id, client_secret: open.client_secret! })).status, 200);
+    assert.equal((await token(exchange(await authorize(open)), `${open.client_id}:${open.client_secret}`)).status, 200);
+
+    // 说好用密钥的：没带、带错、带别人的，都不行
+    const secret = await register(base, 'client_secret_post');
+    const { client_id } = secret;
+    const code = await authorize(secret);
+    for (const wrong of [{}, { client_secret: 'x'.repeat(60) }, { client_secret: open.client_secret! }, { client_secret: client_id }] as Record<string, string>[]) {
+      const { status, body, challenge } = await token({ ...exchange(code), client_id, ...wrong });
+      assert.deepEqual([status, body.error], [401, 'invalid_client']);
+      assert.match(challenge ?? '', /^Basic realm=/);
+    }
+    const good = await token({ ...exchange(code), client_id, client_secret: secret.client_secret! });
+    assert.equal(good.status, 200);
+    const refresh = { grant_type: 'refresh_token', refresh_token: good.body.refresh_token! };
+    assert.equal((await token({ ...refresh, client_id })).status, 401);
+    assert.equal((await token(refresh, `${client_id}:${secret.client_secret}`)).status, 200);
+  });
 });
 
 describe('授权页', () => {
@@ -263,7 +321,7 @@ describe('拦住不该进来的', () => {
     }
     // 说清楚拒绝的是哪个地址，但不带参数
     const { error_description } = (await (await register('https://evil.example/cb?secret=1')).json()) as { error_description: string };
-    assert.match(error_description, /Got: https:\/\/evil\.example\/cb$/);
+    assert.match(error_description, /Got: https:\/\/evil\.example\/cb\?…$/);
     const { client_id } = (await (await register(CLAUDE)).json()) as { client_id: string };
     const authorize = new URL(`${base}/authorize`);
     authorize.search = new URLSearchParams({ client_id, redirect_uri: 'http://localhost:1/cb', response_type: 'code', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' }).toString();

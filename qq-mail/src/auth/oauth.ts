@@ -55,11 +55,11 @@ export function askerOf(uri: string): Asker | null {
 
 export const isAllowedRedirect = (uri: string): boolean => askerOf(uri) !== null;
 
-/** 报错和日志里用的短写法：不带参数。 */
+/** 报错和日志里用的短写法：参数只标出有没有，不写内容。 */
 function shortUri(uri: string): string {
   try {
     const url = new URL(uri);
-    return `${url.protocol}//${url.host}${url.pathname}`.slice(0, 120);
+    return `${url.protocol}//${url.username || url.password ? '…@' : ''}${url.host}${url.pathname.slice(0, 100)}${url.search ? '?…' : ''}${url.hash ? '#…' : ''}`;
   } catch {
     return '(unreadable)';
   }
@@ -81,7 +81,11 @@ const sameRedirect = (registered: string, requested: string): boolean => registe
 
 interface ClientBlob {
   r: string[];
+  /** 登记时选了用密钥的方式，换凭据时要核对密钥。 */
+  s?: 1;
 }
+
+const SECRET_METHODS = ['client_secret_post', 'client_secret_basic'];
 
 export function registerClient(sealer: Sealer, body: unknown): Record<string, unknown> {
   const metadata = (typeof body === 'object' && body !== null ? body : {}) as Record<string, unknown>;
@@ -92,11 +96,19 @@ export function registerClient(sealer: Sealer, body: unknown): Record<string, un
   // 有的程序会一次登记好几个地址，只留下认识的那些（RFC 7591 允许这样改，结果里会写明留下了哪些）
   const allowed = (uris as string[]).filter(isAllowedRedirect);
   if (allowed.length === 0) throw new OAuthError('invalid_redirect_uri', `Only Claude and ChatGPT callback URLs and loopback addresses are allowed. Got: ${(uris as string[]).slice(0, 3).map(shortUri).join(', ')}`);
+  // 对方要求用哪种方式，就答复哪种。答复得不一样，ChatGPT 可能当成出错
+  const requested = metadata.token_endpoint_auth_method;
+  const method = typeof requested === 'string' && SECRET_METHODS.includes(requested) ? requested : 'none';
+  const client: ClientBlob = method === 'none' ? { r: allowed } : { r: allowed, s: 1 };
+  const clientId = sealer.seal('client', { ...client }, null);
+  // ChatGPT 选了「不用密钥」，有时还是要求答复里有一个。照给，但用不用都行：真正防盗用靠 PKCE
+  const withSecret = method !== 'none' || allowed.some((uri) => askerOf(uri) === 'ChatGPT');
   return {
-    client_id: sealer.seal('client', { r: allowed } satisfies ClientBlob, null),
+    client_id: clientId,
     client_id_issued_at: Math.floor(Date.now() / 1000),
+    ...(withSecret ? { client_secret: sealer.seal('client-secret', { c: digest(clientId) }, null), client_secret_expires_at: 0 } : {}),
     redirect_uris: allowed,
-    token_endpoint_auth_method: 'none',
+    token_endpoint_auth_method: method,
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     ...(typeof metadata.client_name === 'string' ? { client_name: metadata.client_name.slice(0, 100) } : {}),
@@ -189,10 +201,21 @@ export function redirectWith(uri: string, params: Record<string, string>): strin
 /** 用过的授权码。服务可能有多个实例，所以只是尽力而为；真正防盗用靠 PKCE 和两分钟有效期。 */
 const usedCodes = new Map<string, number>();
 
-export function exchangeToken(sealer: Sealer, params: URLSearchParams, allowed: (address: string) => boolean): Record<string, unknown> {
+/** 登记得到的编号和密钥，可以放在请求内容里，也可以放在 Basic 请求头里。 */
+function clientCredentials(params: URLSearchParams, authorization: string | null): { clientId: string; clientSecret: string | null } {
+  const basic = /^Basic\s+([\w+/=-]+)\s*$/i.exec(authorization ?? '')?.[1];
+  if (!basic) return { clientId: params.get('client_id') ?? '', clientSecret: params.get('client_secret') };
+  // 两样都只有字母、数字、- 和 _，不用再解一次网址编码
+  const [clientId = '', clientSecret = null] = Buffer.from(basic, 'base64').toString('utf8').split(':');
+  return { clientId, clientSecret };
+}
+
+export function exchangeToken(sealer: Sealer, params: URLSearchParams, allowed: (address: string) => boolean, authorization: string | null = null): Record<string, unknown> {
   const grantType = params.get('grant_type');
-  const clientId = params.get('client_id') ?? '';
-  if (!sealer.open('client', clientId)) throw new OAuthError('invalid_client', 'Unknown client', 401);
+  const { clientId, clientSecret } = clientCredentials(params, authorization);
+  const client = sealer.open<ClientBlob>('client', clientId);
+  if (!client) throw new OAuthError('invalid_client', 'Unknown client', 401);
+  if (client.s && sealer.open<{ c: string }>('client-secret', clientSecret)?.c !== digest(clientId)) throw new OAuthError('invalid_client', 'Wrong client secret', 401);
 
   if (grantType === 'authorization_code') {
     const code = sealer.open<CodeBlob>('code', params.get('code'));

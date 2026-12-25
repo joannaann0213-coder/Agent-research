@@ -1,12 +1,12 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, scryptSync } from 'node:crypto';
 
 /**
- * 加密的一次性「信封」。服务端不建数据库，需要记住的东西都加密后交给 Claude 保管，
+ * 加密的一次性「信封」。服务端不建数据库，需要记住的东西都加密后交给来连接的程序保管，
  * 用的时候再带回来。没有服务端密钥就打不开，也改不了。
  *
  * 每种用途用不同的密钥：拿授权请求的信封冒充访问凭据是打不开的。
  */
-export type SealType = 'client' | 'request' | 'code' | 'access' | 'refresh';
+export type SealType = 'client' | 'client-secret' | 'request' | 'code' | 'access' | 'refresh';
 
 const VERSION = 1;
 const IV_LENGTH = 12;

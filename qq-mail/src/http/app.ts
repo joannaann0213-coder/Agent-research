@@ -118,7 +118,7 @@ export function createApp(options: AppOptions = {}): App {
     if (path === '/mcp' || (path === '/' && !isGet)) return await handleMcp(request, origin, path === '/' ? '' : '/mcp');
     if (method === 'POST') {
       if (path === '/authorize') return await submitConsent(request, origin, clientIp);
-      if (path === '/token') return await oauthJson(async () => exchangeToken(sealer, await readForm(request), allowed));
+      if (path === '/token') return await oauthJson(async () => exchangeToken(sealer, await readForm(request), allowed, request.headers.get('authorization')));
       if (path === '/register') return await oauthJson(async () => registerClient(sealer, JSON.parse(await readBody(request, FORM_LIMIT))), 201);
     }
     if (['/authorize', '/token', '/register'].includes(path)) return json({ error: 'invalid_request', error_description: 'Method not allowed' }, 405);
@@ -128,11 +128,15 @@ export function createApp(options: AppOptions = {}): App {
   function showConsent(request: Request, origin: string): Response {
     try {
       const { request: authorization, failure } = parseAuthorization(sealer, new URL(request.url).searchParams, origin);
-      if (failure) return redirect(redirectWith(authorization.redirectUri, { error: failure.error, error_description: failure.message, state: authorization.state, iss: origin }));
+      if (failure) {
+        noteRefusal(failure);
+        return redirect(redirectWith(authorization.redirectUri, { error: failure.error, error_description: failure.message, state: authorization.state, iss: origin }));
+      }
       return renderPage(consentPage({ sealedRequest: sealRequest(sealer, authorization), redirectUri: authorization.redirectUri, host: new URL(origin).host, form: EMPTY_FORM }));
     } catch (error) {
-      if (error instanceof OAuthError) return renderPage(messagePage('没法继续连接', [error.message], 400));
-      throw error;
+      if (!(error instanceof OAuthError)) throw error;
+      noteRefusal(error);
+      return renderPage(messagePage('没法继续连接', [error.message], 400));
     }
   }
 
@@ -243,14 +247,18 @@ function redirect(location: string): Response {
   return new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }
 
+/** 连接被拒时记下原因，方便查卡在哪一步。原因是固定的几句话，最多带上对方的回调地址，没有个人信息。 */
+function noteRefusal({ error, message }: OAuthError): void {
+  console.warn(`connect refused: ${error} (${message})`);
+}
+
 async function oauthJson(action: () => Promise<Record<string, unknown>>, status = 200): Promise<Response> {
   try {
     return json(await action(), status, { pragma: 'no-cache' });
   } catch (error) {
     if (error instanceof OAuthError) {
-      // 登记被拒时记下对方的回调地址，方便查是哪个程序。里面没有个人信息
-      if (error.error === 'invalid_redirect_uri') console.warn('register refused:', error.message);
-      return json({ error: error.error, error_description: error.message }, error.status);
+      noteRefusal(error);
+      return json({ error: error.error, error_description: error.message }, error.status, error.status === 401 ? { 'www-authenticate': 'Basic realm="QQ Mail"' } : {});
     }
     if (error instanceof SyntaxError) return json({ error: 'invalid_request', error_description: 'Malformed request body' }, 400);
     throw error;
