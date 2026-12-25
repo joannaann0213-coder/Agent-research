@@ -51474,7 +51474,7 @@ data:
 };
 
 // src/constants.ts
-var VERSION = "0.2.2";
+var VERSION = "0.2.3";
 var SERVER_NAME = "qq-mail";
 var DISPLAY_NAME = "QQ 邮箱";
 var PERSONAL_DOMAINS = ["qq.com", "vip.qq.com", "foxmail.com"];
@@ -93840,7 +93840,8 @@ function readConfig(env) {
     allowed,
     problems,
     publicUrl,
-    shareUrl: publicUrl ?? (/^[\w.-]+$/.test(production) ? `https://${production}` : null),
+    // 临时网站（*.tmp.now）被认领以后网址可能会换，所以按访问者用的网址显示。
+    shareUrl: publicUrl ?? (/^[\w.-]+$/.test(production) && !production.endsWith(".tmp.now") ? `https://${production}` : null),
     timeZone: timeZone && isTimeZone(timeZone) ? timeZone : null
   };
 }
