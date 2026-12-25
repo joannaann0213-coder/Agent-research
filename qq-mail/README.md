@@ -107,6 +107,6 @@ npm run check    # 类型检查、打包、测试
 | `QQMAIL_PUBLIC_URL` | 否 | 对外的网址。前面有反向代理、网址识别得不对时才填 |
 | `QQMAIL_TIME_ZONE` | 否 | 固定时区，比如 `Asia/Shanghai`。不填就用授权时浏览器的时区 |
 
-不用 Vercel 也可以用 Docker：在 `cloud/` 里运行 `docker build -t qq-mail .`，再用 `-p 8080:8080 -e QQMAIL_SECRET=… -e QQMAIL_ALLOWED=…` 启动。前面要有 HTTPS，并且能从公网访问。
+不用 Vercel 也可以用 Docker：在 `cloud/` 里运行 `docker build -t qq-mail .`，再用 `-p 127.0.0.1:8080:8080 -e QQMAIL_SECRET=… -e QQMAIL_ALLOWED=…` 启动。端口只对本机开放，由同一台机器上负责 HTTPS 的程序（比如 Caddy）转过来，并且要能从公网访问。
 
 许可证：[MIT](cloud/LICENSE)。用到的开源库见 [THIRD_PARTY_LICENSES.txt](cloud/THIRD_PARTY_LICENSES.txt)。

@@ -65,8 +65,13 @@ async function pageText(page: PDFPageProxy): Promise<string> {
     }
     boxes.push({ text, left: x, right: x + item.width, baseline: y, size: Math.hypot(c, d) });
   }
-  boxes.push(...(await filledIn(page, view)));
-  return [layoutPage(boxes), slanted.join(slanted.some((text) => text.length > 1) ? '\n' : '')].filter(Boolean).join('\n\n');
+  const isImage = boxes.length + slanted.length === 0;
+  const filled = await filledIn(page, view);
+  // 扫描件上只叠了几个勾选框时，单独的方框没有意义，还会让人以为内容都读到了
+  if (isImage && filled.every(({ text }) => text === '☐' || text === '☑')) return '';
+  boxes.push(...filled);
+  const text = [layoutPage(boxes), slanted.join(slanted.some((item) => item.length > 1) ? '\n' : '')].filter(Boolean).join('\n\n');
+  return isImage ? `（这一页本身是图片，读不到；下面只是后来填写的内容）\n${text}` : text;
 }
 
 /** 填在表单里的内容和后加的文字批注不算页面文字，要另外取。 */

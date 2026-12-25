@@ -304,6 +304,7 @@ export function createMailServer(context: ServerContext): McpServer {
           const lines = ['草稿已修改，还没有发送。', formatOutgoing(draft.message)];
           if (draft.id) lines.push(`新的草稿 id: ${draft.id}`);
           if (draft.keptHistory) lines.push('下面引用的原邮件保留了。');
+          if (draft.droppedQuote) lines.push('旧正文里有一段像是引用别人的话，没有保留。需要的话，可以从修改前的那一版里找回来。');
           if (draft.nameless.length > 0) lines.push(`原来的收件人「${draft.nameless.join('、')}」只有名字、没有邮箱地址，没有保留，请补上完整地址。`);
           if (draft.droppedImages > 0) lines.push('原来插在正文里的图片没有保留，旧版草稿在「已删除」里。');
           if (!draft.oldRemoved) lines.push('修改前的那一版没能移走，草稿箱里现在有两份，请用户自己删掉旧的。');

@@ -4,20 +4,19 @@ import { MailError } from '../errors.ts';
 import {
   buildRaw,
   dedupeRecipients,
-  draftRecipients,
   forwardSubject,
   isChineseContext,
   newMessageId,
   type OutgoingAttachment,
   type OutgoingMessage,
-  parseRecipients,
   replyRecipients,
   replyReferences,
   replySubject,
   withOriginal,
 } from '../mime/compose.ts';
-import { headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
+import { hasAnswerPrefix, headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
 import { embedHtml, expandLinks, textToHtml } from '../mime/html.ts';
+import { draftRecipients, parseRecipients } from '../mime/recipients.ts';
 import { draftHistory } from '../mime/text.ts';
 import { type MailAccount, openFolder, toMailError } from './client.ts';
 import { type Folder, folderByRole, resolveFolder } from './folders.ts';
@@ -125,6 +124,8 @@ export interface DraftUpdate extends DraftResult {
   droppedImages: number;
   /** 换正文时，下面引用的原邮件有没有留着；没换正文时为 null。 */
   keptHistory: boolean | null;
+  /** 换正文时，旧草稿里还有一段像是引用的内容没有留下。 */
+  droppedQuote: boolean;
   /** 原来的收件人里只有名字没有地址的，没法保留。 */
   nameless: string[];
 }
@@ -141,7 +142,7 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
   const old = await loadMessage(client, id, { keepHtml: true, maxBodyBytes: LIMITS.wholeBodyBytes });
   if (old.cut || old.attachments.some((item) => item.id.startsWith('raw-'))) throw new MailError('unsupported', '这封草稿太大或格式特殊，没法在这里修改。请到网页版或手机 App 修改。');
 
-  const history = changes.body === undefined ? '' : draftHistory(old.text, old.inReplyTo.length + old.references.length > 0);
+  const { history, unsure } = changes.body === undefined ? { history: '', unsure: false } : draftHistory(old.text, old.inReplyTo.length + old.references.length > 0 || hasAnswerPrefix(old.subject));
   const content =
     changes.body === undefined
       ? { text: expandLinks(old.text, old.links), html: old.html.trim() ? embedHtml(old.html) : textToHtml(old.text) }
@@ -176,6 +177,7 @@ export async function updateDraft(client: ImapFlow, account: MailAccount, id: st
     oldRemoved,
     droppedImages: inlineImages.length - images.length,
     keptHistory: changes.body === undefined ? null : history !== '',
+    droppedQuote: unsure,
     nameless: people.flatMap((item) => item.nameless),
   };
 }

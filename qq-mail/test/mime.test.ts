@@ -7,7 +7,6 @@ import {
   dedupeRecipients,
   forwardSubject,
   type OriginalMessage,
-  parseRecipients,
   replyRecipients,
   replyReferences,
   replySubject,
@@ -15,8 +14,9 @@ import {
 } from '../src/mime/compose.ts';
 import { baseSubject, decodeWords, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../src/mime/headers.ts';
 import { embedHtml, htmlToText, textToHtml } from '../src/mime/html.ts';
+import { draftRecipients, parseRecipients } from '../src/mime/recipients.ts';
 import { describeLayout } from '../src/mime/structure.ts';
-import { draftHistory, foldForMatch, historyKnown, lineKey, splitHistory, stripInvisible, truncate, unwrapFlowed } from '../src/mime/text.ts';
+import { draftHistory, foldForMatch, ShownText, splitHistory, stripInvisible, truncate, unwrapFlowed } from '../src/mime/text.ts';
 import { gbk } from './support/gbk.ts';
 
 describe('字符编码', () => {
@@ -152,6 +152,20 @@ describe('HTML 转文字', () => {
 
   it('全是隐藏文字时说明是隐藏的', () => {
     assert.deepEqual(htmlToText('<div style="display:none">暗号</div>'), { text: '暗号', links: [], hiddenOnly: true });
+    // 隐藏的写法很多，都不能当成看得见的正文；只剩列表符号和横线也不算有内容
+    for (const style of ['display:none ! important', 'display:/* x */none', 'display:n\\6fne', "font-family:'/*';display:none", 'visibility:hidden', 'font-size:0', 'opacity:0!important']) {
+      for (const content of ['暗号', '<ul><li>暗号</li></ul>', '<p>暗号</p><hr>', '<ol><li><p>暗号</p></li></ol>']) {
+        const { text, hiddenOnly } = htmlToText(`<div style="${style}">${content}</div>`);
+        assert.ok(hiddenOnly && text.includes('暗号'), `${style} ${content}`);
+      }
+    }
+    assert.deepEqual(htmlToText('<ul><li><span style="display:none">暗号</span></li></ul><hr>').hiddenOnly, true);
+    assert.equal(htmlToText('<hr><ul><li></li></ul>').text, '');
+    assert.equal(htmlToText('<span style="display\\:none">看得见</span><p style="dis/**/play:none">也看得见</p>').hiddenOnly, false);
+  });
+
+  it('列表里包着段落时，符号和文字在同一行', () => {
+    assert.equal(htmlToText('<ol><li><p>一</p><p>补充</p></li><li></li><li><div>三</div><ul><li><b>子项</b></li></ul></li></ol>').text, '1. 一\n\n补充\n\n3. 三\n  - 子项');
   });
 
   it('链接编号，脚本链接不列出', () => {
@@ -236,24 +250,69 @@ describe('文字清理', () => {
     }
   });
 
-  it('引用的内容每一句前面都有，才算重复', () => {
-    const known = new Set(['第一条 [链接1]', '第二条', '张三'].map(lineKey));
+  it('引用的内容和前面某一封从头到尾一样，才算重复', () => {
+    const shown = new ShownText();
+    shown.add('第一条 [链接1]\n第二条\n----\n张三');
+    shown.add('可以\n\n------------------ 原始邮件 ------------------\n发件人: 李四\n\n再早的一封');
     const quote = (...lines: string[]): string => ['------------------ 原始邮件 ------------------', '发件人: 张三 <a@b.com>', '发送时间: 2026年1月1日', '', ...lines].join('\n');
-    assert.equal(historyKnown(quote('第一条 [链接7]', '> 第二条', '----', '张三'), known), true);
-    assert.equal(historyKnown(quote('第一条', '同意', '第二条'), known), false);
+    assert.equal(shown.covers(quote('第一条 [链接7]', '> 第二条', '====', '张三')), true);
+    assert.equal(shown.covers(quote('第一条第', '二条')), true, '换行位置不同、只引用前面一部分');
+    assert.equal(shown.covers(quote('可以', '', '发件人: 李四', '日期: 昨天', '', '再早的一封')), true, '引用里再套引用');
+    assert.equal(shown.covers('On Thursday, Jan 1, 2026 Zhang\n<a@b.com> wrote:\n> 第一条'), true);
+    assert.equal(shown.covers('On Thursday, Jan 1, 2026 Zhang <a@b.com> wrote:\n> 没见过的'), false);
+    // 在引用里逐条写的答复，哪怕只有一个符号，或者这句话前面有人说过
+    for (const answer of ['同意', '可以', '√', '👍', '❌']) assert.equal(shown.covers(quote('第一条', answer, '第二条')), false, answer);
     // 信头只认紧跟在分隔线下面的，正文里的「时间：」是内容
-    assert.equal(historyKnown(quote('第一条', '时间：改到周五'), known), false);
-    assert.equal(historyKnown('On Thursday, Jan 1, 2026 Zhang\n<a@b.com> wrote:\n> 第一条', known), true);
-    assert.equal(historyKnown('On Thursday, Jan 1, 2026 Zhang <a@b.com> wrote:\n> 没见过的', known), false);
+    assert.equal(shown.covers(quote('第一条', '时间：改到周五')), false);
   });
 
-  it('改草稿时分出引用的原邮件：新写的信只认「原始邮件」分隔线', () => {
-    const quote = '------------------ 原始邮件 ------------------\n发件人: a';
-    assert.equal(draftHistory(`新的话\n\n${quote}`, false), quote);
-    assert.equal(draftHistory(quote, false), quote);
-    assert.equal(draftHistory('寄件人：张三\n时间：周三\n> 摘录', false), '');
-    assert.equal(draftHistory('好的\n\n> 旧内容', true), '> 旧内容');
-    assert.equal(draftHistory('On Jan 1, 2026, a@b.com wrote:\n> old', true), 'On Jan 1, 2026, a@b.com wrote:\n> old');
+  it('各家邮箱回信的排版：认得出引用，逐条写在里面的答复不丢', () => {
+    const body = '<div>方案一：刷白墙</div><table><tr><td>人工</td><td>3,000</td></tr></table><ul><li><p>先铲墙</p></li></ul><p>详见 <a href="https://a.example/x">链接</a></p><hr><div>老周</div>';
+    const head = (time: string, line = (name: string, value: string): string => `<div><b>${name}</b>&nbsp;${value}</div>`): string => [['发件人：', '老周 &lt;zhou@163.com&gt;'], [time, '2026年11月1日 18:00'], ['收件人：', 'tester@qq.com'], ['主题：', '装修方案']].map(([name, value]) => line(name!, value!)).join('');
+    const quote = (content: string): string => `<blockquote style="margin:0 0 0 .8ex">${content}</blockquote>`;
+    const styles: Record<string, (own: string, old: string) => string> = {
+      'QQ 邮箱': (own, old) => `<div>${own}</div><div><br></div><div>------------------&nbsp;原始邮件&nbsp;------------------</div><div style="background:#efefef">${head('发送时间:')}</div><div><br></div>${old}`,
+      '新版 QQ 邮箱': (own, old) => `<div>${own}</div><div><br></div><div>原始邮件</div>${head('发件时间：')}<div><br></div>${quote(old)}`,
+      网易: (own, old) => `<div>${own}</div><br><p>在 2026-11-01 18:00:00，"老周" &lt;zhou@163.com&gt; 写道：</p>${quote(old)}`,
+      网易邮箱大师: (own, old) => `<div>${own}</div><div>---- 回复的原邮件 ----</div><table>${head('日期', (name, value) => `<tr><td>${name.replace('：', '')}</td><td>${value}</td></tr>`)}</table>${quote(old)}`,
+      Gmail: (own, old) => `<div>${own}</div><br><div><div>老周 &lt;<a href="mailto:zhou@163.com">zhou@163.com</a>&gt; 于2026年11月1日周日 18:00写道：<br></div>${quote(old)}</div>`,
+      'Gmail 英文': (own, old) => `<div>${own}</div><br><div>On Sun, Nov 1, 2026 at 6:00 PM 老周 &lt;<a href="mailto:zhou@163.com">zhou@163.com</a>&gt; wrote:<br></div>${quote(old)}`,
+      Outlook: (own, old) => `<p>${own}</p><div style="border-top:solid #E1E1E1 1.0pt"><p>${head('发送时间:', (name, value) => `<b>${name}</b> ${value}<br>`)}</p></div><p>&nbsp;</p>${old}`,
+      阿里邮箱: (own, old) => `<div>${own}</div><div>${'-'.repeat(66)}</div>${head('日　期：')}<div><br></div>${old}`,
+    };
+    for (const [name, make] of Object.entries(styles)) {
+      const first = htmlToText(make('预算多少？', body)).text;
+      const second = htmlToText(make('两万以内', make('预算多少？', body))).text;
+      const answered = htmlToText(make('见下', body.replace('<p>详见', '<div>可以</div><p>详见'))).text;
+      const shown = new ShownText();
+      shown.add(htmlToText(body).text);
+      assert.ok(shown.covers(splitHistory(first).history), name);
+      shown.add(first);
+      const { own, history } = splitHistory(second);
+      assert.ok(history !== '' && shown.covers(history), `${name}，引用两层`);
+      assert.equal(own.replace(/\n+-+$/, ''), '两万以内', name);
+      assert.equal(shown.covers(splitHistory(answered).history), false, `${name}，逐条答复`);
+      const draft = draftHistory(first, true);
+      assert.ok(!draft.unsure && draft.history.includes('刷白墙') && !draft.history.includes('预算'), `${name}，改草稿`);
+    }
+  });
+
+  it('改草稿时分出引用的原邮件，用户自己的旧话不算', () => {
+    const none = (unsure = false): { history: string; unsure: boolean } => ({ history: '', unsure });
+    const kept = (history: string): { history: string; unsure: boolean } => ({ history, unsure: false });
+    const dashed = '------------------ 原始邮件 ------------------\n发件人: a';
+    const outlook = '发件人：老周 <zhou@163.com>\n发送时间：2026年1月1日\n主题：报价\n\n总价三万';
+    assert.deepEqual(draftHistory(`新的话\n\n${dashed}`, false), kept(dashed));
+    assert.deepEqual(draftHistory(dashed, false), kept(dashed));
+    assert.deepEqual(draftHistory(`请看\n\n${outlook}`, false), kept(outlook), '别的软件写的转发草稿');
+    assert.deepEqual(draftHistory(`请看\n\n${outlook.replace(' <zhou@163.com>', '')}`, true), kept(outlook.replace(' <zhou@163.com>', '')));
+    assert.deepEqual(draftHistory('寄件人：张三\n时间：周三\n> 摘录', false), none(true));
+    assert.deepEqual(draftHistory('好的\n\n> 旧内容', true), kept('> 旧内容'));
+    assert.deepEqual(draftHistory('On Jan 1, 2026, a@b.com wrote:\n\n> old', true), kept('On Jan 1, 2026, a@b.com wrote:\n\n> old'));
+    // 用户自己在转述，下面没有引用行
+    assert.deepEqual(draftHistory('根据 2024-01-05 客户来信：\n1. 甲\n2. 乙', true), none(true));
+    assert.deepEqual(draftHistory(`根据 2024-01-05 客户来信：\n1. 甲\n\n${dashed}`, true), { history: dashed, unsure: true });
+    assert.deepEqual(draftHistory('就这些。', true), none());
   });
 });
 
@@ -353,6 +412,31 @@ describe('写信', () => {
     ]);
     assert.throws(() => parseRecipients('张三、李四 <b@c.com>', '收件人'), /收件人里的「张三」不是有效的邮箱地址/);
     assert.throws(() => parseRecipients(['a@b.com', '张三 <>'], '收件人'), /收件人里的「张三」不是有效的邮箱地址/);
+    for (const value of ['<>', 'a@b.com.', 'a@.com', 'a@b..com', '张三：a@b.com']) assert.throws(() => parseRecipients(value, '抄送'), /抄送里的「.*」不是有效的邮箱地址/, value);
+  });
+
+  it('名字里长得像地址的，不会变成多出来的收件人', () => {
+    const cases: [string, string, string][] = [
+      ['info@old.com <billing@new.com>', 'info@old.com', 'billing@new.com'],
+      ['张三@公司 <z@x.com>', '张三@公司', 'z@x.com'],
+      ["'a@qq.com' <a@qq.com>", '', 'a@qq.com'],
+      ['"a@x.com"', '', 'a@x.com'],
+      ['=?utf-8?Q?a, b?= <c@x.com>', 'a, b', 'c@x.com'],
+      ['=?utf-8?B?5byg?= =?utf-8?B?5LiJ?= <mailto:c@x.com>', '张三', 'c@x.com'],
+      ['a@qq.com (备注 (里面还有一层), 逗号)', '备注 (里面还有一层), 逗号', 'a@qq.com'],
+      ['张三 (销售部) <a@qq.com>', '张三', 'a@qq.com'],
+      ['mailto:a@qq.com', '', 'a@qq.com'],
+      ['a@qq.com, (备注)', '', 'a@qq.com'],
+    ];
+    for (const [value, name, address] of cases) {
+      assert.deepEqual(draftRecipients([value]), { list: [{ name, address }], nameless: [] }, value);
+      assert.deepEqual(parseRecipients(value, '收件人'), [{ name, address }], value);
+    }
+    // 没隔开的两个地址：草稿里都算收件人；只有名字的单独列出来
+    assert.deepEqual(draftRecipients(['张三 <a@b.com> 李四 <b@c.com>, 王五', 'x@y.com z@y.com']), {
+      list: [{ name: '张三', address: 'a@b.com' }, { name: '李四', address: 'b@c.com' }, { name: '', address: 'x@y.com' }, { name: '', address: 'z@y.com' }],
+      nameless: ['王五'],
+    });
   });
 
   it('收件人里夹带换行不能变成新的信头', async () => {

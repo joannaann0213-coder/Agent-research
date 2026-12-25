@@ -1,7 +1,7 @@
 import type { FetchMessageObject, ImapFlow } from 'imapflow';
 import { LIMITS } from '../constants.ts';
-import { baseSubject, type Headers, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
-import { historyKnown, lineKey, splitHistory } from '../mime/text.ts';
+import { baseSubject, hasAnswerPrefix, type Headers, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../mime/headers.ts';
+import { ShownText, splitHistory } from '../mime/text.ts';
 import { messageDate } from './body.ts';
 import { openFolder } from './client.ts';
 import { type Folder, folderByPath, folderByRole } from './folders.ts';
@@ -9,7 +9,7 @@ import { decodeId, messageGone, openMessageFolder } from './ids.ts';
 import { loadBody, type LoadedMessage } from './read.ts';
 
 export interface ThreadMessage extends LoadedMessage {
-  /** 省略了下面引用的历史内容。只在每一句前面都已经列出来时才省略。 */
+  /** 省略了下面引用的历史内容。只在它和前面列出的某一封完全一样时才省略。 */
   historyRemoved: boolean;
 }
 
@@ -22,7 +22,6 @@ export interface Thread {
 
 const FIELDS = ['subject', 'from', 'to', 'cc', 'bcc', 'reply-to', 'date', 'message-id', 'in-reply-to', 'references'];
 const SUBJECT_WINDOW_MS = 90 * 86_400_000;
-const REPLY_MARK = /^\s*(?:re|fw|fwd|aw|sv|回复|回覆|答复|答覆|转发|轉發|轉寄|转寄)\s*(?:[[(（]\s*\d+\s*[\])）]\s*)?[:：]/i;
 
 interface Candidate {
   folder: Folder;
@@ -92,14 +91,14 @@ export async function loadThread(client: ImapFlow, id: string, options: { self: 
   }
 
   const messages: ThreadMessage[] = [];
-  const known = new Set<string>();
+  const shown = new ShownText();
   for (const item of chosen) {
     const message = loaded.get(item);
     if (!message) continue;
     const { own, history } = splitHistory(message.text);
-    const historyRemoved = history !== '' && historyKnown(history, known);
+    const historyRemoved = history !== '' && shown.covers(history);
     messages.push({ ...message, text: historyRemoved ? own : message.text, historyRemoved });
-    for (const line of message.text.split('\n')) known.add(lineKey(line));
+    shown.add(message.text);
   }
   return { subject: baseSubject(base.subject) || base.subject, messages, omitted: linked.length - chosen.length };
 }
@@ -116,7 +115,7 @@ function toCandidate(folder: Folder, uidValidity: string, message: FetchMessageO
     id: parseMessageIds(headers.get('message-id')?.[0])[0] ?? '',
     links,
     subject,
-    isReply: links.length > 0 || REPLY_MARK.test(subject),
+    isReply: links.length > 0 || hasAnswerPrefix(subject),
     people: new Set(['from', 'to', 'cc'].flatMap((key) => headerAddresses(headers, key)).map((item) => item.address.toLowerCase()).filter(Boolean)),
     date: messageDate(message, headers.get('date')?.[0]),
   };

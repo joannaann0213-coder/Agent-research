@@ -9,7 +9,8 @@ import { forwardSubject, replySubject } from '../src/mime/compose.ts';
 import { baseSubject, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../src/mime/headers.ts';
 import { embedHtml, htmlToText, textToHtml } from '../src/mime/html.ts';
 import { officeToText } from '../src/mime/office.ts';
-import { draftHistory, foldForMatch, historyKnown, oneLine, splitHistory, tidyText, unwrapFlowed } from '../src/mime/text.ts';
+import { draftRecipients } from '../src/mime/recipients.ts';
+import { draftHistory, foldForMatch, oneLine, ShownText, splitHistory, tidyText, unwrapFlowed } from '../src/mime/text.ts';
 
 /**
  * 邮件是陌生人写的。有人会故意写很长一串特殊内容，让程序越算越慢；
@@ -17,7 +18,7 @@ import { draftHistory, foldForMatch, historyKnown, oneLine, splitHistory, tidyTe
  */
 const SIZE = 60_000;
 const UNITS = [
-  'a', '1', ' ', '\t', '\n', ' \n', '\t\n>', '> ', '"', "'", '" ', '<', '>', '<!--', '&', '&#', '=', '=?', '=?utf-8?B?', '-', '- ', '_', '*', '(', '( ', '[', '[1', ')', '.', '. ', ',', ', ', ';', '!', '0', '0.', ':', '@', '@ ', '\\', '\\"',
+  'a', '1', ' ', '\t', '\n', ' \n', '\t\n>', '> ', '"', "'", '" ', '<', '>', '<!--', '&', '&#', '=', '=?', '=?utf-8?B?', '-', '- ', '_', '*', '(', '( ', '[', '[1', ')', '.', '. ', ',', ', ', ';', '!', '0', '0.', ':', '@', '@ ', '\\', '\\"', '/*', '/**/', 'a@b.com ',
   '写道', '写道 ', '写道：\u2028', '@写道\u2028', 'On ', 'On \u2028', '发件人:\n', '原始邮件', '回复', '回复 ', 'http://', 'http://!', '<p>', '</p>', '<li>', '<td>', '<del>', '<sup>1', '<a href=http://x>', '\u200d', '\u00a0', '😀',
 ];
 const quoted = (text: string): string => text.replaceAll('"', "'");
@@ -40,7 +41,15 @@ const JOBS: Record<string, (text: string) => unknown> = {
     parseMessageIds(headers.get('references')?.[0]);
   },
   日期: (text) => messageDate({}, `Tue, 1 Dec 2026${text}x`),
-  引用历史: (text) => [splitHistory(text), draftHistory(text, true), historyKnown(text, new Set(['a']))],
+  引用历史: (text) => {
+    splitHistory(text);
+    draftHistory(text, true);
+    draftHistory(text, false);
+    const shown = new ShownText();
+    shown.add(text);
+    shown.covers(`${text}a`);
+  },
+  收件人: (text) => draftRecipients([text.slice(0, 20_000)]),
   文字清理: (text) => [tidyText(`a${text}a`), oneLine(text), foldForMatch(text), unwrapFlowed(text, true)],
   文件名: (text) => safeFilename(`a${text}b.pdf`),
   传输编码: (text) => [decodeTransfer(Buffer.from(text), 'base64'), decodeTransfer(Buffer.from(text), 'quoted-printable')],

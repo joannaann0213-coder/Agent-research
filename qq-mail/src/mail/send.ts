@@ -1,7 +1,8 @@
 import type { ImapFlow } from 'imapflow';
 import { MailError } from '../errors.ts';
-import { buildRaw, draftRecipients, newMessageId, type OutgoingMessage } from '../mime/compose.ts';
+import { buildRaw, newMessageId, type OutgoingMessage } from '../mime/compose.ts';
 import { headerAddresses, headerText, type MailAddress, parseHeaders, parseMessageIds } from '../mime/headers.ts';
+import { draftRecipients } from '../mime/recipients.ts';
 import { oneLine } from '../mime/text.ts';
 import { type MailAccount, type MailPool, openFolder } from './client.ts';
 import { type Folder, folderByRole } from './folders.ts';

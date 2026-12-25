@@ -137,6 +137,9 @@ export function parseMessageIds(value: string | undefined): string[] {
 const SUBJECT_PREFIX =
   /^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|ref|回复|回覆|答复|答覆|转发|轉發|轉寄|转寄)\s*(?:[\[(（]\s*\d+\s*[\])）]\s*)?[:：]|\[(?:回复|转发)\])\s*/i;
 
+/** 主题带「回复：」「Fwd:」这类前缀。 */
+export const hasAnswerPrefix = (subject: string): boolean => SUBJECT_PREFIX.test(subject);
+
 /** 去掉「回复：」「Re:」「转发：」等前缀，用来判断是不是同一个话题。 */
 export function baseSubject(subject: string): string {
   let value = subject.normalize('NFKC').trim();

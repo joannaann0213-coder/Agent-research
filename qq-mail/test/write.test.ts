@@ -148,6 +148,18 @@ describe('草稿', () => {
     assert.match(message.html, /第一层[\s\S]*第二层/);
   });
 
+  it('改别的软件写的转发草稿：没有「原始邮件」分隔线，被转发的信也留着', async () => {
+    const quoted = '请处理\n\n发件人：老周 <zhou@163.com>\n发送时间：2026年12月1日 10:00\n收件人：我\n主题：报价\n\n总价三万';
+    for (const subject of ['转发：别处的转发', '别处的转发，改过主题']) {
+      const next = await run(async (client) => updateDraft(client, env.account, await foreignDraft(subject, ['To: a@163.com'], quoted), { body: '改过了' }));
+      assert.deepEqual([next.keptHistory, next.droppedQuote], [true, false]);
+      assert.match((await open(next.id!)).text, /^改过了\n\n+发件人：老周[\s\S]*总价三万$/);
+    }
+    const retold = await foreignDraft('回复：客户', ['To: a@163.com', 'In-Reply-To: <x@163.com>'], '根据 2026-12-05 客户来信：\n1. 甲\n2. 乙');
+    const next = await run((client) => updateDraft(client, env.account, retold, { body: '改过了' }));
+    assert.deepEqual([(await open(next.id!)).text, next.keptHistory, next.droppedQuote], ['改过了', false, true]);
+  });
+
   it('转发特别长的信，后面的内容不会少', async () => {
     await env.deliver('INBOX', sample({ from: 'a@163.com', subject: '贴了大图', html: `<p>开头</p><img src="data:image/png;base64,${'A'.repeat(3_000_000)}"><p>结尾的话</p>` }), { date: at(20) });
     const { id } = await find('贴了大图');
@@ -383,9 +395,12 @@ describe('发送', () => {
   it('草稿里没隔开的两个地址都能收到；有人只写了名字就先不发', async () => {
     await sendDraft(env.pool, env.account, await foreignDraft('没隔开', [`To: ${word('张三')} <a@b.com> ${word('李四')} <c@d.com>`]));
     assert.deepEqual(env.sent[0]?.to, ['a@b.com', 'c@d.com']);
+    // 名字里写着旧地址的，只发给尖括号里的那个
+    await sendDraft(env.pool, env.account, await foreignDraft('名字是旧地址', ['To: old@b.com <new@b.com>, "x@b.com"', 'Cc: a@qq.com, (note)']));
+    assert.deepEqual(env.sent[1]?.to, ['new@b.com', 'x@b.com', 'a@qq.com']);
     const id = await foreignDraft('漏了地址', [`To: ${word('张三')}, li@b.com`]);
     await assert.rejects(sendDraft(env.pool, env.account, id), /收件人「张三」只有名字、没有邮箱地址/);
-    assert.equal(env.sent.length, 1);
+    assert.equal(env.sent.length, 2);
   });
 
   it('「已发送」存不进去时，草稿移到「已删除」留底', async () => {

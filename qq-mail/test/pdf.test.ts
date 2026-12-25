@@ -73,6 +73,10 @@ describe('读 PDF 附件', () => {
     const labels: PdfText[] = [[75, 700, '是'], [175, 700, '否'], [75, 670, '同意'], [175, 670, '订阅'], [60, 640, '国家'], [60, 610, '姓名']];
     const lines = (await textOf(makePdf([labels], { annotations }))).split('\n').slice(1).map((line) => line.replace(/ +/g, ' '));
     assert.deepEqual(lines, ['☐ 是 ☑ 否', '☑ 同意 ☐ 订阅', '国家 China', '姓名 Li Si']);
+    // 扫描件上叠着勾选框，要说清楚正文没读到
+    const scanned = ['0 0 100 100 re f'];
+    assert.deepEqual(await view(makePdf(scanned, { annotations: annotations.slice(0, 4) })), { kind: 'none', reason: '这个 PDF 里没有文字，多半是扫描件或图片。' });
+    assert.match(await textOf(makePdf(scanned, { annotations })), /^【第 1 页】\n（这一页本身是图片，读不到；下面只是后来填写的内容）\n[\s\S]*China[\s\S]*Li Si$/);
   });
 
   it('扫描件、加密、损坏的说明原因', async () => {

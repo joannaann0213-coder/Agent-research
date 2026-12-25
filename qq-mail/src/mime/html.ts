@@ -88,7 +88,7 @@ interface Line {
 
 export function htmlToText(html: string): HtmlText {
   const visible = new Converter(html, false).run();
-  if (visible.text || !visible.skippedHidden) return { text: visible.text, links: visible.links, hiddenOnly: false };
+  if (visible.hasContent || !visible.skippedHidden) return { text: visible.hasContent ? visible.text : '', links: visible.links, hiddenOnly: false };
   const everything = new Converter(html, true).run();
   return { text: everything.text, links: everything.links, hiddenOnly: everything.text !== '' };
 }
@@ -105,6 +105,10 @@ class Converter {
   private wantBlank = false;
   private quoteDepth = 0;
   private skippedHidden = false;
+  /** 有没有写过文字或图片。只有横线的不算有内容。 */
+  private hasContent = false;
+  /** 列表符号，等这一项真的有内容时才写。 */
+  private marker = '';
   private held: Pick<OpenElement, 'link' | 'strike'> = { link: null, strike: null };
   /** 上标、下标：before 刚开始，raised 已写成 ^2，lowered 是下标刚结束，after 是上标刚结束。 */
   private script: 'none' | 'before' | 'raised' | 'after' | 'lowered' = 'none';
@@ -114,14 +118,14 @@ class Converter {
     this.showHidden = showHidden;
   }
 
-  run(): { text: string; links: HtmlLink[]; skippedHidden: boolean } {
+  run(): { text: string; links: HtmlLink[]; skippedHidden: boolean; hasContent: boolean } {
     this.scan();
     while (this.stack.length > 0) this.closeTop();
     this.endLine();
     const text = this.lines
       .map((line) => (line.quote > 0 ? `${'> '.repeat(Math.min(line.quote, 3))}${line.text}` : line.text))
       .join('\n');
-    return { text: tidyText(text), links: this.links, skippedHidden: this.skippedHidden };
+    return { text: tidyText(text), links: this.links, skippedHidden: this.skippedHidden, hasContent: this.hasContent };
   }
 
   private scan(): void {
@@ -203,7 +207,7 @@ class Converter {
     if (VOID.has(name)) {
       if (!this.canShow(hidden)) return;
       if (name === 'br') this.endLine(true);
-      else if (name === 'hr') {
+      else if (name === 'hr' && this.canShow(unseen)) {
         this.endLine();
         this.lines.push({ quote: this.quoteDepth, text: '----------' });
       } else if (name === 'img' && this.canShow(unseen)) this.image(attributes);
@@ -307,6 +311,7 @@ class Converter {
     if (element.strike?.started && element.strike !== this.top?.strike && element.strike !== this.held.strike) this.mark('~~', element.strike.line);
     if (element.name === 'sup') this.script = this.script === 'raised' ? 'after' : 'none';
     else if (element.name === 'sub') this.script = 'lowered';
+    else if (element.name === 'li') this.marker = '';
     if (element.gap !== 0 && this.canShow(element.hidden)) this.block(element.gap);
     if (element.row) this.finishRow(element.row);
     if (element.quote) this.quoteDepth--;
@@ -360,8 +365,11 @@ class Converter {
   }
 
   private append(value: string, link: OpenLink | null, strike: OpenStrike | null = null): void {
+    this.hasContent = true;
     if (!this.current) {
       this.flushBlank();
+      this.current = this.marker;
+      this.marker = '';
     } else if (this.space) {
       this.current += ' ';
     } else {
@@ -417,7 +425,7 @@ class Converter {
       depth++;
     }
     const marker = nearest?.ordered ? `${nearest.index++}. ` : '- ';
-    this.append(`${'  '.repeat(Math.min(Math.max(depth - 1, 0), 6))}${marker}`, null);
+    this.marker = `${'  '.repeat(Math.min(Math.max(depth - 1, 0), 6))}${marker}`;
   }
 
   private image(attributes: Map<string, string>): void {
@@ -541,17 +549,30 @@ function parseStyle(source: string | undefined): Style {
   if (!source) return NO_STYLE;
   const style: Style = new Map();
   const locked = new Set<string>();
-  for (const part of source.toLowerCase().split(';')) {
+  for (const part of plainCss(source).toLowerCase().split(';')) {
     const colon = part.indexOf(':');
     if (colon === -1) continue;
     const name = part.slice(0, colon).trim();
-    const important = part.includes('!important');
-    if (locked.has(name) && !important) continue;
-    if (important) locked.add(name);
-    style.set(name, part.slice(colon + 1, colon + 300).replace('!important', '').trim());
+    const value = part.slice(colon + 1, colon + 300);
+    const mark = /!\s{0,20}important/.exec(value);
+    if (locked.has(name) && !mark) continue;
+    if (mark) locked.add(name);
+    style.set(name, (mark ? value.slice(0, mark.index) : value).trim());
   }
   return style;
 }
+
+const CSS_SPECIAL = /\/\*[^]*?(?:\*\/|$)|"(?:[^"\\]|\\[^])*"?|'(?:[^'\\]|\\[^])*'?|\\(?:([0-9a-f]{1,6})[ \t\r\n\f]?|([^]))/gi;
+
+/** 处理注释、引号和转义。冒号后面夹一段注释，或者把 none 写成 n\6fne，在浏览器里照样是隐藏。 */
+const plainCss = (css: string): string =>
+  css.replace(CSS_SPECIAL, (whole: string, hex: string | undefined, char: string | undefined) => {
+    if (whole.startsWith('/')) return ' ';
+    if (hex === undefined && char === undefined) return '""';
+    const code = Number.parseInt(hex ?? '0', 16);
+    const decoded = char ?? (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '');
+    return /[;:]/.test(decoded) ? '_' : decoded;
+  });
 
 /** 0、0px、.0001pt（Word 的写法）都算零。 */
 const isZero = (value: string | undefined): boolean => value !== undefined && /^[\d.]{1,12}(?:[a-z]{1,4}|%)?$/.test(value) && Number.parseFloat(value) < 0.01;

@@ -94,11 +94,13 @@ export function unwrapFlowed(text: string, delSp: boolean): string {
 }
 
 // 引用原邮件的几种开头。都只看单独一行，行首的「>」和空格已经去掉。
-/** QQ 邮箱、Foxmail。 */
-const DASHED = /^-{2,}\s*(?:原始邮件|原始郵件|原邮件|转发邮件|轉寄郵件|Original(?: Message| Email)?|Forwarded message)\s*-{2,}/i;
-/** Outlook：发件人在前，下一行是发送时间。 */
+/** QQ 邮箱、网易邮箱大师。 */
+const DASHED = /^-{2,}\s*(?:(?:回复的|转发的)?(?:原始邮件|原邮件|邮件)|原始郵件|转发邮件|轉寄郵件|Original(?: Message| Email)?|Forwarded message)\s*-{2,}/i;
+/** Outlook、Foxmail、阿里邮箱：发件人在前，下一行是发送时间。 */
 const SENDER = /^(?:发件人|寄件者|寄件人|From)\s*[:：]/i;
-const SENT_AT = /^(?:发送时间|发送日期|日期|寄件日期|傳送時間|時間|时间|Sent|Date)\s*[:：]/i;
+const SENT_AT = /^(?:发送时间|发件时间|发送日期|日\s?期|寄件日期|傳送時間|時間|时间|Sent|Date)\s*[:：]/i;
+/** Outlook 的分隔线、新版 QQ 邮箱的标题：下面紧跟发件人才算，单独出现时常常是正文或签名里的。 */
+const ABOVE_SENDER = /^(?:_{20,}|原始邮件|原始郵件|原邮件|Original Message)$/i;
 /** 网易、Gmail、Apple Mail：……写道：。同一行里要有日期或邮箱地址，不然可能是正文自己的话。 */
 const WROTE = /(?:写道|寫道|编写|来信)\s*[:：]$/;
 const DATE_OR_ADDRESS = /@|\d[ \t]*[-/.年月:：][ \t]*\d/;
@@ -114,10 +116,8 @@ function markerLines(lines: string[], index: number): number {
   const line = bareLine(lines[index]);
   if (!line) return 0;
   if (DASHED.test(line)) return 1;
-  const next = (): string => bareLine(lines[index + 1]) || bareLine(lines[index + 2]);
-  if (SENDER.test(line)) return SENT_AT.test(next()) ? 1 : 0;
-  // Outlook 的分隔线，下面要紧跟发件人；单独一条横线常常是正文或签名里的
-  if (/^_{20,}$/.test(line)) return SENDER.test(next()) ? 1 : 0;
+  if (SENDER.test(line)) return SENT_AT.test(nextLine(lines, index)) ? 1 : 0;
+  if (ABOVE_SENDER.test(line)) return SENDER.test(nextLine(lines, index)) ? 1 : 0;
   if (line.length <= 300 && WROTE.test(line) && DATE_OR_ADDRESS.test(line)) return 1;
   if (!ON.test(line)) return 0;
   let joined = line;
@@ -128,14 +128,19 @@ function markerLines(lines: string[], index: number): number {
   return 0;
 }
 
-/** 引用的历史内容从第几行开始；没有引用时等于总行数。 */
-function historyLine(lines: string[]): number {
+const nextLine = (lines: string[], index: number): string => bareLine(lines[index + 1]) || bareLine(lines[index + 2]);
+const isQuoted = (line: string | undefined): boolean => /^\s*>/.test(line ?? '');
+
+/**
+ * 引用的历史内容从第几行开始；没有引用时等于总行数。
+ * 结尾成片的「> 」引用行也算；夹在中间的引用是对方逐条回复，保留。
+ */
+function historyLine(lines: string[], isMarker = (index: number): boolean => markerLines(lines, index) > 0): number {
   let cut = 0;
-  while (cut < lines.length && markerLines(lines, cut) === 0) cut++;
-  // 结尾成片的「> 」引用行也算；夹在中间的引用是对方逐条回复，保留。
+  while (cut < lines.length && !isMarker(cut)) cut++;
   let end = cut;
-  while (end > 0 && (/^\s*>/.test(lines[end - 1]!) || !lines[end - 1]!.trim())) end--;
-  return lines.slice(end, cut).some((line) => /^\s*>/.test(line)) ? end : cut;
+  while (end > 0 && (isQuoted(lines[end - 1]) || !lines[end - 1]!.trim())) end--;
+  return lines.slice(end, cut).some(isQuoted) ? end : cut;
 }
 
 /**
@@ -150,44 +155,72 @@ export function splitHistory(text: string): { own: string; history: string } {
 }
 
 /**
- * 草稿里引用的原邮件，没有就是空的。新写的信只认「原始邮件」分隔线：
- * 别的写法可能是用户自己的话，改正文时留下来，会把旧内容混进新的信里。
+ * 草稿里引用的原邮件。换正文时它要留下，所以宁可严一点：把用户自己的旧话当成引用留下来，
+ * 会混进新的信里。answer 表示这是回复或转发；新写的信只认最明确的两种开头。
+ * unsure 表示还有一段像是引用、但没有算进来，要告诉用户。
  */
-export function draftHistory(text: string, isReply: boolean): string {
+export function draftHistory(text: string, answer: boolean): { history: string; unsure: boolean } {
   const lines = text.split('\n');
-  const found = isReply ? historyLine(lines) : lines.findIndex((line) => DASHED.test(bareLine(line)));
-  return found === -1 ? '' : lines.slice(found).join('\n').trim();
+  const isMarker = (index: number): boolean => {
+    const count = markerLines(lines, index);
+    if (count === 0) return false;
+    const line = bareLine(lines[index]);
+    if (DASHED.test(line)) return true;
+    if (SENDER.test(line) || ABOVE_SENDER.test(line)) return answer || `${line} ${nextLine(lines, index)}`.includes('@');
+    // ……写道：下面要紧跟「> 」引用行，不然可能是用户自己在转述
+    return answer && (isQuoted(lines[index + count]) || (!lines[index + count]?.trim() && isQuoted(lines[index + count + 1])));
+  };
+  const start = answer ? historyLine(lines, isMarker) : lines.findIndex((_, index) => isMarker(index));
+  const at = start === -1 ? lines.length : start;
+  return { history: lines.slice(at).join('\n').trim(), unsure: historyLine(lines) < at };
 }
 
-/** 比对两行话是不是一样：不管引用符号、空格、大小写和链接编号。没有文字的行返回空字符串。 */
-export function lineKey(line: string): string {
-  const key = foldForMatch(line.replace(/^[ \t>]+/, '').replace(/\[链接\d+\]/g, ''));
-  return /[\p{L}\p{N}]/u.test(key) ? key : '';
-}
-
-const HISTORY_HEADER = /^(?:发件人|寄件者|寄件人|发送时间|发送日期|日期|寄件日期|傳送時間|時間|时间|收件人|收件者|抄送|副本|主题|主旨|主題|附件|from|sent|date|to|cc|subject|reply-to|attachments?)\s*:/;
+const HISTORY_HEADER = /^(?:发件人|寄件者|寄件人|发送时间|发件时间|发送日期|日期|寄件日期|傳送時間|時間|时间|收件人|收件者|至|抄送|密送|副本|主题|主旨|主題|附件|from|sent|date|to|cc|subject|reply-to|attachments?)[:|]/;
 
 /**
- * 引用的历史内容是不是每一句都已经在前面出现过（known 是 lineKey 的集合）。
- * 只要有一句没出现过，就不能省略：可能是对方在引用里逐条写了答复，
- * 也可能被引用的那封没有列出来。
+ * 压成一长串字，用来比对两段内容是不是一样：去掉引用符号、空白、链接编号，
+ * 以及引用开头的分隔线和信头。换行的位置不同也算一样。
  */
-export function historyKnown(history: string, known: Set<string>): boolean {
-  const lines = history.split('\n');
-  let inHeader = false;
+function condense(text: string): string {
+  const lines = text.split('\n');
+  let output = '';
+  let header: 'none' | 'start' | 'inside' = 'none';
   for (let index = 0; index < lines.length; index++) {
     const marker = markerLines(lines, index);
     if (marker > 0) {
-      inHeader = true;
+      header = SENDER.test(bareLine(lines[index])) ? 'inside' : 'start';
       index += marker - 1;
       continue;
     }
-    const key = lineKey(lines[index]!);
-    if (!key || (inHeader && HISTORY_HEADER.test(key))) continue;
-    inHeader = false;
-    if (!known.has(key)) return false;
+    const line = foldForMatch(lines[index]!.replace(/^[ \t>]+/, '').replace(/\[链接\d+\]/g, '')).replaceAll(' ', '');
+    if (!line) {
+      // 信头后面空一行，再往下就是内容了
+      if (header === 'inside') header = 'none';
+    } else if (header !== 'none' && HISTORY_HEADER.test(line)) header = 'inside';
+    else if (!/^[-=_*~—–─━.·•|+#]+$/.test(line)) {
+      header = 'none';
+      output += line;
+    }
   }
-  return true;
+  return output;
+}
+
+/** 记住前面列过的邮件，判断后面引用的内容是不是重复。 */
+export class ShownText {
+  private readonly texts: string[] = [];
+
+  add(text: string): void {
+    this.texts.push(condense(text));
+  }
+
+  /**
+   * 引用的历史内容是不是和前面列过的某一封从头开始一字不差。只要多一个字就不算：
+   * 可能是对方在引用里逐条写了答复，也可能被引用的那封没有列出来。
+   */
+  covers(history: string): boolean {
+    const quoted = condense(history);
+    return quoted === '' || this.texts.some((text) => text.startsWith(quoted));
+  }
 }
 
 /** 按「字」粗略判断有没有中日韩文字，用来决定回复前缀用「回复：」还是「Re:」。 */
