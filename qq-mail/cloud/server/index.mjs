@@ -51474,7 +51474,7 @@ data:
 };
 
 // src/constants.ts
-var VERSION = "0.3.0";
+var VERSION = "0.3.1";
 var SERVER_NAME = "qq-mail";
 var DISPLAY_NAME = "QQ 邮箱";
 var PERSONAL_DOMAINS = ["qq.com", "vip.qq.com", "foxmail.com"];
@@ -51763,7 +51763,7 @@ var isAllowedRedirect = (uri) => askerOf(uri) !== null;
 function shortUri(uri) {
   try {
     const url2 = new URL(uri);
-    return `${url2.protocol}//${url2.host}${url2.pathname}`.slice(0, 120);
+    return `${url2.protocol}//${url2.username || url2.password ? "…@" : ""}${url2.host}${url2.pathname.slice(0, 100)}${url2.search ? "?…" : ""}${url2.hash ? "#…" : ""}`;
   } catch {
     return "(unreadable)";
   }
@@ -51780,6 +51780,7 @@ function loopbackKey(uri) {
   return `${url2.hostname}${url2.pathname}`;
 }
 var sameRedirect = (registered, requested) => registered === requested || loopbackKey(registered) !== null && loopbackKey(registered) === loopbackKey(requested);
+var SECRET_METHODS = ["client_secret_post", "client_secret_basic"];
 function registerClient(sealer, body) {
   const metadata = typeof body === "object" && body !== null ? body : {};
   const uris = Array.isArray(metadata.redirect_uris) ? metadata.redirect_uris : [];
@@ -51788,11 +51789,17 @@ function registerClient(sealer, body) {
   }
   const allowed = uris.filter(isAllowedRedirect);
   if (allowed.length === 0) throw new OAuthError("invalid_redirect_uri", `Only Claude and ChatGPT callback URLs and loopback addresses are allowed. Got: ${uris.slice(0, 3).map(shortUri).join(", ")}`);
+  const requested = metadata.token_endpoint_auth_method;
+  const method = typeof requested === "string" && SECRET_METHODS.includes(requested) ? requested : "none";
+  const client = method === "none" ? { r: allowed } : { r: allowed, s: 1 };
+  const clientId = sealer.seal("client", { ...client }, null);
+  const withSecret = method !== "none" || allowed.some((uri) => askerOf(uri) === "ChatGPT");
   return {
-    client_id: sealer.seal("client", { r: allowed }, null),
+    client_id: clientId,
     client_id_issued_at: Math.floor(Date.now() / 1e3),
+    ...withSecret ? { client_secret: sealer.seal("client-secret", { c: digest(clientId) }, null), client_secret_expires_at: 0 } : {},
     redirect_uris: allowed,
-    token_endpoint_auth_method: "none",
+    token_endpoint_auth_method: method,
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     ...typeof metadata.client_name === "string" ? { client_name: metadata.client_name.slice(0, 100) } : {}
@@ -51844,10 +51851,18 @@ function redirectWith(uri, params) {
   return url2.toString();
 }
 var usedCodes = /* @__PURE__ */ new Map();
-function exchangeToken(sealer, params, allowed) {
+function clientCredentials(params, authorization) {
+  const basic = /^Basic\s+([\w+/=-]+)\s*$/i.exec(authorization ?? "")?.[1];
+  if (!basic) return { clientId: params.get("client_id") ?? "", clientSecret: params.get("client_secret") };
+  const [clientId = "", clientSecret = null] = Buffer.from(basic, "base64").toString("utf8").split(":");
+  return { clientId, clientSecret };
+}
+function exchangeToken(sealer, params, allowed, authorization = null) {
   const grantType = params.get("grant_type");
-  const clientId = params.get("client_id") ?? "";
-  if (!sealer.open("client", clientId)) throw new OAuthError("invalid_client", "Unknown client", 401);
+  const { clientId, clientSecret } = clientCredentials(params, authorization);
+  const client = sealer.open("client", clientId);
+  if (!client) throw new OAuthError("invalid_client", "Unknown client", 401);
+  if (client.s && sealer.open("client-secret", clientSecret)?.c !== digest(clientId)) throw new OAuthError("invalid_client", "Wrong client secret", 401);
   if (grantType === "authorization_code") {
     const code = sealer.open("code", params.get("code"));
     if (!code || code.c !== digest(clientId)) throw new OAuthError("invalid_grant", "Authorization code is invalid or expired");
@@ -94069,7 +94084,7 @@ function createApp(options = {}) {
     if (path2 === "/mcp" || path2 === "/" && !isGet) return await handleMcp(request, origin, path2 === "/" ? "" : "/mcp");
     if (method === "POST") {
       if (path2 === "/authorize") return await submitConsent(request, origin, clientIp);
-      if (path2 === "/token") return await oauthJson(async () => exchangeToken(sealer, await readForm(request), allowed));
+      if (path2 === "/token") return await oauthJson(async () => exchangeToken(sealer, await readForm(request), allowed, request.headers.get("authorization")));
       if (path2 === "/register") return await oauthJson(async () => registerClient(sealer, JSON.parse(await readBody(request, FORM_LIMIT))), 201);
     }
     if (["/authorize", "/token", "/register"].includes(path2)) return json3({ error: "invalid_request", error_description: "Method not allowed" }, 405);
@@ -94078,11 +94093,15 @@ function createApp(options = {}) {
   function showConsent(request, origin) {
     try {
       const { request: authorization, failure: failure3 } = parseAuthorization(sealer, new URL(request.url).searchParams, origin);
-      if (failure3) return redirect(redirectWith(authorization.redirectUri, { error: failure3.error, error_description: failure3.message, state: authorization.state, iss: origin }));
+      if (failure3) {
+        noteRefusal(failure3);
+        return redirect(redirectWith(authorization.redirectUri, { error: failure3.error, error_description: failure3.message, state: authorization.state, iss: origin }));
+      }
       return renderPage(consentPage({ sealedRequest: sealRequest(sealer, authorization), redirectUri: authorization.redirectUri, host: new URL(origin).host, form: EMPTY_FORM }));
     } catch (error63) {
-      if (error63 instanceof OAuthError) return renderPage(messagePage("没法继续连接", [error63.message], 400));
-      throw error63;
+      if (!(error63 instanceof OAuthError)) throw error63;
+      noteRefusal(error63);
+      return renderPage(messagePage("没法继续连接", [error63.message], 400));
     }
   }
   async function submitConsent(request, origin, clientIp) {
@@ -94179,13 +94198,16 @@ function json3(value, status2 = 200, headers = {}) {
 function redirect(location) {
   return new Response(null, { status: 303, headers: { location, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
+function noteRefusal({ error: error63, message }) {
+  console.warn(`connect refused: ${error63} (${message})`);
+}
 async function oauthJson(action, status2 = 200) {
   try {
     return json3(await action(), status2, { pragma: "no-cache" });
   } catch (error63) {
     if (error63 instanceof OAuthError) {
-      if (error63.error === "invalid_redirect_uri") console.warn("register refused:", error63.message);
-      return json3({ error: error63.error, error_description: error63.message }, error63.status);
+      noteRefusal(error63);
+      return json3({ error: error63.error, error_description: error63.message }, error63.status, error63.status === 401 ? { "www-authenticate": 'Basic realm="QQ Mail"' } : {});
     }
     if (error63 instanceof SyntaxError) return json3({ error: "invalid_request", error_description: "Malformed request body" }, 400);
     throw error63;

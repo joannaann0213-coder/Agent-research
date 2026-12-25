@@ -50653,7 +50653,7 @@ var StdioServerTransport = class {
 };
 
 // src/constants.ts
-var VERSION = "0.3.0";
+var VERSION = "0.3.1";
 var SERVER_NAME = "qq-mail";
 var DISPLAY_NAME = "QQ 邮箱";
 var PERSONAL_DOMAINS = ["qq.com", "vip.qq.com", "foxmail.com"];
