@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <clipPath id="paper"><rect x="84" y="142" width="344" height="236" rx="20"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#1f4e9c"/>
+  <rect x="84" y="156" width="344" height="236" rx="20" fill="#0f2c5e" opacity=".45"/>
+  <g clip-path="url(#paper)">
+    <rect x="84" y="142" width="344" height="236" fill="#fff"/>
+    <path d="M84 142h344L268 274q-12 9-24 0z" fill="#e8eef9"/>
+    <path d="M84 148l160 129q12 9 24 0l160-129" fill="none" stroke="#b9c8e6" stroke-width="7"/>
+    <g>
+      <path d="M76 378l36-36h40l-36 36zM236 378l36-36h40l-36 36zM396 378l36-36h40l-36 36z" fill="#d8323c"/>
+      <path d="M156 378l36-36h40l-36 36zM316 378l36-36h40l-36 36z" fill="#2f66c4"/>
+    </g>
+  </g>
+</svg>

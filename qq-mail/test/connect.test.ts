@@ -1,0 +1,330 @@
+import assert from 'node:assert/strict';
+import type { Server } from 'node:http';
+import { after, before, describe, it } from 'node:test';
+import { type App, createApp } from '../src/http/app.ts';
+import { createNodeServer } from '../src/http/node-adapter.ts';
+import { ZipReader } from '../src/mime/zip.ts';
+import { Browser, CLAUDE, connect, hidden, openConsent, submit, textOf } from './support/claude.ts';
+import { TEST_CODE } from './support/dovecot.ts';
+import { startEnv, type TestEnv } from './support/env.ts';
+import { sample } from './support/messages.ts';
+
+const SETTINGS = { QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: 'tester@qq.com, 10001' };
+
+let env: TestEnv;
+const running: { app: App; server: Server }[] = [];
+
+/** 启动一个连着测试邮箱的云端服务，返回网址。 */
+async function start(settings: NodeJS.ProcessEnv = SETTINGS): Promise<string> {
+  const app = createApp({ env: settings, pool: env.pool });
+  const server = createNodeServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  running.push({ app, server });
+  const address = server.address();
+  return `http://localhost:${typeof address === 'object' && address ? address.port : 0}`;
+}
+
+const warning = (page: string): string => (/role="alert">(.*?)<\/div>/s.exec(page)?.[1] ?? '').replace(/<[^>]+>/g, ' ');
+
+before(async () => {
+  env = await startEnv();
+  await env.deliver('INBOX', sample({ from: '老板 <boss@corp.example>', subject: '明天开会', text: '上午十点，带上报表。' }));
+});
+after(async () => {
+  for (const { server } of running) server.close(), server.closeAllConnections();
+  await env.stop();
+});
+
+describe('在 Claude 里点「连接」', () => {
+  it('整个过程：注册 → 授权页 → 登录 → 回到 Claude → 读信', async () => {
+    const base = await start();
+    const { client, browser } = await connect(base);
+    const { tools } = await client.listTools();
+    assert.ok(tools.some((tool) => tool.name === 'create_draft'));
+    assert.ok(!tools.some((tool) => tool.name === 'send_message'), '没勾选直接发送');
+    assert.ok(!tools.some((tool) => tool.name === 'save_attachment'), '云端不能往用户电脑存文件');
+    const found = textOf(await client.callTool({ name: 'search_messages', arguments: { query: '开会' } }));
+    assert.match(found, /1\. 明天开会 {2}\[未读\]/);
+    assert.equal(client.getServerVersion()?.title, 'QQ 邮箱');
+    assert.equal(client.getServerVersion()?.icons?.[0]?.src, `${base}/icon.png`);
+
+    // 凭据里看不到邮箱和授权码
+    const { access_token, refresh_token, expires_in } = browser.saved!;
+    assert.equal(expires_in, 3600);
+    for (const token of [access_token, refresh_token!]) {
+      assert.doesNotMatch(Buffer.from(token, 'base64url').toString('latin1'), new RegExp(`${TEST_CODE}|tester`));
+    }
+    await client.close();
+  });
+
+  it('勾选了什么就开放什么', async () => {
+    const base = await start();
+    const sender = await connect(base, { send: '1', organize: '', display_name: '小明<x>' });
+    const names = (await sender.client.listTools()).tools.map((tool) => tool.name);
+    assert.ok(names.includes('send_message') && !names.includes('create_draft'));
+    await sender.client.callTool({ name: 'send_message', arguments: { to: ['a@qq.com'], subject: '你好', body: '在吗' } });
+    assert.match(env.sent.at(-1)!.raw.toString(), /From: =\?UTF-8\?[BQ]\?.*\?= <tester@qq\.com>/i);
+    await sender.client.close();
+  });
+
+  it('只粘贴了网站首页地址、或者末尾多了斜杠，也能连上', async () => {
+    const base = await start();
+    for (const path of ['', '/', '/mcp/']) {
+      const { client } = await connect(base, {}, path);
+      assert.ok((await client.listTools()).tools.length > 0, path);
+      await client.close();
+    }
+  });
+
+  it('访问凭据过期后自动续期，旧凭据换新凭据', async (t) => {
+    const base = await start();
+    const { client, browser } = await connect(base);
+    const old = browser.saved!;
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2 * 3600_000 });
+    assert.equal((await fetch(`${base}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${old.access_token}` } })).status, 401);
+    assert.match(textOf(await client.callTool({ name: 'list_folders', arguments: {} })), /邮箱：tester@qq\.com/);
+    assert.notEqual(browser.saved!.access_token, old.access_token);
+    assert.notEqual(browser.saved!.refresh_token, old.refresh_token);
+    await client.close();
+  });
+
+  it('Claude Code 用本机地址，每次端口不同也能连；页面会提醒', async () => {
+    const base = await start();
+    const { page, response, browser } = await openConsent(`${base}/mcp`, new Browser('http://localhost:41234/callback'));
+    assert.equal(response.status, 200);
+    assert.match(page, /请求来自这台电脑上的程序（localhost:41234）/);
+    const other = new URL(browser.visited!);
+    other.searchParams.set('redirect_uri', 'http://localhost:52345/callback');
+    assert.equal((await fetch(other, { redirect: 'manual' })).status, 200);
+    const moved = await submit(base, page, {});
+    assert.match(moved.headers.get('location') ?? '', /^http:\/\/localhost:41234\/callback\?code=/);
+  });
+});
+
+describe('授权页', () => {
+  let base = '';
+  before(async () => {
+    base = await start({ ...SETTINGS, QQMAIL_ALLOWED: 'tester@qq.com, second@foxmail.com, 10001' });
+  });
+
+  it('写清楚是谁在请求、去向哪里，网页自身不能被嵌套', async () => {
+    const { page, response } = await openConsent(`${base}/mcp`);
+    assert.match(page, /请求来自 <b>claude\.ai<\/b>/);
+    assert.match(page, /不是腾讯或 Anthropic 的官方页面/);
+    const policy = response.headers.get('content-security-policy') ?? '';
+    assert.match(policy, /default-src 'none'/);
+    assert.match(policy, /frame-ancestors 'none'/);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.doesNotMatch(page, /https?:\/\/(?!claude\.ai|mail\.qq\.com|help\.mail\.qq\.com)[a-z]/, '不加载外部资源');
+  });
+
+  it('填错时说明是哪里错，保留已填内容，但不回显授权码', async () => {
+    const { page } = await openConsent(`${base}/mcp`);
+    const cases: [Record<string, string>, RegExp][] = [
+      [{ address: '' }, /请填写 QQ 邮箱地址/],
+      [{ address: 'someone@gmail.com' }, /只能连接 QQ 个人邮箱/],
+      [{ address: 'other@qq.com' }, /不在允许名单里/],
+      [{ auth_code: '我的密码!' }, /这不像授权码/],
+      [{ auth_code: 'wrongwrongwr' }, /没有接受这个邮箱和授权码[\s\S]*你填的是 12 位[\s\S]*QQ 邮箱返回的原话[\s\S]*Login fail/],
+    ];
+    for (const [fields, expected] of cases) {
+      const response = await submit(base, page, { display_name: '小明"><script>', send: '1', ...fields });
+      const answer = await response.text();
+      assert.equal(response.status, 400);
+      assert.match(warning(answer), expected);
+      assert.match(answer, /name="send" value="1" checked/);
+      assert.doesNotMatch(answer, /小明"><script>/);
+      assert.ok(!answer.includes(fields.auth_code ?? TEST_CODE), '不能回显授权码');
+      assert.ok(hidden(answer), '可以直接改了再提交');
+    }
+  });
+
+  it('只填 QQ 号、授权码带空格也行；foxmail 地址也行', async () => {
+    const { page } = await openConsent(`${base}/mcp`);
+    const spaced = await submit(base, page, { address: ' Tester@QQ.com ', auth_code: 'abcd efgh ijkl mnop' });
+    assert.equal(spaced.status, 303);
+    const fox = await submit(base, page, { address: 'second@foxmail.com', auth_code: 'ponmlkjihgfedcba' });
+    assert.equal(fox.status, 303);
+    const number = await submit(base, page, { address: '10001', auth_code: 'abcdefghijklmnop' });
+    assert.match(await number.text(), /value="10001@qq\.com"/);
+  });
+
+  it('点取消会回到 Claude 并说明', async () => {
+    const { page } = await openConsent(`${base}/mcp`);
+    const response = await submit(base, page, { action: 'cancel' });
+    const location = new URL(response.headers.get('location')!);
+    assert.equal(location.searchParams.get('error'), 'access_denied');
+    assert.equal(location.searchParams.get('state'), 'state-123');
+    assert.equal(location.searchParams.get('code'), null);
+  });
+
+  it('别的网站提交、页面放太久、内容被改过，都不处理', async (t) => {
+    const { page } = await openConsent(`${base}/mcp`);
+    assert.equal((await submit(base, page, {}, { origin: 'https://evil.example' })).status, 403);
+    const sealed = hidden(page);
+    const changed = `${sealed.slice(0, 60)}${sealed[60] === 'A' ? 'B' : 'A'}${sealed.slice(61)}`;
+    assert.match(await (await submit(base, page, { request: changed })).text(), /页面过期了/);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 31 * 60_000 });
+    assert.match(await (await submit(base, page, {})).text(), /页面过期了/);
+  });
+
+  it('反复试错会停下来', async () => {
+    const own = await start();
+    const { page } = await openConsent(`${own}/mcp`);
+    const logins = env.proxy.logins;
+    let answer = '';
+    for (let i = 0; i < 12; i++) answer = await (await submit(own, page, { auth_code: `wrongwrongwron${String.fromCharCode(97 + i)}x` })).text();
+    assert.match(warning(answer), /试的次数太多了/);
+    assert.ok(env.proxy.logins - logins <= 8, `实际登录 ${env.proxy.logins - logins} 次`);
+    assert.match(warning(await (await submit(own, page, {})).text()), /试的次数太多了/);
+  });
+
+  it('开放直接发送时，也会验证能不能登录发信服务器', async () => {
+    const { page } = await openConsent(`${base}/mcp`);
+    // 测试用的发信服务器只认识 tester，收信服务器两个都认识
+    const response = await submit(base, page, { address: 'second@foxmail.com', auth_code: 'ponmlkjihgfedcba', send: '1' });
+    assert.equal(response.status, 400);
+    assert.match(warning(await response.text()), /没有接受这个邮箱和授权码/);
+  });
+});
+
+describe('拦住不该进来的', () => {
+  it('只允许跳回 Claude 或本机程序', async () => {
+    const base = await start();
+    const register = (uri: string): Promise<Response> => fetch(`${base}/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [uri] }) });
+    for (const uri of ['https://evil.example/cb', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://claude.ai/other', 'http://localhost.evil.example/cb', 'http://user@localhost/cb', 'https://localhost/cb', 'javascript:alert(1)', 'claude://x', '']) {
+      const response = await register(uri);
+      assert.equal(response.status, 400, uri);
+      assert.equal(((await response.json()) as { error: string }).error, 'invalid_redirect_uri');
+    }
+    const { client_id } = (await (await register(CLAUDE)).json()) as { client_id: string };
+    const authorize = new URL(`${base}/authorize`);
+    authorize.search = new URLSearchParams({ client_id, redirect_uri: 'http://localhost:1/cb', response_type: 'code', code_challenge: 'x'.repeat(43), code_challenge_method: 'S256' }).toString();
+    const response = await fetch(authorize, { redirect: 'manual' });
+    assert.equal(response.status, 400);
+    assert.match(await response.text(), /跳转地址不对，已经拦下/);
+    authorize.searchParams.set('client_id', 'made-up');
+    assert.match(await (await fetch(authorize)).text(), /连接信息不对或已经失效/);
+  });
+
+  it('没有 PKCE、资源不对时带着错误跳回去', async () => {
+    const base = await start();
+    const { browser } = await openConsent(`${base}/mcp`);
+    for (const [key, value, error] of [['code_challenge_method', 'plain', 'invalid_request'], ['resource', 'https://other.example/mcp', 'invalid_target'], ['response_type', 'token', 'unsupported_response_type']] as const) {
+      const url = new URL(browser.visited!);
+      url.searchParams.set(key, value);
+      const location = new URL((await fetch(url, { redirect: 'manual' })).headers.get('location')!);
+      assert.equal(location.searchParams.get('error'), error);
+      assert.equal(location.searchParams.get('state'), 'state-123');
+    }
+  });
+
+  it('授权码只能用一次，换凭据时核对 PKCE、客户端和跳转地址', async () => {
+    const base = await start();
+    const { browser, page } = await openConsent(`${base}/mcp`);
+    const code = new URL((await submit(base, page, {})).headers.get('location')!).searchParams.get('code')!;
+    const good = { grant_type: 'authorization_code', code, client_id: browser.info!.client_id, redirect_uri: CLAUDE, code_verifier: browser.verifier, resource: `${base}/mcp` };
+    const exchange = async (change: Record<string, string>): Promise<[number, string]> => {
+      const response = await fetch(`${base}/token`, { method: 'POST', body: new URLSearchParams({ ...good, ...change }) });
+      const body = (await response.json()) as { error?: string };
+      return [response.status, body.error ?? 'ok'];
+    };
+    const other = (await (await fetch(`${base}/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [CLAUDE, 'http://localhost/cb'] }) })).json()) as { client_id: string };
+    assert.deepEqual(await exchange({ code_verifier: 'a'.repeat(43) }), [400, 'invalid_grant']);
+    assert.deepEqual(await exchange({ client_id: other.client_id }), [400, 'invalid_grant']);
+    assert.deepEqual(await exchange({ client_id: 'x' }), [401, 'invalid_client']);
+    assert.deepEqual(await exchange({ redirect_uri: 'http://localhost/cb' }), [400, 'invalid_grant']);
+    assert.deepEqual(await exchange({ resource: 'https://other.example/mcp' }), [400, 'invalid_target']);
+    assert.deepEqual(await exchange({ grant_type: 'password' }), [400, 'unsupported_grant_type']);
+    assert.deepEqual(await exchange({}), [200, 'ok']);
+    assert.deepEqual(await exchange({}), [400, 'invalid_grant']);
+  });
+
+  it('凭据不能混用；换了密钥、换了网址、移出名单后立刻失效', async () => {
+    const base = await start();
+    const { client, browser } = await connect(base);
+    await client.close();
+    const { access_token, refresh_token } = browser.saved!;
+    const call = async (url: string, token: string): Promise<number> => (await fetch(`${url}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' })).status;
+    assert.equal(await call(base, access_token), 200);
+    assert.equal(await call(base, refresh_token!), 401, '续期凭据不能当访问凭据');
+    assert.equal(await call(await start(), access_token), 401, '另一个网址');
+
+    const fixed = { ...SETTINGS, QQMAIL_PUBLIC_URL: base };
+    assert.equal(await call(await start(fixed), access_token), 200, '同一个网址、同一把密钥');
+    assert.equal(await call(await start({ ...fixed, QQMAIL_SECRET: 'Z9xYw8vUt7sRq6pOn5mLk4jIh3gFe2dC' }), access_token), 401);
+    const removed = await start({ ...fixed, QQMAIL_ALLOWED: '10001' });
+    assert.equal(await call(removed, access_token), 401);
+    const refresh = await fetch(`${removed}/token`, { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh_token!, client_id: browser.info!.client_id }) });
+    assert.deepEqual([refresh.status, ((await refresh.json()) as { error: string }).error], [400, 'invalid_grant']);
+  });
+
+  it('没有凭据时告诉 Claude 去哪里登录', async () => {
+    const base = await start();
+    const response = await fetch(`${base}/mcp`, { method: 'POST', body: '{}' });
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get('www-authenticate'), `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource/mcp"`);
+    const metadata = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()) as { resource: string; authorization_servers: string[] };
+    assert.equal(metadata.resource, `${base}/mcp`);
+    assert.deepEqual(metadata.authorization_servers, [base]);
+    for (const method of ['GET', 'DELETE']) assert.equal((await fetch(`${base}/mcp`, { method })).status, 401);
+  });
+
+  it('太大的、写错的请求直接拒绝', async () => {
+    const base = await start();
+    const { client, browser } = await connect(base);
+    await client.close();
+    const headers = { authorization: `Bearer ${browser.saved!.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    assert.equal((await fetch(`${base}/mcp`, { method: 'POST', headers, body: '{坏的' })).status, 400);
+    assert.equal((await fetch(`${base}/mcp`, { method: 'POST', headers, body: ' '.repeat(4_100_000) })).status, 413);
+    assert.equal((await fetch(`${base}/token`, { method: 'POST', body: 'x'.repeat(70_000) })).status, 413);
+    assert.equal((await fetch(`${base}/register`, { method: 'POST', body: '不是 JSON' })).status, 400);
+    for (const method of ['GET', 'DELETE']) assert.equal((await fetch(`${base}/mcp`, { method, headers })).status, 405);
+    assert.equal((await fetch(`${base}/.env`)).status, 404);
+    assert.equal((await fetch(`${base}/token`)).status, 405);
+  });
+});
+
+describe('首页和设置', () => {
+  it('设置没填时说明缺什么，其他地址都不工作', async () => {
+    const base = await start({});
+    const page = await (await fetch(`${base}/`)).text();
+    assert.match(page, /还差一步/);
+    assert.match(page, /QQMAIL_SECRET/);
+    assert.match(page, /QQMAIL_ALLOWED/);
+    for (const path of ['/authorize', '/.well-known/oauth-authorization-server', '/plugin.zip']) assert.equal((await fetch(`${base}${path}`)).status, 503, path);
+    for (const path of ['/mcp', '/token', '/register', '/authorize']) assert.equal((await fetch(`${base}${path}`, { method: 'POST' })).status, 503, path);
+    assert.match(await (await fetch(`${await start({ ...SETTINGS, QQMAIL_SECRET: 'a'.repeat(40) })}/`)).text(), /太简单了/);
+    assert.match(await (await fetch(`${await start({ QQMAIL_SECRET: SETTINGS.QQMAIL_SECRET })}/`)).text(), /还没有设置 QQMAIL_ALLOWED/);
+  });
+
+  it('首页给出连接地址，能检查邮件服务器通不通', async () => {
+    const base = await start();
+    const response = await fetch(`${base}/`);
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes(`${base}/mcp`));
+    assert.deepEqual(await (await fetch(`${base}/status`)).json(), { ready: true, imap: true, smtp: true });
+    const icon = await fetch(`${base}/icon.png`);
+    assert.equal(icon.headers.get('content-type'), 'image/png');
+    assert.equal((await fetch(`${base}/`, { method: 'HEAD' })).status, 200);
+  });
+
+  it('从 Vercel 的临时网址进来，也显示正式网址', async () => {
+    const vercel = { ...SETTINGS, VERCEL: '1', VERCEL_PROJECT_PRODUCTION_URL: 'my-mail.vercel.app' };
+    const base = await start(vercel);
+    assert.match(await (await fetch(`${base}/`)).text(), /id="url">https:&#47;&#47;my-mail\.vercel\.app&#47;mcp<|id="url">https:\/\/my-mail\.vercel\.app\/mcp</);
+    // 登录流程仍按实际访问的网址走，自己绑的域名也能用
+    const { client } = await connect(base);
+    await client.close();
+  });
+
+  it('下载的插件里已经填好这个网站的地址', async () => {
+    const base = await start({ ...SETTINGS, QQMAIL_PUBLIC_URL: 'https://mail.example.com/' });
+    const bytes = Buffer.from(await (await fetch(`${base}/plugin.zip`)).arrayBuffer());
+    const zip = new ZipReader(bytes);
+    const files = ['.claude-plugin/icon.png', '.claude-plugin/plugin.json', '.mcp.json', 'LICENSE', 'README.md', 'skills/qq-mail/SKILL.md'];
+    assert.deepEqual(zip.names().sort(), files.map((name) => name.toLowerCase()));
+    for (const name of files) assert.ok(bytes.includes(name), name);
+    assert.deepEqual(JSON.parse(zip.text('.mcp.json') ?? ''), { mcpServers: { 'qq-mail': { type: 'http', url: 'https://mail.example.com/mcp' } } });
+  });
+});

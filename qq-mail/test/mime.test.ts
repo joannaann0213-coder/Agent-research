@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import PostalMime from 'postal-mime';
+import { decodeBytes, decodeQuotedPrintable, decodeTransfer } from '../src/mime/charset.ts';
+import {
+  buildRaw,
+  dedupeRecipients,
+  forwardSubject,
+  type OriginalMessage,
+  parseRecipients,
+  replyRecipients,
+  replyReferences,
+  replySubject,
+  withOriginal,
+} from '../src/mime/compose.ts';
+import { baseSubject, decodeWords, headerAddresses, headerText, parseHeaders, parseMessageIds } from '../src/mime/headers.ts';
+import { embedHtml, htmlToText, textToHtml } from '../src/mime/html.ts';
+import { describeLayout } from '../src/mime/structure.ts';
+import { foldForMatch, stripInvisible, stripQuotedHistory, truncate, unwrapFlowed } from '../src/mime/text.ts';
+import { gbk } from './support/gbk.ts';
+
+describe('字符编码', () => {
+  it('声明 gb2312 但用了 GBK/GB18030 扩展字，也能正确显示', () => {
+    // 「镕」「喆」不在 GB2312 里
+    assert.equal(decodeBytes(gbk('朱镕基、陶喆'), 'gb2312'), '朱镕基、陶喆');
+  });
+
+  it('没有声明或声明成 us-ascii 时，按内容判断是 GBK 还是 UTF-8', () => {
+    assert.equal(decodeBytes(gbk('您好，附件请查收'), undefined), '您好，附件请查收');
+    assert.equal(decodeBytes(gbk('您好，附件请查收'), 'us-ascii'), '您好，附件请查收');
+    assert.equal(decodeBytes(Buffer.from('您好'), 'us-ascii'), '您好');
+    assert.equal(decodeBytes(gbk('会议通知'), 'iso-8859-1'), '会议通知');
+  });
+
+  it('声明 utf-8 实际是 GBK，按 GBK 显示；西欧文字不会被误认成中文', () => {
+    assert.equal(decodeBytes(gbk('发票已开具'), 'utf-8'), '发票已开具');
+    assert.equal(decodeBytes(Buffer.from('café résumé', 'latin1'), 'iso-8859-1'), 'café résumé');
+  });
+
+  it('内容在一个字中间被截断时不出现乱码', () => {
+    const utf8 = Buffer.from('中文内容');
+    assert.equal(decodeBytes(utf8.subarray(0, utf8.length - 1), 'utf-8', { partial: true }), '中文内');
+    const gb = gbk('中文内容');
+    assert.equal(decodeBytes(gb.subarray(0, gb.length - 1), 'gbk', { partial: true }), '中文内');
+  });
+
+  it('不认识的编码名不会报错', () => {
+    assert.equal(decodeBytes(Buffer.from('中文'), 'x-no-such-charset'), '中文');
+  });
+
+  it('quoted-printable：软换行、小写十六进制、结尾截断', () => {
+    assert.equal(decodeQuotedPrintable(Buffer.from('a=\r\nb=3d=3D  =\nc')).toString(), 'ab==  c');
+    assert.equal(decodeQuotedPrintable(Buffer.from('ab=E4=B')).toString('latin1'), 'ab\u00e4');
+    assert.equal(decodeQuotedPrintable(Buffer.from('1 = 2 ok')).toString(), '1 = 2 ok');
+  });
+
+  it('多段各自补位的 base64 拼在一起也能解开', () => {
+    const joined = `${Buffer.from('a').toString('base64')}\r\n${Buffer.from('bc').toString('base64')}\r\n`;
+    assert.equal(decodeTransfer(Buffer.from(joined), 'BASE64').toString(), 'abc');
+  });
+});
+
+describe('信头', () => {
+  const word = (text: string, charset = 'gb18030'): string => `=?${charset}?B?${gbk(text).toString('base64')}?=`;
+
+  it('解码 QQ 邮箱常见的 gb18030 主题和发件人', () => {
+    const headers = parseHeaders(Buffer.from(`Subject: ${word('回复：季度报表')}\r\nFrom: "${word('张三')}" <10001@qq.com>\r\n\r\n`));
+    assert.equal(headerText(headers, 'subject'), '回复：季度报表');
+    assert.deepEqual(headerAddresses(headers, 'from'), [{ name: '张三', address: '10001@qq.com' }]);
+  });
+
+  it('一个汉字被拆到两个编码字里，拼起来再解码', () => {
+    const bytes = gbk('季度报表');
+    const split = `=?gbk?B?${bytes.subarray(0, 3).toString('base64')}?=\r\n =?gbk?B?${bytes.subarray(3).toString('base64')}?=`;
+    assert.equal(headerText(parseHeaders(Buffer.from(`Subject: ${split}\r\n`)), 'subject'), '季度报表');
+  });
+
+  it('base64 从中间截断的两个编码字', () => {
+    const encoded = Buffer.from('订单已发货').toString('base64');
+    assert.equal(decodeWords(`=?utf-8?B?${encoded.slice(0, 7)}?= =?utf-8?B?${encoded.slice(7)}?=`), '订单已发货');
+  });
+
+  it('编码字之间的空白不显示，编码字和普通文字之间的空白要保留', () => {
+    assert.equal(decodeWords('=?utf-8?Q?=E4=BD=A0?= =?utf-8?Q?=E5=A5=BD?='), '你好');
+    assert.equal(decodeWords('Hi =?utf-8?Q?=E4=BD=A0?= there'), 'Hi 你 there');
+    assert.equal(decodeWords('=?utf-8?Q?a_b?= c'), 'a b c');
+  });
+
+  it('信头里直接写 GBK 字节（不合规但常见）', () => {
+    const raw = Buffer.concat([Buffer.from('Subject: '), gbk('面试通知'), Buffer.from('\r\nX-A: 1\r\n')]);
+    assert.equal(headerText(parseHeaders(raw), 'subject'), '面试通知');
+  });
+
+  it('多个收件人、分组、没有名字的地址', () => {
+    const headers = parseHeaders(Buffer.from('To: a@qq.com, "Li, Si" <b@qq.com>, 团队: c@qq.com, d@qq.com;\r\n'));
+    assert.deepEqual(
+      headerAddresses(headers, 'to').map((item) => item.address),
+      ['a@qq.com', 'b@qq.com', 'c@qq.com', 'd@qq.com'],
+    );
+  });
+
+  it('Message-ID 列表和主题前缀', () => {
+    assert.deepEqual(parseMessageIds('<a@x>\r\n <b@y> junk <a@x>'), ['<a@x>', '<b@y>']);
+    assert.equal(baseSubject('回复：Re: 转发: [回复] 报价 单'), '报价 单');
+    assert.equal(baseSubject('Re[2]: hello'), 'hello');
+    assert.equal(baseSubject('研发进展'), '研发进展');
+  });
+});
+
+describe('HTML 转文字', () => {
+  it('段落、换行、表格、列表', () => {
+    const { text } = htmlToText(
+      '<style>.a{}</style><p>您好：</p><div>第一行<br>第二行</div><table><tr><th>项目</th><th>金额</th></tr><tr><td><p>房租</p></td><td>3,000</td></tr></table><ul><li>一<li>二</ul>',
+    );
+    assert.equal(text, '您好：\n\n第一行\n第二行\n\n项目 | 金额\n房租 | 3,000\n\n- 一\n- 二');
+  });
+
+  it('略过人看不见的文字，字号重新设大的部分保留', () => {
+    const { text, hiddenOnly } = htmlToText(
+      '<div style="DISPLAY: none">隐藏一</div><span style="font-size:0px">隐藏二<b style="font-size:14px">可见</b></span><p style="opacity:0">隐藏三</p><div style="max-height:0;overflow:hidden">隐藏四</div><p>正文</p>',
+    );
+    assert.equal(text, '可见\n\n正文');
+    assert.equal(hiddenOnly, false);
+  });
+
+  it('全是隐藏文字时说明是隐藏的', () => {
+    assert.deepEqual(htmlToText('<div style="display:none">暗号</div>'), { text: '暗号', links: [], hiddenOnly: true });
+  });
+
+  it('链接编号，脚本链接不列出', () => {
+    const { text, links } = htmlToText(
+      '<a href="https://a.com/?x=1&amp;y=2">查看</a> <a href="https://a.com/?x=1&amp;y=2">再看</a> <a href="javascript:x()">坏</a> <a href="https://b.com">b.com</a>',
+    );
+    assert.equal(text, '查看 [链接1] 再看 [链接1] 坏 b.com');
+    assert.deepEqual(links, [{ url: 'https://a.com/?x=1&y=2', text: '查看' }]);
+  });
+
+  it('文字写的网址和真实网址不同时，两个都能看到', () => {
+    const { text, links } = htmlToText('<a href="https://evil.example/login">https://mail.qq.com</a>');
+    assert.equal(text, 'https://mail.qq.com [链接1]');
+    assert.equal(links[0]?.url, 'https://evil.example/login');
+  });
+
+  it('恶意构造的大段内容不会卡住', () => {
+    const n = 100_000;
+    const started = performance.now();
+    for (const html of ['<div>'.repeat(n), '</b><i>'.repeat(n), '<!--'.repeat(n), '<a b="'.repeat(n), '<'.repeat(n), '<p><span>'.repeat(n), `<a ${' '.repeat(n)}`, '<!'.repeat(n), '<body '.repeat(n), '<title></title'.repeat(n)]) {
+      htmlToText(html);
+      embedHtml(html);
+    }
+    assert.ok(performance.now() - started < 5000);
+  });
+
+  it('转发时保留排版，去掉脚本、注释和整页标签', () => {
+    assert.equal(
+      embedHtml('<!DOCTYPE html><html><head><meta charset="gbk"><title>t</title><style>p{color:red}</style></head><body bgcolor="#fff"><!-- c --><p title="a>b">你好</p><SCRIPT>x</SCRIPT></body></html>'),
+      '<style>p{color:red}</style><p title="a>b">你好</p>',
+    );
+  });
+
+  it('写信时纯文字转 HTML：转义、保留缩进、网址可点', () => {
+    const html = textToHtml('a <b>\n\n  看 https://a.com/x。');
+    assert.match(html, /a &#60;b&#62;/);
+    assert.match(html, /<div><br><\/div>/);
+    assert.match(html, /&nbsp; ?看 <a href="https:\/\/a\.com\/x">/);
+  });
+});
+
+describe('文字清理', () => {
+  it('去掉零宽字符、方向控制符和 Unicode 标签字符，保留表情组合', () => {
+    assert.equal(stripInvisible('你\u200b好\u202e\u{e0041}\u{e0042}'), '你好');
+    assert.equal(stripInvisible('👨\u200d👩\u200d👧'), '👨\u200d👩\u200d👧');
+    assert.equal(stripInvisible('a\u200db'), 'ab');
+  });
+
+  it('全角半角、大小写不影响匹配', () => {
+    assert.equal(foldForMatch('ＡＢＣ　发票'), 'abc 发票');
+  });
+
+  it('截断不切断表情', () => {
+    assert.equal(truncate('ab😀c', 3), 'ab…');
+  });
+
+  it('format=flowed 还原', () => {
+    assert.equal(unwrapFlowed('你好 \r\n世界\r\n> 引 \r\n> 用\r\n-- \r\n签名', false), '你好 世界\n> 引 用\n-- \n签名');
+    assert.equal(unwrapFlowed('中 \n文', true), '中文');
+  });
+
+  it('去掉各家邮箱的引用历史', () => {
+    const cases = [
+      '收到，谢谢。\n\n------------------ 原始邮件 ------------------\n发件人: a\n旧内容',
+      '收到，谢谢。\n\n发件人： 张三\n发送时间： 2026年1月1日\n旧内容',
+      '收到，谢谢。\n\n在 2026-01-01 10:00:00，"张三" <a@163.com> 写道：\n> 旧内容',
+      '收到，谢谢。\n\nOn Thu, Jan 1, 2026 at 10:00 AM Zhang <a@gmail.com> wrote:\n> old',
+      '收到，谢谢。\n\n> 旧内容\n> 旧内容',
+    ];
+    for (const text of cases) assert.deepEqual(stripQuotedHistory(text), { text: '收到，谢谢。', removed: true });
+    assert.deepEqual(stripQuotedHistory('> 问题一\n同意\n> 问题二\n不同意'), { text: '> 问题一\n同意\n> 问题二\n不同意', removed: false });
+    assert.equal(stripQuotedHistory('------------------ 原始邮件 ------------------\n只有引用').removed, false);
+  });
+});
+
+describe('邮件结构', () => {
+  it('混合邮件：正文、内嵌图、附件分得清', () => {
+    const layout = describeLayout({
+      type: 'multipart/mixed',
+      childNodes: [
+        {
+          part: '1',
+          type: 'multipart/related',
+          childNodes: [
+            {
+              part: '1.1',
+              type: 'multipart/alternative',
+              childNodes: [
+                { part: '1.1.1', type: 'text/plain', parameters: { charset: 'gb18030' }, encoding: 'base64', size: 40 },
+                { part: '1.1.2', type: 'text/html', parameters: { charset: 'gb18030' }, encoding: 'base64', size: 400 },
+              ],
+            },
+            { part: '1.2', type: 'image/png', id: '<img1@qq>', encoding: 'base64', size: 780, disposition: 'inline' },
+          ],
+        },
+        { part: '2', type: 'application/pdf', encoding: 'base64', size: 7800, disposition: 'attachment', dispositionParameters: { filename: '合同.pdf' } },
+      ],
+    });
+    assert.equal(layout.sections.length, 1);
+    assert.equal(layout.sections[0]?.plain?.part, '1.1.1');
+    assert.equal(layout.sections[0]?.html?.part, '1.1.2');
+    assert.deepEqual(layout.inlineImages.map((item) => item.contentId), ['img1@qq']);
+    assert.deepEqual(layout.attachments.map((item) => item.filename), ['合同.pdf']);
+  });
+
+  it('只有一个部分的邮件用分段号 1；带文件名的正文也认得出来', () => {
+    assert.equal(describeLayout({ type: 'text/html', encoding: '8bit', size: 10 }).sections[0]?.html?.part, '1');
+    const named = describeLayout({ type: 'text/html', parameters: { name: 'body.html' }, size: 10 });
+    assert.equal(named.sections.length, 1);
+    assert.equal(named.attachments.length, 0);
+  });
+
+  it('附带的整封邮件当作附件', () => {
+    const layout = describeLayout({
+      type: 'multipart/mixed',
+      childNodes: [
+        { part: '1', type: 'text/plain', size: 5 },
+        { part: '2', type: 'message/rfc822', envelope: { subject: '旧邮件' }, childNodes: [{ part: '2', type: 'text/plain', size: 5 }], size: 99 },
+      ],
+    });
+    assert.deepEqual(layout.attachments.map((item) => item.filename), ['旧邮件.eml']);
+  });
+});
+
+describe('写信', () => {
+  const original: OriginalMessage = {
+    messageId: '<m2@qq.com>',
+    inReplyTo: ['<m1@qq.com>'],
+    references: ['<m0@qq.com>', '<m1@qq.com>'],
+    subject: '报价',
+    from: [{ name: '张三', address: 'zhang@qq.com' }],
+    replyTo: [],
+    to: [
+      { name: '', address: 'Me@qq.com' },
+      { name: '李四', address: 'li@163.com' },
+    ],
+    cc: [{ name: '王五', address: 'wang@qq.com' }],
+    date: new Date('2026-12-24T07:05:00Z'),
+    text: '单价 100 元 <含税>',
+    html: '<html><head><title>x</title></head><body onload="x()"><script>alert(1)</script><p>单价</p></body></html>',
+  };
+
+  it('收件人写法：中文标点、带名字、重复', () => {
+    assert.deepEqual(parseRecipients('张三 <a@qq.com>；b@163.com，c@x.cn', '收件人'), [
+      { name: '张三', address: 'a@qq.com' },
+      { name: '', address: 'b@163.com' },
+      { name: '', address: 'c@x.cn' },
+    ]);
+    const deduped = dedupeRecipients({ to: parseRecipients('a@qq.com', ''), cc: parseRecipients('A@qq.com, b@qq.com', ''), bcc: [] });
+    assert.deepEqual(deduped.cc, [{ name: '', address: 'b@qq.com' }]);
+  });
+
+  it('收件人写错时说清楚是哪一个', () => {
+    assert.throws(() => parseRecipients(['a@qq.com', '老王'], '收件人'), /「老王」不是有效的邮箱地址/);
+    assert.throws(() => parseRecipients('a@qq', '抄送'), /抄送里的「a@qq」/);
+  });
+
+  it('收件人里夹带换行不能变成新的信头', async () => {
+    const [to] = parseRecipients('"x\r\nBcc: evil@x.com" <a@qq.com>', '收件人');
+    const raw = await buildRaw(
+      { from: { name: '我', address: 'me@qq.com' }, to: [to!], cc: [], bcc: [], subject: 'a\r\nBcc: evil@x.com', text: 'x', html: 'x', messageId: '<1@qq.com>', date: new Date(0) },
+      { keepBcc: true },
+    );
+    assert.equal(parseHeaders(raw).has('bcc'), false);
+  });
+
+  it('回复：全部回复不包含自己；回复自己发的信时发给原收件人', () => {
+    assert.deepEqual(replyRecipients(original, 'me@qq.com', false), { to: original.from, cc: [] });
+    const all = replyRecipients(original, 'me@qq.com', true);
+    assert.deepEqual(all.to.map((item) => item.address), ['zhang@qq.com', 'li@163.com']);
+    assert.deepEqual(all.cc.map((item) => item.address), ['wang@qq.com']);
+    assert.deepEqual(
+      replyRecipients(original, 'zhang@qq.com', false).to.map((item) => item.address),
+      ['Me@qq.com', 'li@163.com'],
+    );
+    assert.deepEqual(replyReferences(original), { inReplyTo: '<m2@qq.com>', references: ['<m0@qq.com>', '<m1@qq.com>', '<m2@qq.com>'] });
+  });
+
+  it('主题前缀不会越叠越多', () => {
+    assert.equal(replySubject('Re: 回复：报价', true), '回复：报价');
+    assert.equal(replySubject('Hello', false), 'Re: Hello');
+    assert.equal(forwardSubject('转发：报价', true), '转发：报价');
+    assert.equal(replySubject('转发：报价', true), '回复：转发：报价');
+  });
+
+  it('引用原文：QQ 样式的信头，时间按指定时区', () => {
+    const { text, html } = withOriginal('好的', original, { chinese: true, timeZone: 'Asia/Shanghai', keepHtml: false });
+    assert.match(text, /^好的\n\n\n-{18} 原始邮件 -{18}\n发件人: 张三 <zhang@qq\.com>\n发送时间: 2026年12月24日星期四 15:05\n/);
+    assert.match(html, /&#60;含税&#62;/);
+    const forwarded = withOriginal('请看', original, { chinese: true, timeZone: 'Asia/Shanghai', keepHtml: true });
+    assert.match(forwarded.html, /<p>单价<\/p>/);
+    assert.doesNotMatch(forwarded.html, /script|alert|<body|<title/i);
+  });
+
+  it('生成的原文能被标准解析器读懂；密送只留在草稿里', async () => {
+    const message = {
+      from: { name: '我', address: 'me@qq.com' },
+      to: [{ name: '张三', address: 'zhang@qq.com' }],
+      cc: [],
+      bcc: [{ name: '', address: 'secret@qq.com' }],
+      subject: '回复：报价',
+      text: '你好\n第二行',
+      html: textToHtml('你好\n第二行'),
+      messageId: '<new@qq.com>',
+      date: new Date('2026-12-25T00:00:00Z'),
+      ...replyReferences(original),
+      attachments: [{ filename: '合同 最终版.pdf', contentType: 'application/pdf', content: Buffer.from('%PDF') }],
+    };
+    const draft = await PostalMime.parse(await buildRaw(message, { keepBcc: true }));
+    assert.equal(draft.subject, '回复：报价');
+    assert.equal(draft.to?.[0]?.name, '张三');
+    assert.equal(draft.bcc?.[0]?.address, 'secret@qq.com');
+    assert.equal(draft.inReplyTo, '<m2@qq.com>');
+    assert.equal(draft.attachments[0]?.filename, '合同 最终版.pdf');
+    assert.equal(draft.text?.replace(/\r\n/g, '\n').trimEnd(), '你好\n第二行');
+    const raw = await buildRaw(message, { keepBcc: false });
+    assert.equal(parseHeaders(raw).has('bcc'), false);
+    assert.equal(/(?<!\r)\n/.test(raw.toString('latin1')), false, '必须全部是 CRLF 换行');
+  });
+});

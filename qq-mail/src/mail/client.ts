@@ -1,0 +1,347 @@
+import { createHash } from 'node:crypto';
+import type { ConnectionOptions } from 'node:tls';
+import { ImapFlow, type MailboxObject } from 'imapflow';
+import { type MailEndpoints, SERVER_NAME, VERSION } from '../constants.ts';
+import { cleanServerText, MailError } from '../errors.ts';
+
+/** 一个已经授权的邮箱。授权码只在内存里用，不写日志、不落盘。 */
+export interface MailAccount {
+  address: string;
+  authCode: string;
+  displayName: string;
+  timeZone: string;
+}
+
+const MAX_CONNECTIONS_PER_ACCOUNT = 2;
+const MAX_CONNECTIONS = 200;
+const IDLE_CLOSE_MS = 50_000;
+const HEALTH_CHECK_AFTER_MS = 10_000;
+const HEALTH_CHECK_TIMEOUT_MS = 4_000;
+const WAIT_FOR_CONNECTION_MS = 20_000;
+/** 登录失败后短时间内不再用同一个授权码去试，免得账号被 QQ 限制登录。 */
+const AUTH_FAILURE_MEMORY_MS = 30_000;
+
+interface Entry {
+  client: ImapFlow;
+  key: string;
+  lastUsed: number;
+  timer: NodeJS.Timeout | null;
+}
+
+interface Slot {
+  open: number;
+  idle: Entry[];
+  waiters: (() => void)[];
+}
+
+export interface PoolOptions {
+  endpoints: MailEndpoints;
+  tls?: ConnectionOptions;
+}
+
+/**
+ * IMAP 连接池。QQ 邮箱会限制频繁登录，所以同一个邮箱的连续操作共用连接；
+ * 每个连接同一时间只给一次调用使用。
+ */
+export class MailPool {
+  readonly endpoints: MailEndpoints;
+  readonly tls: ConnectionOptions | undefined;
+  private readonly slots = new Map<string, Slot>();
+  private readonly failures = new Map<string, { error: MailError; until: number }>();
+  private total = 0;
+
+  constructor(options: PoolOptions) {
+    this.endpoints = options.endpoints;
+    this.tls = options.tls;
+  }
+
+  /**
+   * 借一个连接执行 action。readOnly 的操作在连接已被服务器断开时会换新连接重试一次；
+   * 会改动邮箱的操作不重试，免得做两遍。
+   */
+  async run<T>(account: MailAccount, options: { readOnly: boolean }, action: (client: ImapFlow) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const { entry, reused } = await this.acquire(account);
+      try {
+        const result = await action(entry.client);
+        this.release(entry);
+        return result;
+      } catch (error) {
+        if (entry.client.usable && !isConnectionLost(error)) {
+          this.release(entry);
+          throw toMailError(error);
+        }
+        this.discard(entry);
+        if (options.readOnly && reused && attempt === 0 && isConnectionLost(error)) continue;
+        throw toMailError(error);
+      }
+    }
+  }
+
+  /** 授权页用：新建连接登录一次，确认授权码有效。 */
+  async verify(account: MailAccount): Promise<void> {
+    const client = await this.connect(account);
+    this.failures.delete(keyOf(account));
+    await quietLogout(client);
+  }
+
+  /** 关闭所有空闲连接（进程退出时）。 */
+  async close(): Promise<void> {
+    const entries = [...this.slots.values()].flatMap((slot) => slot.idle.splice(0));
+    await Promise.all(
+      entries.map(async (entry) => {
+        if (entry.timer) clearTimeout(entry.timer);
+        this.forget(entry);
+        await quietLogout(entry.client);
+      }),
+    );
+  }
+
+  private slot(key: string): Slot {
+    let slot = this.slots.get(key);
+    if (!slot) {
+      slot = { open: 0, idle: [], waiters: [] };
+      this.slots.set(key, slot);
+    }
+    return slot;
+  }
+
+  private async acquire(account: MailAccount): Promise<{ entry: Entry; reused: boolean }> {
+    const key = keyOf(account);
+    const failure = this.failures.get(key);
+    if (failure) {
+      if (failure.until > Date.now()) throw failure.error;
+      this.failures.delete(key);
+    }
+
+    const deadline = Date.now() + WAIT_FOR_CONNECTION_MS;
+    for (;;) {
+      const slot = this.slot(key);
+      const entry = slot.idle.pop();
+      if (entry) {
+        if (entry.timer) clearTimeout(entry.timer);
+        entry.timer = null;
+        if (await isHealthy(entry)) return { entry, reused: true };
+        this.discard(entry);
+        continue;
+      }
+      if (slot.open < MAX_CONNECTIONS_PER_ACCOUNT) {
+        this.makeRoom();
+        slot.open++;
+        this.total++;
+        try {
+          const client = await this.connect(account);
+          return { entry: { client, key, lastUsed: Date.now(), timer: null }, reused: false };
+        } catch (error) {
+          this.closed(key);
+          throw error;
+        }
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new MailError('timeout', '这个邮箱同时进行的操作太多，请稍后再试。');
+      await waitForTurn(slot, remaining);
+    }
+  }
+
+  private async connect(account: MailAccount): Promise<ImapFlow> {
+    const { imapHost, imapPort } = this.endpoints;
+    const client = new ImapFlow({
+      host: imapHost,
+      port: imapPort,
+      secure: true,
+      // QQ 邮箱不支持 AUTHENTICATE 命令，明确使用 LOGIN
+      auth: { user: account.address, pass: account.authCode, loginMethod: 'LOGIN' },
+      clientInfo: { name: SERVER_NAME, version: VERSION, vendor: false, 'support-url': false },
+      logger: false,
+      disableAutoIdle: true,
+      disableCompression: true,
+      connectionTimeout: 12_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 45_000,
+      maxLiteralSize: 60_000_000,
+      maxResponseSize: 80_000_000,
+      ...(this.tls ? { tls: this.tls } : {}),
+    });
+    // 不监听的话，空闲连接被服务器断开会让整个进程崩溃
+    client.on('error', () => {});
+    try {
+      await client.connect();
+      return client;
+    } catch (error) {
+      client.close();
+      const mapped = toMailError(error);
+      if (mapped.code === 'auth_failed') {
+        if (this.failures.size > 1000) this.failures.clear();
+        this.failures.set(keyOf(account), { error: mapped, until: Date.now() + AUTH_FAILURE_MEMORY_MS });
+      }
+      throw mapped;
+    }
+  }
+
+  private release(entry: Entry): void {
+    if (!entry.client.usable) {
+      this.discard(entry);
+      return;
+    }
+    entry.lastUsed = Date.now();
+    entry.timer = setTimeout(() => {
+      const slot = this.slots.get(entry.key);
+      const index = slot?.idle.indexOf(entry) ?? -1;
+      if (!slot || index === -1) return;
+      slot.idle.splice(index, 1);
+      this.forget(entry);
+      void quietLogout(entry.client);
+    }, IDLE_CLOSE_MS);
+    entry.timer.unref();
+    const slot = this.slot(entry.key);
+    slot.idle.push(entry);
+    slot.waiters.shift()?.();
+  }
+
+  private discard(entry: Entry): void {
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.client.close();
+    this.forget(entry);
+  }
+
+  private forget(entry: Entry): void {
+    this.closed(entry.key);
+  }
+
+  private closed(key: string): void {
+    this.total = Math.max(0, this.total - 1);
+    const slot = this.slots.get(key);
+    if (!slot) return;
+    slot.open = Math.max(0, slot.open - 1);
+    if (slot.waiters.length > 0) slot.waiters.shift()?.();
+    else if (slot.open === 0) this.slots.delete(key);
+  }
+
+  /** 多人共用的服务器上，连接太多时先关掉闲得最久的。 */
+  private makeRoom(): void {
+    if (this.total < MAX_CONNECTIONS) return;
+    let oldest: Entry | null = null;
+    for (const slot of this.slots.values()) {
+      for (const entry of slot.idle) if (!oldest || entry.lastUsed < oldest.lastUsed) oldest = entry;
+    }
+    if (!oldest) throw new MailError('unreachable', '服务器现在很忙，请稍后再试。');
+    const slot = this.slots.get(oldest.key);
+    slot?.idle.splice(slot.idle.indexOf(oldest), 1);
+    this.discard(oldest);
+  }
+}
+
+function keyOf(account: MailAccount): string {
+  return createHash('sha256').update(`${account.address}\0${account.authCode}`).digest('hex');
+}
+
+function waitForTurn(slot: Slot, timeout: number): Promise<void> {
+  return new Promise((resolve) => {
+    const wake = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      const index = slot.waiters.indexOf(wake);
+      if (index >= 0) slot.waiters.splice(index, 1);
+      resolve();
+    }, timeout);
+    slot.waiters.push(wake);
+  });
+}
+
+async function isHealthy(entry: Entry): Promise<boolean> {
+  if (!entry.client.usable) return false;
+  if (Date.now() - entry.lastUsed < HEALTH_CHECK_AFTER_MS) return true;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      entry.client.noop(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('health check timed out')), HEALTH_CHECK_TIMEOUT_MS);
+      }),
+    ]);
+    return entry.client.usable;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function quietLogout(client: ImapFlow): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      client.logout(),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, 2_000);
+      }),
+    ]);
+  } catch {
+    // 对方先断开也算退出成功
+  } finally {
+    clearTimeout(timer);
+    client.close();
+  }
+}
+
+/** 重新打开文件夹。每次操作都重开，才能看到刚到的新邮件。 */
+export async function openFolder(client: ImapFlow, path: string, options: { readOnly: boolean }): Promise<MailboxObject> {
+  return await client.mailboxOpen(path, { readOnly: options.readOnly });
+}
+
+const LOST_CODES = new Set([
+  'NoConnection', 'EConnectionClosed', 'StateLogout', 'ECONNRESET', 'EPIPE', 'ETIMEOUT', 'ERR_STREAM_WRITE_AFTER_END', 'ERR_STREAM_DESTROYED',
+  'ResponseProcessingFailed', 'LiteralTooLarge', 'ResponseTooLarge', 'LineTooLarge', 'TooManyTokens',
+]);
+const UNREACHABLE_CODES = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EACCES', 'CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT', 'ETIMEDOUT',
+  'ClosedAfterConnectTLS', 'ClosedAfterConnectText', 'EPROTO', 'ESOCKET', 'ECONNECTION', 'EDNS', 'ETLS',
+]);
+
+interface ServerError {
+  code?: string;
+  message?: string;
+  authenticationFailed?: boolean;
+  responseText?: string;
+  response?: unknown;
+  mailboxMissing?: boolean;
+  tlsFailed?: boolean;
+}
+
+function isConnectionLost(error: unknown): boolean {
+  return LOST_CODES.has((error as ServerError | null)?.code ?? '');
+}
+
+/** 把底层错误翻译成用户看得懂、知道下一步该做什么的说法。 */
+export function toMailError(error: unknown): MailError {
+  if (error instanceof MailError) return error;
+  const details = (error ?? {}) as ServerError;
+  const code = details.code ?? '';
+  const serverText = cleanServerText(details.responseText ?? (typeof details.response === 'string' ? details.response : ''));
+  if (details.authenticationFailed) return authFailed(serverText, error);
+  if (details.mailboxMissing) return new MailError('folder_not_found', '找不到这个文件夹，可能已经改名或删除。', { cause: error });
+  if (code.startsWith('CERT_') || code.includes('CERT') || details.tlsFailed) {
+    return new MailError('unreachable', `和邮件服务器建立加密连接失败（${cleanServerText(code || 'TLS', 60)}）。请检查网络或代理设置。`, { cause: error });
+  }
+  if (UNREACHABLE_CODES.has(code)) {
+    return new MailError('unreachable', `连不上邮件服务器（${cleanServerText(code, 60)}）。请检查网络，稍后再试。`, { cause: error });
+  }
+  if (code === 'LiteralTooLarge' || code === 'ResponseTooLarge') {
+    return new MailError('too_large', '这封邮件太大，读不了。请到网页版或手机 App 查看。', { cause: error });
+  }
+  if (LOST_CODES.has(code) || code === 'LockTimeout') {
+    return new MailError('timeout', '和邮件服务器的连接中断了，请再试一次。', { cause: error });
+  }
+  return new MailError('mail_error', `邮件服务器没有完成这个操作${serverText ? `：${serverText}` : '，请稍后再试。'}`, { cause: error });
+}
+
+export function authFailed(serverText: string, cause?: unknown): MailError {
+  return new MailError(
+    'auth_failed',
+    '登录 QQ 邮箱失败。常见原因：授权码不对或已经失效（改过 QQ 密码后旧授权码会作废）；邮箱设置里没有开启 IMAP/SMTP 服务；短时间内登录太频繁。' +
+      `请到网页版 QQ 邮箱「设置 → 账号与安全」检查，必要时重新生成授权码。${serverText ? `（服务器返回：${serverText}）` : ''}`,
+    { cause, serverText },
+  );
+}

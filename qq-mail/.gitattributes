@@ -1,0 +1,7 @@
+# 由 npm run build 生成，看改动时可以折叠
+plugin/server/*.mjs linguist-generated=true -diff
+cloud/server/*.mjs linguist-generated=true -diff
+plugin/THIRD_PARTY_LICENSES.txt linguist-generated=true
+cloud/THIRD_PARTY_LICENSES.txt linguist-generated=true
+src/http/icon.ts linguist-generated=true
+desktop/*.mcpb binary

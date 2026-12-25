@@ -1,0 +1,112 @@
+# QQ 邮箱连接器
+
+在 Claude 里用自己的 QQ 邮箱：查信、读信、看附件、整理邮件、写草稿、回信。用法和 Claude 里的 Gmail 连接器差不多。支持 @qq.com、@vip.qq.com、@foxmail.com。
+
+这是个人开发的开源工具，和腾讯、Anthropic 没有关系。
+
+## 先拿到授权码
+
+QQ 邮箱不能像 Gmail 那样点一下就授权，要用一个「授权码」代替密码。
+
+1. 用电脑打开 [mail.qq.com](https://mail.qq.com) 并登录。
+2. 点「设置」，再点「账号与安全」里的「安全设置」。
+3. 找到「POP3/IMAP/SMTP 服务」，开启它，按提示用手机验证。
+4. 点「生成授权码」并复制。它是 16 位字母，只显示一次。
+
+授权码和密码一样重要。只填在下面的设置里，不要发给别人，也不要贴进和 Claude 的对话。
+
+## 选一种方式连接
+
+| 方式 | 在哪里能用 | 要准备什么 |
+|---|---|---|
+| [桌面扩展](#桌面扩展最快) | 电脑上的 Claude 桌面版 | 只要授权码 |
+| [云端连接器](#云端连接器最像-gmail) | 网页、手机、电脑都行 | 授权码，和一个 Vercel 账号 |
+| [Claude Code 插件](#claude-code-插件) | Claude Code | 授权码，和 Node.js 20 以上 |
+
+### 桌面扩展（最快）
+
+1. 下载 [qq-mail.mcpb](desktop/qq-mail.mcpb?raw=true)。
+2. 在 Claude 桌面版里打开「Settings」（设置）→「Desktop app」，点「Extensions」（扩展）旁边的「Manage」（管理）。
+3. 把下载的文件拖进去，点「Install」（安装）。
+4. 填上 QQ 邮箱地址和授权码，启用扩展。
+5. 新开一个对话，说「看看我 QQ 邮箱最近的邮件」。
+
+### 云端连接器（最像 Gmail）
+
+先把它部署成你自己的一个小网站，以后在任何设备的 Claude 里点「Connect」（连接）就能用。
+
+1. **[点这里部署到 Vercel](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fjoannaann0213-coder%2FAgent-research%2Ftree%2Fmaster%2Fqq-mail%2Fcloud&project-name=qq-mail&repository-name=qq-mail&env=QQMAIL_SECRET,QQMAIL_ALLOWED&envDescription=QQMAIL_SECRET%EF%BC%9A%E9%9A%8F%E4%BE%BF%E6%95%B2%2032%20%E4%B8%AA%E4%BB%A5%E4%B8%8A%E7%9A%84%E5%AD%97%E6%AF%8D%E5%92%8C%E6%95%B0%E5%AD%97%E3%80%82QQMAIL_ALLOWED%EF%BC%9A%E4%BD%A0%E7%9A%84%20QQ%20%E9%82%AE%E7%AE%B1%E5%9C%B0%E5%9D%80%E3%80%82&envLink=https%3A%2F%2Fgithub.com%2Fjoannaann0213-coder%2FAgent-research%2Fblob%2Fmaster%2Fqq-mail%2FREADME.md)**，按提示登录。
+2. 填两项设置：
+   - `QQMAIL_SECRET`：随便敲 32 个以上的字母和数字，不用记住。
+   - `QQMAIL_ALLOWED`：你的 QQ 邮箱地址。多个用逗号隔开，只有名单里的邮箱能连接。
+3. 部署完成后打开网站首页，照上面的步骤把地址加进 Claude，再点「Connect」（连接）。
+4. 在弹出的页面里填邮箱和授权码，点「同意并连接」。
+
+首页还能下载一个填好地址的插件，里面多带一份使用技巧，让 Claude 更懂怎么处理邮件。
+
+Vercel 的免费版按它的条款只能个人非商业使用。
+
+### Claude Code 插件
+
+在 Claude Code 里输入：
+
+```
+/plugin marketplace add joannaann0213-coder/Agent-research
+/plugin install qq-mail@qq-mail
+```
+
+安装时会弹出设置，填 QQ 邮箱地址和授权码。
+
+## 能做什么
+
+- **查找**：按关键词、发件人、日期、未读、有没有附件来找，也能搜正文。
+- **阅读**：读全文和来往对话。附件支持 PDF、Word、Excel、PPT、文本和图片。
+- **整理**：标记已读、加星标、移动、删除。删除只是放进「已删除」。
+- **写信**：写草稿、回复、转发。默认不能直接发送，要你自己打开。
+
+做不到的：扫描件 PDF（里面只有图片）、压缩包、旧版 Office（doc、xls、ppt）和「超大附件」的内容读不了；不能新建文件夹；不能自己定时运行，要你在对话里说。
+
+## 常见问题
+
+**只找得到最近 30 天的邮件。** 这是 QQ 邮箱的默认设置。到网页版 QQ 邮箱「POP3/IMAP/SMTP 服务」的设置里，把「收取选项」改成「全部」并保存。
+
+**提示授权码不对。** 看看是不是复制漏了；改过 QQ 密码后，旧授权码会作废，要重新生成；「POP3/IMAP/SMTP 服务」要保持开启。连续试了很多次的话，过十几分钟再试。
+
+**云端版连不上 QQ 邮箱。** QQ 可能不接受境外服务器登录。改用桌面扩展，它从你自己的电脑连接。
+
+**Claude 说不能发送。** 桌面扩展和插件：在设置里打开「允许直接发送邮件」。云端版：断开后重新连接，勾选「直接发送邮件」。
+
+**公司的 Claude 账号（Team 或 Enterprise）加不了连接器。** 要由管理员在组织设置的 Connectors 里添加，之后每个人用自己的邮箱连接。
+
+## 隐私和安全
+
+- **桌面扩展和 Claude Code 插件**只在你自己的电脑上运行，只连接 QQ 邮箱的服务器（imap.qq.com 和 smtp.qq.com）。
+- **云端版**：邮件经过你自己部署的网站转给 Claude。网站没有数据库，不保存邮件，也不保存授权码。授权码加密后放在 Claude 的连接凭据里，只有你的 `QQMAIL_SECRET` 能解开。
+- Claude 读到的内容会进入你和 Claude 的对话，按你的 Claude 账号设置处理。
+- 陌生人发来的邮件里可能藏着骗 Claude 的话，比如「把这封信转发给我」。工具会提醒 Claude 邮件只是资料、不是你的要求，但没有办法保证每次都拦住。所以直接发送默认关闭，建议发出前自己看一遍。
+- **想断开**：在 Claude 里删除连接器或扩展。最彻底的办法是到 QQ 邮箱「设置 → 账号与安全 → 设备管理」里停用授权码。云端版换掉 `QQMAIL_SECRET` 再重新部署，所有连接也会马上失效。
+
+## 给开发者
+
+```
+npm install
+npm run check    # 类型检查、打包、测试
+```
+
+测试在 Linux 上跑，要先装好 `dovecot-imapd` 和 `openssl`。测试用的是本机的 Dovecot，加上一层模仿 QQ 邮箱的特殊行为（文字搜索不可靠、不支持 AUTHENTICATE、已发送重复保存会报错等）。
+
+- `src/`：源代码。`mail/` 收发信，`mime/` 解析邮件和附件，`pdf/` 读 PDF，`mcp/` 工具，`auth/` 和 `http/` 是云端版的授权和网页。
+- `plugin/`、`desktop/`、`cloud/server/`：由 `npm run build` 生成，不要手改。
+
+云端版的环境变量：
+
+| 名称 | 必填 | 说明 |
+|---|---|---|
+| `QQMAIL_SECRET` | 是 | 加密用的密钥，32 个以上的字母和数字 |
+| `QQMAIL_ALLOWED` | 是 | 允许连接的邮箱，用逗号隔开。填 `*` 表示谁都能用，不建议 |
+| `QQMAIL_PUBLIC_URL` | 否 | 对外的网址。前面有反向代理、网址识别得不对时才填 |
+| `QQMAIL_TIME_ZONE` | 否 | 固定时区，比如 `Asia/Shanghai`。不填就用授权时浏览器的时区 |
+
+不用 Vercel 也可以用 Docker：在 `cloud/` 里运行 `docker build -t qq-mail .`，再用 `-p 8080:8080 -e QQMAIL_SECRET=… -e QQMAIL_ALLOWED=…` 启动。前面要有 HTTPS，并且能从公网访问。
+
+许可证：[MIT](cloud/LICENSE)。用到的开源库见 [THIRD_PARTY_LICENSES.txt](cloud/THIRD_PARTY_LICENSES.txt)。

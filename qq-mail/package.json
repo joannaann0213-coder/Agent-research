@@ -1,0 +1,32 @@
+{
+  "name": "qq-mail-connector",
+  "version": "0.1.0",
+  "private": true,
+  "description": "把 QQ 邮箱接到 Claude：云端连接器（带授权页）、桌面扩展、Claude 插件",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "check": "npm run typecheck && npm run build && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "imapflow": "2.12.2",
+    "nodemailer": "10.6.2",
+    "pdfjs-dist": "6.5.438",
+    "postal-mime": "4.2.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2",
+    "@types/node": "22.20.6",
+    "esbuild": "0.28.2",
+    "smtp-server": "3.21.8",
+    "typescript": "7.0.2"
+  }
+}

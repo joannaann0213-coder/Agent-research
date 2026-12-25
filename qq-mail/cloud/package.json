@@ -1,0 +1,8 @@
+{
+  "name": "qq-mail-cloud",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": { "start": "node start.mjs" }
+}

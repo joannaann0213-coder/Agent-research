@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { VERSION } from '../src/constants.ts';
+import { ZipReader } from '../src/mime/zip.ts';
+import { connect, textOf } from './support/claude.ts';
+import { freePort, TEST_CODE, TEST_USER } from './support/dovecot.ts';
+import { startEnv, type TestEnv } from './support/env.ts';
+import { sample } from './support/messages.ts';
+import { makePdf } from './support/pdf.ts';
+
+/** 测的是打包好的成品（plugin/、desktop/、cloud/），不是源代码。改了代码要先 npm run build。 */
+
+const at = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
+const NODE = process.env.TEST_NODE ?? process.execPath;
+
+let env: TestEnv;
+let folder = '';
+let mail: Record<string, string> = {};
+
+before(async () => {
+  env = await startEnv();
+  folder = mkdtempSync(join(tmpdir(), 'qq-mail-package-'));
+  mail = {
+    PATH: process.env.PATH ?? '',
+    HOME: folder,
+    NODE_EXTRA_CA_CERTS: env.certs.caFile,
+    QQMAIL_IMAP_HOST: 'localhost',
+    QQMAIL_IMAP_PORT: String(env.endpoints.imapPort),
+    QQMAIL_SMTP_HOST: 'localhost',
+    QQMAIL_SMTP_PORT: String(env.endpoints.smtpPort),
+  };
+  await env.deliver('INBOX', sample({ from: '老板 <boss@corp.example>', subject: '明天开会', text: '上午十点', attachments: [{ name: '议程.txt', type: 'text/plain', content: Buffer.from('一、开场') }, { name: '发票.pdf', type: 'application/pdf', content: makePdf([[[60, 700, '电子发票'], [200, 700, '¥350.00']]]) }] }));
+});
+after(async () => {
+  await env.stop();
+  rmSync(folder, { recursive: true, force: true });
+});
+
+async function startLocal(settings: Record<string, string>): Promise<{ client: Client; transport: StdioClientTransport; stderr: () => string }> {
+  const transport = new StdioClientTransport({ command: NODE, args: [at('plugin/server/index.mjs')], env: { ...mail, ...settings }, stderr: 'pipe' });
+  let errors = '';
+  transport.stderr?.on('data', (chunk: Buffer) => (errors += chunk.toString()));
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(transport);
+  return { client, transport, stderr: () => errors };
+}
+
+describe('本机版（插件和桌面扩展共用的程序）', () => {
+  it('填好设置后能读信、存附件；没允许时不能直接发送', async () => {
+    const { client, transport, stderr } = await startLocal({ QQMAIL_ADDRESS: TEST_USER, QQMAIL_AUTH_CODE: TEST_CODE, QQMAIL_NAME: '${user_config.display_name}', QQMAIL_ALLOW_SEND: 'false' });
+    assert.equal(client.getServerVersion()?.version, VERSION);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    assert.ok(names.includes('create_draft') && names.includes('save_attachment') && !names.includes('send_message'));
+    const found = textOf(await client.callTool({ name: 'search_messages', arguments: {} }));
+    assert.match(found, /1\. 明天开会/);
+    const id = /id: (\S+)/.exec(found)?.[1];
+    assert.match(textOf(await client.callTool({ name: 'get_attachment', arguments: { message_id: id, attachment: '发票.pdf' } })), /【第 1 页】\n电子发票 +¥350\.00/);
+    const saved = textOf(await client.callTool({ name: 'save_attachment', arguments: { message_id: id, attachment: '议程.txt' } }));
+    assert.ok(saved.endsWith(join(folder, 'Downloads', '议程.txt')), saved);
+    assert.equal(readFileSync(join(folder, 'Downloads', '议程.txt'), 'utf8'), '一、开场');
+
+    // 关掉 Claude 后程序要自己退出，不能留在后台
+    const { pid } = transport;
+    await client.close();
+    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(alive(pid), false);
+    assert.equal(stderr(), '');
+  });
+
+  it('允许发送后能发出去', async () => {
+    const { client } = await startLocal({ QQMAIL_ADDRESS: TEST_USER, QQMAIL_AUTH_CODE: TEST_CODE, QQMAIL_NAME: '小明', QQMAIL_ALLOW_SEND: 'true' });
+    assert.match(textOf(await client.callTool({ name: 'send_message', arguments: { to: ['a@qq.com'], subject: '你好', body: '在吗' } })), /^已发出/);
+    assert.equal(env.sent.length, 1);
+    await client.close();
+  });
+
+  it('没填设置也能启动，用的时候说明去哪里填', async () => {
+    const { client } = await startLocal({ QQMAIL_ADDRESS: '${user_config.address}', QQMAIL_AUTH_CODE: '' });
+    assert.ok((await client.listTools()).tools.length > 0);
+    assert.match(textOf(await client.callTool({ name: 'list_folders', arguments: {} })), /还没有填 QQ 邮箱地址和授权码。请在 Claude 的扩展或插件设置里/);
+    await client.close();
+  });
+});
+
+describe('云端版', () => {
+  it('能独立启动，从授权到读附件都正常', async () => {
+    const port = await freePort();
+    const child: ChildProcess = spawn(NODE, [at('cloud/start.mjs')], { env: { ...mail, PORT: String(port), HOST: '127.0.0.1', QQMAIL_SECRET: 'k7Qw9ZpL2mXc4VbN8sRt5YhJ3gFd6AeU', QQMAIL_ALLOWED: TEST_USER }, stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await new Promise((resolve) => child.stdout?.once('data', resolve));
+      const base = `http://localhost:${port}`;
+      assert.match(await (await fetch(base)).text(), new RegExp(`${base}/mcp`));
+      assert.deepEqual(await (await fetch(`${base}/status`)).json(), { ready: true, imap: true, smtp: true });
+      assert.equal((await fetch(`${base}/mcp`, { method: 'POST' })).status, 401);
+      const { client } = await connect(base);
+      const id = /id: (\S+)/.exec(textOf(await client.callTool({ name: 'search_messages', arguments: {} })))?.[1];
+      assert.match(textOf(await client.callTool({ name: 'get_attachment', arguments: { message_id: id, attachment: '发票.pdf' } })), /【第 1 页】\n电子发票 +¥350\.00/);
+      await client.close();
+      const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+      child.kill('SIGTERM');
+      assert.equal(await exited, 0);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+
+  it('按 Vercel 要求的形式导出', async () => {
+    const { default: entry } = (await import(at('cloud/api/index.mjs'))) as { default: { fetch: (request: Request) => Promise<Response> } };
+    const response = await entry.fetch(new Request('https://x.vercel.app/', { headers: { host: 'x.vercel.app', 'x-forwarded-host': 'x.vercel.app', 'x-forwarded-proto': 'https' } }));
+    assert.equal(response.status, 503);
+    assert.match(await response.text(), /还差一步/);
+  });
+});
+
+describe('清单', () => {
+  it('版本号、文件名和工具清单一致，不带个人信息', () => {
+    const plugin = JSON.parse(readFileSync(at('plugin/.claude-plugin/plugin.json'), 'utf8')) as { version: string; name: string };
+    const zip = new ZipReader(readFileSync(at('desktop/qq-mail.mcpb')));
+    const manifest = JSON.parse(zip.text('manifest.json') ?? '') as { version: string; name: string; tools: { name: string }[]; server: { entry_point: string } };
+    assert.deepEqual([plugin.version, manifest.version], [VERSION, VERSION]);
+    assert.ok(zip.names().includes(manifest.server.entry_point));
+    assert.equal(manifest.tools.length, 13);
+    for (const file of ['server/index.mjs', 'server/pdf.mjs']) assert.equal(zip.text(file), readFileSync(at(`plugin/${file}`), 'utf8'));
+    assert.deepEqual(readFileSync(at('cloud/server/pdf.mjs')), readFileSync(at('plugin/server/pdf.mjs')));
+  });
+});
+
+function alive(pid: number | null): boolean {
+  try {
+    return pid !== null && process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
