@@ -126,7 +126,8 @@ const desktopFiles = {
   LICENSE,
   'THIRD_PARTY_LICENSES.txt': localLicenses,
 };
-await write(at('desktop', 'qq-mail.mcpb'), createZip(desktopFiles));
+// 不压缩：有用户报告，Windows 上的 Claude 桌面版 1.12603.1 遇到压缩过的大文件会卡住，装不上也不提示
+await write(at('desktop', 'qq-mail.mcpb'), createZip(desktopFiles, { compress: false }));
 
 if (!existsSync(at('cloud/vercel.json'))) throw new Error('缺少 cloud/vercel.json');
 await rm(at('cloud/server'), { recursive: true, force: true });

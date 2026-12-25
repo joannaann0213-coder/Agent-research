@@ -1,19 +1,20 @@
 import { crc32, deflateRawSync } from 'node:zlib';
 
 /** 把几个小文件打成 ZIP。时间固定，同样的内容每次生成的文件都一样。 */
-export function createZip(files: Record<string, string | Buffer>): Buffer {
+export function createZip(files: Record<string, string | Buffer>, options: { compress?: boolean } = {}): Buffer {
+  const compress = options.compress ?? true;
   const parts: Buffer[] = [];
   const directory: Buffer[] = [];
   let offset = 0;
   const entries = Object.entries(files);
   for (const [name, value] of entries) {
     const content = Buffer.isBuffer(value) ? value : Buffer.from(value);
-    const packed = deflateRawSync(content, { level: 9 });
+    const packed = compress ? deflateRawSync(content, { level: 9 }) : content;
     const nameBytes = Buffer.from(name);
     const common = Buffer.alloc(26);
     common.writeUInt16LE(20, 0);
     common.writeUInt16LE(0x0800, 2); // 文件名是 UTF-8
-    common.writeUInt16LE(8, 4);
+    common.writeUInt16LE(compress ? 8 : 0, 4);
     common.writeUInt16LE(0, 6);
     common.writeUInt16LE(0x5c21, 8); // 2026-01-01
     common.writeUInt32LE(crc32(content), 10);

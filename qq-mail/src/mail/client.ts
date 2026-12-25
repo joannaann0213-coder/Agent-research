@@ -52,7 +52,7 @@ const CHECK_NETWORK = '请检查网络，稍后再试。';
 export class MailPool {
   readonly endpoints: MailEndpoints;
   readonly tls: ConnectionOptions | undefined;
-  private readonly networkAdvice: string;
+  readonly networkAdvice: string;
   private readonly slots = new Map<string, Slot>();
   private readonly failures = new Map<string, { error: MailError; until: number }>();
   private total = 0;
@@ -335,7 +335,7 @@ export function toMailError(error: unknown, networkAdvice = CHECK_NETWORK): Mail
   if (details.authenticationFailed) return authFailed(serverText, error);
   if (details.mailboxMissing) return new MailError('folder_not_found', '找不到这个文件夹，可能已经改名或删除。', { cause: error });
   if (code.startsWith('CERT_') || code.includes('CERT') || details.tlsFailed) {
-    return new MailError('unreachable', `和邮件服务器建立加密连接失败（${cleanServerText(code || 'TLS', 60)}）。请检查网络或代理设置。`, { cause: error });
+    return new MailError('unreachable', `和邮件服务器建立加密连接失败（${cleanServerText(code || 'TLS', 60)}）。请检查网络、代理或杀毒软件的设置。`, { cause: error });
   }
   if (UNREACHABLE_CODES.has(code)) {
     return new MailError('unreachable', `连不上邮件服务器（${cleanServerText(code, 60)}）。${networkAdvice}`, { cause: error });
@@ -353,7 +353,7 @@ export function toMailError(error: unknown, networkAdvice = CHECK_NETWORK): Mail
 export function authFailed(serverText: string, cause?: unknown): MailError {
   return new MailError(
     'auth_failed',
-    '登录 QQ 邮箱失败。常见原因：授权码不对或已经失效（改过 QQ 密码后旧授权码会作废）；邮箱设置里没有开启 IMAP/SMTP 服务；短时间内登录太频繁。' +
+    '登录 QQ 邮箱失败。常见原因：授权码不对或已经失效（改过 QQ 密码后旧授权码会作废）；邮箱设置里没有开启 IMAP/SMTP 服务；短时间内登录太频繁；从境外网络登录被拦下（比如开着 VPN）。' +
       `请到网页版 QQ 邮箱「设置 → 账号与安全」检查，必要时重新生成授权码。${serverText ? `（服务器返回：${serverText}）` : ''}`,
     { cause, serverText },
   );

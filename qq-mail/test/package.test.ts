@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, fork, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { getMcpConfigForManifest, unpackExtension } from '@anthropic-ai/mcpb';
 import { VERSION } from '../src/constants.ts';
 import { ZipReader } from '../src/mime/zip.ts';
 import { connect, textOf } from './support/claude.ts';
@@ -98,9 +100,9 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
     assert.ok(saved.some((message) => message.envelope?.subject === '关掉之前'));
   });
 
-  it('连不上时：电脑上请用户检查网络，云端会话里说明要换个地方用', async () => {
+  it('连不上时：电脑上请用户检查网络和 VPN，云端会话里说明要换个地方用', async () => {
     const settings = { QQMAIL_ADDRESS: TEST_USER, QQMAIL_AUTH_CODE: TEST_CODE, QQMAIL_IMAP_PORT: '1' };
-    for (const [extra, expected] of [[{}, /✗ 登录：连不上邮件服务器（\w+）。请检查网络，稍后再试。\n/], [{ CLAUDE_CODE_REMOTE: 'true' }, /✗ 登录：连不上邮件服务器（\w+）。现在是 Claude 的云端会话，.*请在自己电脑上的 Claude 里用，或者改用云端连接器。\n/]] as const) {
+    for (const [extra, expected] of [[{}, /✗ 登录：连不上邮件服务器（\w+）。请检查网络，稍后再试。开着 VPN 或代理的话，让 qq.com 直接连接（不走代理）再试。\n/], [{ CLAUDE_CODE_REMOTE: 'true' }, /✗ 登录：连不上邮件服务器（\w+）。现在是 Claude 的云端会话，.*请在自己电脑上的 Claude 里用，或者改用云端连接器。\n/]] as const) {
       const { client } = await startLocal({ ...settings, ...extra });
       assert.match(textOf(await client.callTool({ name: 'check_connection', arguments: {} })), expected);
       await client.close();
@@ -112,6 +114,57 @@ describe('本机版（插件和桌面扩展共用的程序）', () => {
     assert.ok((await client.listTools()).tools.length > 0);
     assert.match(textOf(await client.callTool({ name: 'list_folders', arguments: {} })), /还没有填 QQ 邮箱地址和授权码。请在 Claude 的扩展或插件设置里/);
     await client.close();
+  });
+});
+
+describe('桌面扩展', () => {
+  /** 按官方工具的流程解包、代入设置，得到桌面版实际用的启动命令。用户名带中文和空格的电脑很常见。 */
+  async function install(settings: Record<string, string | boolean>): Promise<{ args: string[]; env: Record<string, string> } | undefined> {
+    const extensionPath = join(folder, '用户 张三#1 100%', 'Claude Extensions');
+    assert.equal(await unpackExtension({ mcpbPath: at('desktop/qq-mail.mcpb'), outputDir: extensionPath, silent: true }), true);
+    const manifest = JSON.parse(readFileSync(join(extensionPath, 'manifest.json'), 'utf8')) as Parameters<typeof getMcpConfigForManifest>[0]['manifest'];
+    const config = await getMcpConfigForManifest({ manifest, extensionPath, systemDirs: {}, userConfig: settings, pathSeparator: sep });
+    return config && { args: config.args ?? [], env: { ...mail, ...config.env } };
+  }
+
+  async function check(transport: Transport): Promise<void> {
+    const client = new Client({ name: 'claude-ai', version: '0.1.0' });
+    await client.connect(transport);
+    assert.equal((await client.listTools()).tools.length, 14);
+    assert.match(textOf(await client.callTool({ name: 'check_connection', arguments: {} })), /^QQ 邮箱已经连上，可以正常使用。\n/);
+    const id = /id: (\S+)/.exec(textOf(await client.callTool({ name: 'search_messages', arguments: { query: '明天开会' } })))?.[1];
+    assert.match(textOf(await client.callTool({ name: 'get_attachment', arguments: { message_id: id, attachment: '发票.pdf' } })), /电子发票 +¥350\.00/);
+    await client.close();
+  }
+
+  it('装好填好就能用；必填的没填完时不启动', async () => {
+    assert.equal(await install({ address: TEST_USER }), undefined);
+    // 从网页上复制的内容常带空格
+    const config = await install({ address: ` ${TEST_USER} `, auth_code: TEST_CODE.replace(/(.{4})/g, '$1 '), allow_send: true });
+    await check(new StdioClientTransport({ command: NODE, args: config!.args, env: config!.env }));
+  });
+
+  it('由桌面版自带的环境加载时也能用', async () => {
+    const config = await install({ address: TEST_USER, auth_code: TEST_CODE, allow_send: true });
+    const child = fork(at('test/support/host.mjs'), config!.args, { execPath: NODE, execArgv: [], env: config!.env, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    let pending = '';
+    const transport: Transport = {
+      start: async () => {
+        child.once('exit', () => transport.onclose?.());
+        child.on('message', (data) => {
+          const lines = `${pending}${String(data)}`.split('\n');
+          pending = lines.pop() ?? '';
+          for (const line of lines) transport.onmessage?.(JSON.parse(line));
+        });
+      },
+      send: async (message) => void child.send(`${JSON.stringify(message)}\n`),
+      close: async () => void child.kill(),
+    };
+    try {
+      await check(transport);
+    } finally {
+      child.kill('SIGKILL');
+    }
   });
 });
 
@@ -167,12 +220,16 @@ describe('云端版', () => {
 describe('清单', () => {
   it('版本号、文件名和工具清单一致，不带个人信息', () => {
     const plugin = JSON.parse(readFileSync(at('plugin/.claude-plugin/plugin.json'), 'utf8')) as { version: string; name: string };
-    const zip = new ZipReader(readFileSync(at('desktop/qq-mail.mcpb')));
+    const archive = readFileSync(at('desktop/qq-mail.mcpb'));
+    const zip = new ZipReader(archive);
     const manifest = JSON.parse(zip.text('manifest.json') ?? '') as { version: string; name: string; tools: { name: string }[]; server: { entry_point: string } };
     assert.deepEqual([plugin.version, manifest.version], [VERSION, VERSION]);
     assert.ok(zip.names().includes(manifest.server.entry_point));
     assert.equal(manifest.tools.length, 14);
-    for (const file of ['server/index.mjs', 'server/pdf.mjs']) assert.equal(zip.text(file), readFileSync(at(`plugin/${file}`), 'utf8'));
+    for (const file of ['server/index.mjs', 'server/pdf.mjs']) {
+      assert.equal(zip.text(file), readFileSync(at(`plugin/${file}`), 'utf8'));
+      assert.ok(archive.includes(readFileSync(at(`plugin/${file}`))), `${file} 应当不压缩，原样放进安装包`);
+    }
     assert.deepEqual(readFileSync(at('cloud/server/pdf.mjs')), readFileSync(at('plugin/server/pdf.mjs')));
   });
 });

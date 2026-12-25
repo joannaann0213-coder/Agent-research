@@ -36,13 +36,13 @@ export async function deliver(pool: MailPool, account: MailAccount, raw: Buffer,
         else resolve({ rejected: (info?.rejected ?? []).map(String) });
       });
     },
-    (error) => toSendError(error, bodyStarted),
+    (error) => toSendError(error, bodyStarted, pool.networkAdvice),
   );
 }
 
 /** 只登录，不发信：确认这个授权码也能用来发信。 */
 export async function verifySmtp(pool: MailPool, account: MailAccount): Promise<void> {
-  await withSmtp<void>(pool, account, (_connection, resolve) => resolve(), toLoginError);
+  await withSmtp<void>(pool, account, (_connection, resolve) => resolve(), (error) => toLoginError(error, pool.networkAdvice));
 }
 
 async function withSmtp<T>(
@@ -88,13 +88,13 @@ async function withSmtp<T>(
 
 const loginRefused = (error: SmtpError): boolean => error.code === 'EAUTH' || error.responseCode === 535;
 
-function toLoginError(error: SmtpError): MailError {
+function toLoginError(error: SmtpError, networkAdvice: string): MailError {
   const text = cleanServerText(error.response ?? '');
   if (loginRefused(error)) return authFailed(text, error);
-  return new MailError('unreachable', `连不上发信服务器（${text || cleanServerText(error.code ?? '未知错误', 60)}）。请检查网络，稍后再试。`, { cause: error });
+  return new MailError('unreachable', `连不上发信服务器（${text || cleanServerText(error.code ?? '未知错误', 60)}）。${networkAdvice}`, { cause: error });
 }
 
-function toSendError(error: SmtpError, bodyStarted: boolean): MailError {
+function toSendError(error: SmtpError, bodyStarted: boolean, networkAdvice: string): MailError {
   const text = cleanServerText(error.response ?? '');
   const detail = text ? `（${text}）` : '';
   if (loginRefused(error)) return authFailed(text, error);
@@ -108,5 +108,5 @@ function toSendError(error: SmtpError, bodyStarted: boolean): MailError {
   if (bodyStarted) {
     return new MailError('send_unknown', '发送过程中连接断了，不确定有没有发出去。请先看「已发送」文件夹或问一下对方，确认没有发出再重发。', { cause: error });
   }
-  return new MailError('unreachable', `没有发出去：连不上发信服务器（${cleanServerText(error.code ?? '未知错误', 60)}）。请稍后再试。`, { cause: error });
+  return new MailError('unreachable', `没有发出去：连不上发信服务器（${cleanServerText(error.code ?? '未知错误', 60)}）。${networkAdvice}`, { cause: error });
 }

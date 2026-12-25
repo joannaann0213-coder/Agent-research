@@ -35,8 +35,11 @@ function readAccount(): MailAccount {
 
 const pool = new MailPool({
   endpoints: endpointsFromEnv(),
-  // Claude 的云端会话只放行网页流量，在里面装这个插件连不上邮件服务器
-  ...(process.env.CLAUDE_CODE_REMOTE === 'true' ? { networkAdvice: '现在是 Claude 的云端会话，通常只能访问网页，连不上邮件服务器，重试也没有用。请在自己电脑上的 Claude 里用，或者改用云端连接器。' } : {}),
+  networkAdvice:
+    process.env.CLAUDE_CODE_REMOTE === 'true'
+      ? // 云端会话只放行网页流量，在里面装这个插件连不上邮件服务器
+        '现在是 Claude 的云端会话，通常只能访问网页，连不上邮件服务器，重试也没有用。请在自己电脑上的 Claude 里用，或者改用云端连接器。'
+      : '请检查网络，稍后再试。开着 VPN 或代理的话，让 qq.com 直接连接（不走代理）再试。',
 });
 const tasks = new Set<Promise<unknown>>();
 const downloads = setting('QQMAIL_DOWNLOADS');
@@ -61,8 +64,8 @@ async function shutdown(): Promise<void> {
   await pool.close().catch(() => {});
   process.exit(0);
 }
-// Claude 先退出时，写不出去的结果直接丢掉，不要因此崩溃
-process.stdout.on('error', () => {});
+// Claude 先退出时，写不出去的结果直接丢掉，不要因此崩溃。桌面版自带的环境可能会换掉标准输出，不一定有 on
+process.stdout.on?.('error', () => {});
 process.stdin.on('end', () => void shutdown());
 process.stdin.on('close', () => void shutdown());
 process.on('SIGINT', () => void shutdown());

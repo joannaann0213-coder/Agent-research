@@ -26,7 +26,7 @@ QQ 邮箱不能像 Gmail 那样点一下就授权，要用一个「授权码」�
 ### 桌面扩展（最快）
 
 1. 下载 [qq-mail.mcpb](desktop/qq-mail.mcpb?raw=true)。
-2. 在 Claude 桌面版里打开「Settings」（设置）→「Desktop app」，点「Extensions」（扩展）旁边的「Manage」（管理）。
+2. 在 Claude 桌面版里打开「Settings」（设置）→「Desktop app」，点「Extensions」（扩展）旁边的「Manage」（管理）。旧一点的版本直接在设置里点「Extensions」。
 3. 把下载的文件拖进去，点「Install」（安装）。
 4. 填上 QQ 邮箱地址和授权码，启用扩展。
 5. 新开一个对话，说「检查一下 QQ 邮箱连上了吗」。连上后就可以说「看看我 QQ 邮箱最近的邮件」。
@@ -72,9 +72,13 @@ Vercel 的免费版按它的条款只能个人非商业使用。
 
 **怎么知道连上了没有。** 对 Claude 说「检查一下 QQ 邮箱连上了吗」。它会逐项试一遍，说明哪里有问题、怎么解决。还是不行的话，把结果里「给开发者看的信息」那一行贴到[问题反馈](https://github.com/joannaann0213-coder/Agent-research/issues)，里面没有邮件内容和授权码。
 
+**装桌面扩展时没反应。** 先把 Claude 桌面版更新到最新版，再试一次。还不行就在扩展页面点「Advanced settings」（高级设置）→「Install Extension…」（安装扩展），选中下载的文件。公司的 Claude 账号可能不允许自己装扩展，要问管理员。
+
+**装好了但连不上邮件服务器。** 开着 VPN 或代理的话，在它的设置里让 qq.com 直接连接（不走代理）。公司网络也可能不让连，可以换成手机热点试试。
+
 **只找得到最近 30 天的邮件。** 这是 QQ 邮箱的默认设置。到网页版 QQ 邮箱「POP3/IMAP/SMTP 服务」的设置里，把「收取选项」改成「全部」并保存。
 
-**提示授权码不对。** 看看是不是复制漏了；改过 QQ 密码后，旧授权码会作废，要重新生成；「POP3/IMAP/SMTP 服务」要保持开启。连续试了很多次的话，过十几分钟再试。
+**提示授权码不对。** 看看是不是复制漏了；改过 QQ 密码后，旧授权码会作废，要重新生成；「POP3/IMAP/SMTP 服务」要保持开启。连续试了很多次的话，过十几分钟再试。开着 VPN 时，QQ 可能把登录当成境外登录拦下，让 qq.com 直接连接再试。
 
 **云端版连不上 QQ 邮箱。** QQ 可能不接受境外服务器登录。改用桌面扩展，它从你自己的电脑连接。
 
@@ -96,6 +100,8 @@ Vercel 的免费版按它的条款只能个人非商业使用。
 npm install
 npm run check    # 类型检查、打包、测试
 ```
+
+想看成品在别的 Node 版本上能不能用，先设好 `TEST_NODE=那个版本的 node 路径`，再运行 `node --test test/package.test.ts`。
 
 测试在 Linux 上跑，要先装好 `dovecot-imapd` 和 `openssl`。测试用的是本机的 Dovecot，加上一层模仿 QQ 邮箱的特殊行为（文字搜索不可靠、不支持 AUTHENTICATE、已发送重复保存会报错等）。
 
